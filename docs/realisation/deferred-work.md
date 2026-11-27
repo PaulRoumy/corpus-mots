@@ -281,3 +281,6 @@
 - source_spec: none
   summary: Story 3.5 partie 2 — module `notifications` : table et instantané (`type`, `image_id`, `mot_forme`, `sens_libelle`, `cree_le`, `lue_le`, jamais le fichier ni le nom de l'acteur), une Notification par enseignant distinct qui a un lien, créée dans la transaction `versee → privee` de « Ne plus verser » (AD-3, AD-17), et cloche de la barre supérieure (pastille, menu déroulant marqué lu à l'ouverture, « Aucune notification », UX-DR-7).
   evidence: Découpage de la story 3.5 en deux parties (choix de Paul, 2026-11-27) ; la partie 1 livre « Ne plus verser » et l'état « image retirée de la banque », la partie 2 y branche les Notifications.
+- source_spec: `docs/realisation/spec-3-5-2-notifications.md`
+  summary: L'échec de `POST /notifications/lues` (attrapé sans message, pastille effacée, Notifications de nouveau non lues au chargement suivant) n'a pas de spec dans `coquille/notifications.spec.ts`.
+  evidence: Revue de la story 3.5 partie 2 (VG-2) ; tous les tests répondent 204 à « lues ». À ajouter à la prochaine retouche du composant.

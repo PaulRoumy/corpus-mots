@@ -1,3 +1,4 @@
+import { HttpContextToken } from '@angular/common/http';
 import { Subject } from 'rxjs';
 
 /**
@@ -7,3 +8,9 @@ import { Subject } from 'rxjs';
  * c'est `BandeauAnnuler` qui s'y abonne.
  */
 export const ecrituresApi = new Subject<void>();
+
+/**
+ * Écriture qui n'est pas un geste de l'enseignant (marquer lues les Notifications à l'ouverture de la cloche, story
+ * 3.5) : passée dans le `context` de la requête, elle ne ferme pas le Bandeau « Annuler » d'un geste en lot.
+ */
+export const HORS_GESTE = new HttpContextToken<boolean>(() => false);

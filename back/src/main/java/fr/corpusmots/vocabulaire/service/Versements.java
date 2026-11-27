@@ -1,9 +1,16 @@
 package fr.corpusmots.vocabulaire.service;
 
 import fr.corpusmots.commun.api.ErreurMetier;
+import fr.corpusmots.notifications.service.NotificationCommande;
+import fr.corpusmots.notifications.service.Notifications;
+import fr.corpusmots.notifications.service.TypeNotification;
 import fr.corpusmots.vocabulaire.persistance.Image;
 import fr.corpusmots.vocabulaire.persistance.ImageRepository;
 import fr.corpusmots.vocabulaire.persistance.LienImageRepository;
+import fr.corpusmots.vocabulaire.persistance.Mot;
+import fr.corpusmots.vocabulaire.persistance.MotRepository;
+import fr.corpusmots.vocabulaire.persistance.Sens;
+import fr.corpusmots.vocabulaire.persistance.SensRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -21,8 +28,8 @@ import java.util.stream.Collectors;
 /**
  * Versement d'Images dans la Banque de l'école (FR-19), transition {@code privee → versee} d'AD-3, et retour
  * {@code versee → privee} (« Ne plus verser », FR-21), au nom d'un {@link Acteur} explicite, le propriétaire. La
- * versabilité est celle de {@link Versabilite#de} (AD-4). Aucune Notification n'est encore créée. Rejoint la
- * transaction de l'appelant (AD-17).
+ * versabilité est celle de {@link Versabilite#de} (AD-4). Ne plus verser une Image notifie, dans la même transaction,
+ * chaque collègue qui y a un lien (FR-33). Rejoint la transaction de l'appelant (AD-17).
  */
 @ApplicationScoped
 public class Versements {
@@ -46,6 +53,15 @@ public class Versements {
 
     @Inject
     LienImageRepository liens;
+
+    @Inject
+    SensRepository sens;
+
+    @Inject
+    MotRepository mots;
+
+    @Inject
+    Notifications notifications;
 
     /**
      * Verse l'Image {@code imageId} de son propriétaire {@code acteur}, verrouillée ({@code SELECT … FOR UPDATE},
@@ -71,7 +87,8 @@ public class Versements {
     /**
      * Ne plus verser l'Image {@code imageId} de son propriétaire {@code acteur} : elle repasse de {@code versee} à
      * {@code privee}, verrouillée ({@code SELECT … FOR UPDATE}, AD-17). Une Image déjà privée ne change pas. Les liens
-     * des collègues restent intacts : seule leur lecture change ({@code aRemplacer = retiree}). Rien n'est modifié en
+     * des collègues restent intacts : seule leur lecture change ({@code aRemplacer = retiree}), et chaque collègue qui
+     * a un lien reçoit une Notification {@code image_retiree}, dans la même transaction (FR-33). Rien n'est modifié en
      * cas de refus.
      *
      * @param confirme vrai si le propriétaire a confirmé malgré les liens de collègues
@@ -99,8 +116,24 @@ public class Versements {
             }
             image.changerEtat(EtatImage.PRIVEE.valeur());
             images.flush();
+            notifierRetrait(image);
         }
         return cartes.carteIdentite(image, acteur.id());
+    }
+
+    /**
+     * Notifie chaque enseignant distinct, autre que le propriétaire, qui a un lien vers l'Image retirée de la Banque,
+     * avec l'instantané de son Mot et de son Sens (« à compléter » pour le Sens par défaut).
+     */
+    private void notifierRetrait(Image image) {
+        List<UUID> destinataires = liens.enseignantsHorsProprietaire(image.id(), image.proprietaireId());
+        if (destinataires.isEmpty()) {
+            return;
+        }
+        Sens sensImage = sens.findById(image.sensId());
+        Mot mot = mots.findById(sensImage.motId());
+        notifications.notifier(new NotificationCommande(TypeNotification.IMAGE_RETIREE, image.id(), mot.forme(),
+                sensImage.libelle(), destinataires));
     }
 
     /**

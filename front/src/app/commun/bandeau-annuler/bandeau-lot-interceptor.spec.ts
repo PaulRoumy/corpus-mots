@@ -1,9 +1,9 @@
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Subscription } from 'rxjs';
 import { bandeauLotInterceptor } from './bandeau-lot-interceptor';
-import { ecrituresApi } from './geste-suivant';
+import { ecrituresApi, HORS_GESTE } from './geste-suivant';
 
 describe('bandeauLotInterceptor (story 3.7)', () => {
   let http: HttpClient;
@@ -42,6 +42,18 @@ describe('bandeauLotInterceptor (story 3.7)', () => {
     http.get('/api/preparations').subscribe();
     expect(fermerLot).not.toHaveBeenCalled();
     serveur.expectOne('/api/preparations').flush([]);
+  });
+
+  it('écriture marquée HORS_GESTE (marquer lues les Notifications) : le bandeau reste', () => {
+    http
+      .post(
+        '/api/notifications/lues',
+        { ids: [] },
+        { context: new HttpContext().set(HORS_GESTE, true) },
+      )
+      .subscribe();
+    expect(fermerLot).not.toHaveBeenCalled();
+    serveur.expectOne('/api/notifications/lues').flush(null);
   });
 
   it('écriture de même origine hors de /api : le bandeau reste', () => {

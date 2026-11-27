@@ -58,7 +58,12 @@ describe('Coquille', () => {
   ): Promise<ComponentFixture<App>> {
     // Préparations et Mon compte sont chargées à la demande : les importer d'avance garde à la navigation son nombre
     // de tours habituel.
-    await Promise.all([import('../preparations/preparations'), import('../compte/mon-compte')]);
+    // La cloche des Notifications aussi, créée dès le compte chargé.
+    await Promise.all([
+      import('../preparations/preparations'),
+      import('../compte/mon-compte'),
+      import('./notifications'),
+    ]);
     const fixture = TestBed.createComponent(App);
     const navigation = TestBed.inject(Router).navigateByUrl(url);
     await tour();
@@ -67,6 +72,9 @@ describe('Coquille', () => {
     reponse(TestBed.inject(HttpTestingController).expectOne('/api/mon-compte'));
     await navigation;
     // La promesse du client généré se résout après la réponse : laisser passer un tour avant de rendre.
+    await tour();
+    await fixture.whenStable();
+    // La cloche, chargée à part, se crée un tour plus tard.
     await tour();
     await fixture.whenStable();
     return fixture;
@@ -321,11 +329,47 @@ describe('Coquille', () => {
 
     it('Notifications : « Aucune notification »', async () => {
       const fixture = await ouvrir('/', enCompte(ENSEIGNANTE));
+      TestBed.inject(HttpTestingController).expectOne('/api/notifications').flush([]);
+      await tour();
+      await fixture.whenStable();
       bouton(page(fixture), 'Notifications')!.click();
       await fixture.whenStable();
 
       expect(document.querySelector('.mat-mdc-menu-panel')?.textContent).toContain(
         'Aucune notification',
+      );
+      TestBed.inject(HttpTestingController).expectNone('/api/notifications/lues');
+    });
+
+    it('Notifications : pastille sur la cloche pour une non lue, marquée lue à l’ouverture', async () => {
+      const fixture = await ouvrir('/', enCompte(ENSEIGNANTE));
+      const serveur = TestBed.inject(HttpTestingController);
+      serveur.expectOne('/api/notifications').flush([
+        {
+          id: '0190f0a0-0000-7000-8000-0000000f0001',
+          type: 'image_retiree',
+          imageId: '0190f0a0-0000-7000-8000-0000000c0001',
+          motForme: 'chat',
+          sensLibelle: 'animal',
+          creeLe: '2026-11-27T09:00:00Z',
+          lueLe: null,
+        },
+      ]);
+      await tour();
+      await fixture.whenStable();
+
+      const cloche = bouton(page(fixture), 'Notifications')!;
+      expect(cloche.getAttribute('aria-label')).toBe('Notifications, 1 non lue');
+      expect(page(fixture).querySelector('.notifications__pastille')).not.toBeNull();
+
+      cloche.click();
+      await fixture.whenStable();
+      serveur.expectOne('/api/notifications/lues').flush(null);
+      await fixture.whenStable();
+
+      expect(page(fixture).querySelector('.notifications__pastille')).toBeNull();
+      expect(document.querySelector('.mat-mdc-menu-panel')?.textContent).toContain(
+        "L'image de « chat » (animal) n'est plus dans la banque.",
       );
     });
 

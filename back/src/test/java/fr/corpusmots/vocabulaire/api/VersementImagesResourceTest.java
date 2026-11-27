@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import fr.corpusmots.commun.api.EnseignantsDeTest;
 import fr.corpusmots.commun.api.ProblemeDto;
+import fr.corpusmots.notifications.api.NotificationsDeTest;
 import fr.corpusmots.referentiels.api.ReferentielsDeTest;
 import fr.corpusmots.vocabulaire.service.Lexique;
 import fr.corpusmots.vocabulaire.service.MotVue;
@@ -30,7 +31,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * {@code POST /images/{id}/versement} et {@code POST /images/versements} (story 3.3, partie 1), puis
- * {@code DELETE /images/{id}/versement} (story 3.5, partie 1) : le propriétaire verse
+ * {@code DELETE /images/{id}/versement} (story 3.5, parties 1 et 2, avec les Notifications des collègues) : le
+ * propriétaire verse
  * une Image ou un lot dans la Banque de l'école, si elle est versable (AD-4) ; {@code 403} pour l'Image d'un collègue,
  * administrateur compris, {@code 404 image.indisponible} pour une Image invisible. La Carte d'identité et la Banque
  * exposent la versabilité. Une ligne de test par ligne de la matrice de la spec ; Mots « toupie » et « bilboquet »
@@ -41,6 +43,7 @@ class VersementImagesResourceTest {
 
     static final String CLAIRE = "0190f0a0-0000-7000-8000-000000000911";
     static final String ZOE = "0190f0a0-0000-7000-8000-000000000912";
+    static final String MARC = "0190f0a0-0000-7000-8000-000000000913";
 
     static final String IMAGE_ALBUM = "image.versement.image_album";
     static final String TYPE_INCONNU = "image.versement.type_inconnu";
@@ -60,8 +63,12 @@ class VersementImagesResourceTest {
     @Inject
     Lexique lexique;
 
+    @Inject
+    NotificationsDeTest notifications;
+
     UUID claire = UUID.fromString(CLAIRE);
     UUID zoe = UUID.fromString(ZOE);
+    UUID marc = UUID.fromString(MARC);
 
     /** Sens « jouet » du Mot « toupie ». */
     UUID jouet;
@@ -76,8 +83,9 @@ class VersementImagesResourceTest {
 
     @BeforeEach
     void donnees() {
-        enseignants.seulsActifs(CLAIRE, ZOE);
+        enseignants.seulsActifs(CLAIRE, ZOE, MARC);
         images.effacer();
+        notifications.effacer();
         referentiels.effacer();
         album = referentiels.album("La toupie de Léon", "Anne Martin");
         MotVue toupie = QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerMot("toupie"));
@@ -279,6 +287,7 @@ class VersementImagesResourceTest {
                     .body("versabilite", equalTo("versable"));
             assertEquals("privee", images.etat(image));
         }
+        assertEquals(0L, notifications.nombre());
     }
 
     @Test
@@ -294,6 +303,7 @@ class VersementImagesResourceTest {
         refus(nePlusVerser(image, false), 409, "image.versement.reutilisee");
         assertEquals("versee", images.etat(image));
         assertEquals(version, images.version(image));
+        assertEquals(0L, notifications.nombre());
     }
 
     @Test
@@ -317,8 +327,47 @@ class VersementImagesResourceTest {
         long version = images.version(photo);
 
         nePlusVerser(photo, null).statusCode(200).body("etat", equalTo("privee"));
+        nePlusVerser(photo, true).statusCode(200).body("etat", equalTo("privee"));
         assertEquals("privee", images.etat(photo));
         assertEquals(version, images.version(photo));
+        assertEquals(0L, notifications.nombre());
+    }
+
+    /** Une Notification par collègue distinct qui a un lien, aucune pour la propriétaire (story 3.5, partie 2). */
+    @Test
+    @TestSecurity(user = CLAIRE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = CLAIRE))
+    void confirmeChaqueCollegueLieRecoitUneNotification() {
+        UUID image = versee(claire);
+        images.lien(image, zoe, album);
+        images.lien(image, zoe, album);
+        images.lien(image, marc, album);
+        images.lien(image, claire, album);
+
+        nePlusVerser(image, true).statusCode(200).body("etat", equalTo("privee"));
+
+        String attendue = "image_retiree|" + image + "|toupie|jouet|false";
+        assertEquals(List.of(attendue), notifications.de(zoe));
+        assertEquals(List.of(attendue), notifications.de(marc));
+        assertEquals(List.of(), notifications.de(claire));
+        assertEquals(2L, notifications.nombre());
+    }
+
+    /** Le Sens « à compléter » est pris dans l'instantané tel quel ; le front l'omet à l'affichage. */
+    @Test
+    @TestSecurity(user = CLAIRE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = CLAIRE))
+    void laNotificationGardeLeSensACompleter() {
+        MotVue toupie = QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerMot("toupie"));
+        UUID aCompleter = QuarkusTransaction.requiringNew()
+                .call(() -> lexique.obtenirOuCreerSens(toupie.id(), "à compléter", null)).id();
+        UUID image = images.image(claire, aCompleter, "versee", "photo_personnelle", "droits_auteur_enseignant",
+                null, null, null);
+        images.lien(image, zoe, album);
+
+        nePlusVerser(image, true).statusCode(200);
+
+        assertEquals(List.of("image_retiree|" + image + "|toupie|à compléter|false"), notifications.de(zoe));
     }
 
     @Test

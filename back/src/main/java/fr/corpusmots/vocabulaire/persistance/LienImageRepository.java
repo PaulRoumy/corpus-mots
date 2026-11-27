@@ -45,6 +45,16 @@ public class LienImageRepository implements PanacheRepositoryBase<LienImage, UUI
                 .isPresent();
     }
 
+    /** Enseignants distincts, autres que {@code proprietaireId}, qui ont un lien vers cette Image (liens de collègues). */
+    public List<UUID> enseignantsHorsProprietaire(UUID imageId, UUID proprietaireId) {
+        return getEntityManager().createQuery(
+                "select distinct l.enseignantId from LienImage l where l.imageId = :image"
+                        + " and l.enseignantId <> :proprietaire", UUID.class)
+                .setParameter("image", imageId)
+                .setParameter("proprietaire", proprietaireId)
+                .getResultList();
+    }
+
     /** Celles de ces Images qui ont un lien, de n'importe quel enseignant, dans un autre Album que {@code albumId}. */
     public Set<UUID> lieesHorsAlbum(Collection<UUID> imageIds, UUID albumId) {
         if (imageIds.isEmpty()) {

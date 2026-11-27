@@ -46,7 +46,7 @@ describe('TexteDonneesPersonnelles', () => {
       "un Mot tapé rejoint le lexique de l'école, sans nom d'auteur",
       "Les Mots tapés restent dans le lexique de l'école, sans nom d'auteur.",
       "l'historique des Fiches",
-      'vos notifications',
+      'les notifications reçues quand une Image que vous utilisez est retirée de la banque',
       'les mois au cours desquels vous avez utilisé',
       'cookies de session du service de connexion (Keycloak)',
       'une donnée technique gardée dans le navigateur le temps de la connexion',

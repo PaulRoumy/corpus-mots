@@ -44,7 +44,9 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
             retenus, images liées) sont effacés avec elle ; ses Images ne sont pas supprimées ;
           </li>
           <li>l'historique des Fiches que vous générez ;</li>
-          <li>vos notifications ;</li>
+          <li>
+            les notifications reçues quand une Image que vous utilisez est retirée de la banque ;
+          </li>
           <li>les mois au cours desquels vous avez utilisé l'application.</li>
         </ul>
 

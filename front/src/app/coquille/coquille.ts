@@ -3,10 +3,12 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   signal,
   viewChild,
+  ViewContainerRef,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -112,17 +114,8 @@ import { NouvellePreparation } from '../preparations/nouvelle-preparation';
                 </button>
               </mat-menu>
 
-              <button
-                matIconButton
-                type="button"
-                aria-label="Notifications"
-                [matMenuTriggerFor]="menuNotifications"
-              >
-                <mat-icon svgIcon="cloche" aria-hidden="true" />
-              </button>
-              <mat-menu #menuNotifications="matMenu" xPosition="before">
-                <button mat-menu-item type="button" disabled>Aucune notification</button>
-              </mat-menu>
+              <!-- Chargée aussitôt, mais hors du paquet initial, au bord de son budget. -->
+              <ng-container #emplacementNotifications />
 
               <button
                 matIconButton
@@ -227,8 +220,23 @@ export class Coquille {
     this.nomAffiche().trim().charAt(0).toLocaleUpperCase('fr'),
   );
 
+  /** Emplacement de la cloche des Notifications, présent une fois le compte chargé. */
+  private readonly emplacementNotifications = viewChild('emplacementNotifications', {
+    read: ViewContainerRef,
+  });
+
   constructor() {
     void this.compteCourant.charger();
+    // Cloche chargée à part, pour garder le paquet initial sous son budget ; en cas d'échec du chargement, pas de
+    // cloche et l'erreur va au journal du navigateur.
+    effect(() => {
+      const emplacement = this.emplacementNotifications();
+      if (emplacement) {
+        void import('./notifications').then((module) =>
+          emplacement.createComponent(module.Notifications),
+        );
+      }
+    });
   }
 
   /**

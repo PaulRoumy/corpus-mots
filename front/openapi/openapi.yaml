@@ -932,6 +932,58 @@ components:
         nom:
           type: string
           maxLength: 200
+    NotificationDto:
+      type: object
+      required:
+      - id
+      - type
+      - imageId
+      - motForme
+      - sensLibelle
+      - creeLe
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        type:
+          type: string
+          description: "image_retiree : une Image utilisée par l'enseignant n'est\
+            \ plus dans la Banque"
+          enum:
+          - image_retiree
+        imageId:
+          $ref: "#/components/schemas/UUID"
+        motForme:
+          type: string
+          description: Forme du Mot de l'Image à la création de la Notification
+        sensLibelle:
+          type: string
+          description: "Libellé du Sens de l'Image à la création, « à compléter »\
+            \ pour le Sens par défaut"
+        creeLe:
+          type: string
+          $ref: "#/components/schemas/OffsetDateTime"
+        lueLe:
+          description: "Date à laquelle la Notification a été marquée lue, null sinon"
+          type:
+          - string
+          - "null"
+          anyOf:
+          - $ref: "#/components/schemas/OffsetDateTime"
+          - type: "null"
+    NotificationsLuesDto:
+      type: object
+      required:
+      - ids
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+            pattern: "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+          description: Notifications affichées ; celles d'un autre enseignant ou déjà
+            lues sont ignorées
+          maxItems: 50
     NouveauMotPreparationDto:
       type: object
       required:
@@ -2369,6 +2421,40 @@ paths:
           description: Bad Request
       tags:
       - Mon Compte Resource
+  /api/notifications:
+    get:
+      summary: "Les 50 Notifications les plus récentes de l'enseignant connecté, de\
+        \ la plus récente à la plus ancienne"
+      operationId: listerNotifications
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NotificationDto"
+      tags:
+      - Notifications Resource
+  /api/notifications/lues:
+    post:
+      summary: Marquer lues les Notifications affichées ; celles d'un autre enseignant
+        ou déjà lues ne changent pas
+      operationId: marquerNotificationsLues
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationsLuesDto"
+      responses:
+        "204":
+          description: Notifications de l'enseignant connecté marquées lues
+        "400":
+          description: Bad Request
+      tags:
+      - Notifications Resource
   /api/preparations:
     get:
       summary: "Préparations de l'enseignant connecté, les plus récentes d'abord"

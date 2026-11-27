@@ -1,0 +1,68 @@
+// Cloche de la barre supérieure et contenu de son menu (rendu dans la surcouche, mais porté par ce gabarit).
+// Toutes les valeurs viennent des jetons (styles/_jetons.scss).
+
+:host {
+  display: contents;
+}
+
+.notifications__cloche {
+  position: relative;
+
+  mat-icon {
+    width: var(--cm-taille-icone);
+    height: var(--cm-taille-icone);
+  }
+}
+
+// Pastille `error` en haut à droite de la cloche, tant qu'il reste des non lues.
+.notifications__pastille {
+  position: absolute;
+  top: var(--cm-espace-2);
+  right: var(--cm-espace-2);
+  width: var(--cm-espace-2);
+  height: var(--cm-espace-2);
+  border-radius: var(--cm-arrondi-plein);
+  background: var(--mat-sys-error);
+  pointer-events: none;
+}
+
+.notifications__entree {
+  height: auto;
+  padding-top: var(--cm-espace-3);
+  padding-bottom: var(--cm-espace-3);
+  white-space: normal;
+  cursor: default;
+}
+
+.notifications__point {
+  display: inline-block;
+  flex: none;
+  width: var(--cm-espace-2);
+  height: var(--cm-espace-2);
+  margin-right: var(--cm-espace-2);
+  border-radius: var(--cm-arrondi-plein);
+  background: var(--mat-sys-error);
+  vertical-align: middle;
+}
+
+.notifications__texte {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--cm-espace-1);
+  white-space: normal;
+  vertical-align: middle;
+}
+
+.notifications__message {
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-on-surface);
+}
+
+.notifications__entree--non-lue .notifications__message {
+  font-weight: var(--cm-graisse-forte);
+}
+
+.notifications__date {
+  font: var(--cm-typo-label-sm);
+  color: var(--mat-sys-on-surface-variant);
+}
