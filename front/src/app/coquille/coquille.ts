@@ -2,10 +2,9 @@ import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
 import {
   ChangeDetectionStrategy,
   Component,
-  computed,
   effect,
-  ElementRef,
   inject,
+  InjectionToken,
   signal,
   viewChild,
   ViewContainerRef,
@@ -13,16 +12,25 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenuModule } from '@angular/material/menu';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { map } from 'rxjs';
 import { Authentification } from '../commun/authentification/authentification';
 import { CompteCourant } from '../commun/compte-courant';
-import { MESSAGE_COMPTE_NON_CHARGE, MESSAGES_PAR_CODE } from '../commun/erreurs/message-erreur';
+import {
+  MESSAGE_COMPTE_INACTIF,
+  MESSAGE_COMPTE_NON_CHARGE,
+} from '../commun/erreurs/erreurs-demarrage';
 import { LONGUEUR_MAX_MOT } from '../commun/longueur-mot';
-import { AjouterImage } from '../preparations/ajouter-image';
-import { NouvellePreparation } from '../preparations/nouvelle-preparation';
+
+/**
+ * Chargement à part du Bouton « + » et du Menu de profil : `mat-menu`, la surcouche et le portail du CDK restent hors
+ * du paquet de démarrage. Jeton remplaçable par les tests (échec du chargement).
+ */
+export const CHARGER_MENUS = new InjectionToken<() => Promise<typeof import('./menus')>>(
+  'CHARGER_MENUS',
+  { providedIn: 'root', factory: () => () => import('./menus') },
+);
 
 /**
  * Coquille de l'application (UX-DR-3, 5, 6) : barre supérieure fixe (marque, Champ de recherche, Bouton « + »,
@@ -35,7 +43,6 @@ import { NouvellePreparation } from '../preparations/nouvelle-preparation';
   imports: [
     MatButtonModule,
     MatIconModule,
-    MatMenuModule,
     MatSidenavModule,
     RouterLink,
     RouterLinkActive,
@@ -92,49 +99,11 @@ import { NouvellePreparation } from '../preparations/nouvelle-preparation';
 
               <span class="coquille__espace"></span>
 
-              <!-- « Importer des fichiers » s'ajoute avec les stories 5.x. -->
-              <button
-                #plus
-                matButton="filled"
-                class="coquille__plus"
-                type="button"
-                aria-label="Ajouter"
-                [matMenuTriggerFor]="menuAjouter"
-              >
-                <mat-icon svgIcon="plus" aria-hidden="true" />
-              </button>
-              <mat-menu #menuAjouter="matMenu" xPosition="before">
-                <button mat-menu-item type="button" (click)="ouvrirNouvellePreparation()">
-                  <mat-icon svgIcon="preparation" aria-hidden="true" />
-                  Nouvelle préparation
-                </button>
-                <button mat-menu-item type="button" (click)="ouvrirAjouterImage()">
-                  <mat-icon svgIcon="image" aria-hidden="true" />
-                  Ajouter une image
-                </button>
-              </mat-menu>
-
-              <!-- Chargée aussitôt, mais hors du paquet initial, au bord de son budget. -->
+              <!-- Bouton « + », cloche et Menu de profil : chargés aussitôt, mais à part, pour garder mat-menu, la
+                   surcouche et le portail du CDK hors du paquet de démarrage. -->
+              <ng-container #emplacementAjouter />
               <ng-container #emplacementNotifications />
-
-              <button
-                matIconButton
-                type="button"
-                class="coquille__profil"
-                [attr.aria-label]="'Menu de profil, ' + nomAffiche()"
-                [matMenuTriggerFor]="menuProfil"
-              >
-                <span class="coquille__avatar" aria-hidden="true">{{ initiale() }}</span>
-              </button>
-              <mat-menu #menuProfil="matMenu" xPosition="before">
-                <p class="coquille__menu-nom" aria-hidden="true">{{ nomAffiche() }}</p>
-                <a mat-menu-item routerLink="/mon-compte">Mon compte</a>
-                <a mat-menu-item routerLink="/mes-donnees">Mes données</a>
-                @if (compteCourant.administrateur()) {
-                  <a mat-menu-item routerLink="/administration">Administration</a>
-                }
-                <button mat-menu-item type="button" (click)="deconnecter()">Se déconnecter</button>
-              </mat-menu>
+              <ng-container #emplacementProfil />
             </div>
           </header>
 
@@ -192,11 +161,9 @@ export class Coquille {
   protected readonly compteCourant = inject(CompteCourant);
   private readonly authentification = inject(Authentification);
   private readonly router = inject(Router);
-  private readonly nouvellePreparation = inject(NouvellePreparation);
-  private readonly ajouterImage = inject(AjouterImage);
-  private readonly boutonPlus = viewChild('plus', { read: ElementRef<HTMLElement> });
+  private readonly chargerMenus = inject(CHARGER_MENUS);
 
-  protected readonly messageInactif = MESSAGES_PAR_CODE['compte.inconnu_ou_inactif'];
+  protected readonly messageInactif = MESSAGE_COMPTE_INACTIF;
   protected readonly messageNonCharge = MESSAGE_COMPTE_NON_CHARGE;
 
   protected readonly rubriques = [
@@ -215,26 +182,47 @@ export class Coquille {
   protected readonly navigationOuverte = signal(false);
 
   protected readonly longueurMaxMot = LONGUEUR_MAX_MOT;
-  protected readonly nomAffiche = computed(() => this.compteCourant.compte()?.nomAffiche ?? '');
-  protected readonly initiale = computed(() =>
-    this.nomAffiche().trim().charAt(0).toLocaleUpperCase('fr'),
-  );
 
-  /** Emplacement de la cloche des Notifications, présent une fois le compte chargé. */
+  /** Emplacements du Bouton « + », de la cloche et du Menu de profil, présents une fois le compte chargé. */
+  private readonly emplacementAjouter = viewChild('emplacementAjouter', { read: ViewContainerRef });
   private readonly emplacementNotifications = viewChild('emplacementNotifications', {
     read: ViewContainerRef,
   });
+  private readonly emplacementProfil = viewChild('emplacementProfil', { read: ViewContainerRef });
 
   constructor() {
     void this.compteCourant.charger();
-    // Cloche chargée à part, pour garder le paquet initial sous son budget ; en cas d'échec du chargement, pas de
-    // cloche et l'erreur va au journal du navigateur.
-    effect(() => {
+    // Menus et cloche chargés à part, pour garder mat-menu, la surcouche et le portail du CDK hors du paquet de
+    // démarrage ; en cas d'échec du chargement, pas de menu ni de cloche et l'erreur va au journal du
+    // navigateur. Emplacements disparus entre-temps (coquille détruite) : rien n'est créé.
+    effect((nettoyer) => {
+      const ajouter = this.emplacementAjouter();
+      const profil = this.emplacementProfil();
+      if (ajouter && profil) {
+        let abandonne = false;
+        nettoyer(() => (abandonne = true));
+        this.chargerMenus()
+          .then((module) => {
+            if (!abandonne) {
+              ajouter.createComponent(module.MenuAjouter);
+              profil.createComponent(module.MenuProfil);
+            }
+          })
+          .catch((erreur: unknown) =>
+            console.error('Menus de la barre supérieure non chargés', erreur),
+          );
+      }
+    });
+    effect((nettoyer) => {
       const emplacement = this.emplacementNotifications();
       if (emplacement) {
-        void import('./notifications').then((module) =>
-          emplacement.createComponent(module.Notifications),
-        );
+        let abandonne = false;
+        nettoyer(() => (abandonne = true));
+        void import('./notifications').then((module) => {
+          if (!abandonne) {
+            emplacement.createComponent(module.Notifications);
+          }
+        });
       }
     });
   }
@@ -263,16 +251,6 @@ export class Coquille {
   protected allerAuContenu(evenement: Event): void {
     evenement.preventDefault();
     document.getElementById('contenu')?.focus();
-  }
-
-  /** Choix « Nouvelle préparation » du Bouton « + » : le focus revient au « + » quand le dialogue se ferme. */
-  protected ouvrirNouvellePreparation(): void {
-    void this.nouvellePreparation.ouvrir(this.boutonPlus()?.nativeElement);
-  }
-
-  /** Choix « Ajouter une image » du Bouton « + » : le focus revient au « + » quand le dialogue se ferme. */
-  protected ouvrirAjouterImage(): void {
-    void this.ajouterImage.ouvrir(this.boutonPlus()?.nativeElement);
   }
 
   protected deconnecter(): void {

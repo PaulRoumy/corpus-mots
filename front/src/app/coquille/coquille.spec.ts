@@ -16,6 +16,7 @@ import { routes } from '../app.routes';
 import { Authentification } from '../commun/authentification/authentification';
 import { CompteCourant } from '../commun/compte-courant';
 import { provideIcones } from '../commun/icones';
+import { CHARGER_MENUS } from './coquille';
 
 const ENSEIGNANTE = {
   id: '0190f0a0-0000-7000-8000-000000000002',
@@ -58,11 +59,12 @@ describe('Coquille', () => {
   ): Promise<ComponentFixture<App>> {
     // Préparations et Mon compte sont chargées à la demande : les importer d'avance garde à la navigation son nombre
     // de tours habituel.
-    // La cloche des Notifications aussi, créée dès le compte chargé.
+    // La cloche des Notifications et les menus aussi, créés dès le compte chargé.
     await Promise.all([
       import('../preparations/preparations'),
       import('../compte/mon-compte'),
       import('./notifications'),
+      import('./menus'),
     ]);
     const fixture = TestBed.createComponent(App);
     const navigation = TestBed.inject(Router).navigateByUrl(url);
@@ -74,7 +76,7 @@ describe('Coquille', () => {
     // La promesse du client généré se résout après la réponse : laisser passer un tour avant de rendre.
     await tour();
     await fixture.whenStable();
-    // La cloche, chargée à part, se crée un tour plus tard.
+    // La cloche et les menus, chargés à part, se créent un tour plus tard.
     await tour();
     await fixture.whenStable();
     return fixture;
@@ -325,6 +327,26 @@ describe('Coquille', () => {
         'polite',
       );
       expect(document.activeElement).toBe(plus);
+    });
+
+    it('Échec du chargement des menus : ni « + » ni Menu de profil, erreur au journal', async () => {
+      TestBed.overrideProvider(CHARGER_MENUS, {
+        useValue: () => Promise.reject(new Error('fragment introuvable')),
+      });
+      const journal = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const fixture = await ouvrir('/', enCompte(ENSEIGNANTE));
+
+        expect(page(fixture).querySelector('app-menu-ajouter, app-menu-profil')).toBeNull();
+        expect(bouton(page(fixture), 'Ajouter')).toBeUndefined();
+        expect(bouton(page(fixture), 'Menu de profil')).toBeUndefined();
+        expect(journal).toHaveBeenCalledWith(
+          'Menus de la barre supérieure non chargés',
+          expect.objectContaining({ message: 'fragment introuvable' }),
+        );
+      } finally {
+        journal.mockRestore();
+      }
     });
 
     it('Notifications : « Aucune notification »', async () => {

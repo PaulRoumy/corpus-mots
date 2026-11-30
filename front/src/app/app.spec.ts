@@ -12,7 +12,7 @@ import { provideIcones } from './commun/icones';
 const tour = () => new Promise((fin) => setTimeout(fin));
 
 /**
- * Préparations, Banque, Mon compte et les pages « Données personnelles » sont chargées à la demande : les importer d'avance
+ * Préparations, Banque, Fiches, Mon compte et les pages « Données personnelles » sont chargées à la demande : les importer d'avance
  * pour que la navigation, donc la coquille et sa requête du compte, ne prennent pas plus de tours qu'une route
  * ordinaire.
  */
@@ -21,6 +21,7 @@ const precharger = () =>
     import('./preparations/preparations'),
     import('./preparations/preparation'),
     import('./banque/banque'),
+    import('./fiches/fiches'),
     import('./compte/mon-compte'),
     import('./compte/donnees-personnelles'),
   ]);

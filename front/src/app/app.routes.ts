@@ -3,7 +3,6 @@ import { CanMatchFn, Router, Routes } from '@angular/router';
 import { PAGE_PUBLIQUE } from './commun/authentification/authentification';
 import { CompteCourant } from './commun/compte-courant';
 import { Coquille } from './coquille/coquille';
-import { Fiches } from './fiches/fiches';
 
 /** L'Administration n'existe que pour un administrateur (rôle lu par le back dans le jeton) ; sinon, l'accueil. */
 export const administrateurSeulement: CanMatchFn = async () => {
@@ -43,7 +42,11 @@ export const routes: Routes = [
         loadComponent: () => import('./banque/banque').then((m) => m.Banque),
         title: 'Banque · corpus-mots',
       },
-      { path: 'fiches', component: Fiches, title: 'Fiches · corpus-mots' },
+      {
+        path: 'fiches',
+        loadComponent: () => import('./fiches/fiches').then((m) => m.Fiches),
+        title: 'Fiches · corpus-mots',
+      },
       {
         path: 'mon-compte',
         // Chargée à la demande : les formulaires Material restent hors du paquet initial.

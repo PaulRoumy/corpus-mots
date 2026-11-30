@@ -1,7 +1,7 @@
 // Point d'entrée des styles globaux : polices auto-hébergées (installées par npm, servies par l'application,
 // jamais par un CDN), thème Angular Material 3 et jetons de DESIGN.md (styles/_jetons.scss), anneau de focus.
 @use '@angular/material' as mat;
-@use '@fontsource-variable/nunito/wght' as police-interface;
+@use 'styles/police-interface';
 @use '@fontsource/playwrite-fr-moderne/400' as police-cursive;
 @use 'styles/jetons';
 

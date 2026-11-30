@@ -2,7 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { Api } from '../api/api';
 import { lireMonCompte } from '../api/fn/mon-compte-resource/lire-mon-compte';
 import { MonCompteDto } from '../api/models/mon-compte-dto';
-import { codeErreur } from './erreurs/message-erreur';
+import { codeErreur } from './erreurs/erreurs-demarrage';
 
 /** Compte de l'enseignant connecté : en chargement, chargé, inactif (403 du back) ou en échec. */
 export type EtatCompte =

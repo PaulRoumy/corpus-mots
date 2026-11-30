@@ -1,4 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { codeErreur, MESSAGE_COMPTE_INACTIF } from './erreurs-demarrage';
+
+export { codeErreur, MESSAGE_COMPTE_INACTIF, MESSAGE_COMPTE_NON_CHARGE } from './erreurs-demarrage';
 
 /**
  * Traduction des erreurs du back en messages français (UX-DR-37). Le back répond en RFC 9457
@@ -7,7 +10,7 @@ import { HttpErrorResponse } from '@angular/common/http';
  */
 
 const SERVICE_INDISPONIBLE = 'Le service ne répond pas comme prévu. Réessayez dans un instant.';
-// Messages communs à plusieurs codes, écrits une seule fois (paquet initial au bord du budget).
+// Messages communs à plusieurs codes, écrits une seule fois.
 const ALBUM_DISPARU = "Cet album n'existe plus. Choisissez-en un autre.";
 const MOT_INVALIDE = 'Saisissez un mot de 1 à 100 caractères.';
 
@@ -15,14 +18,10 @@ const MOT_INVALIDE = 'Saisissez un mot de 1 à 100 caractères.';
 export const MESSAGE_RESEAU =
   'Connexion au serveur impossible. Vérifiez votre réseau, puis réessayez.';
 
-/** Échec du chargement de `GET /api/mon-compte` autre qu'un compte inactif (page sans coquille). */
-export const MESSAGE_COMPTE_NON_CHARGE = "Votre compte n'a pas pu être chargé. Rechargez la page.";
-
 /** Message de chaque `code` d'erreur que le back peut renvoyer. */
 export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'authentification.requise': 'Session expirée. Reconnectez-vous : votre saisie est conservée.',
-  'compte.inconnu_ou_inactif':
-    "Votre compte n'est pas actif. Adressez-vous à l'administrateur de l'école.",
+  'compte.inconnu_ou_inactif': MESSAGE_COMPTE_INACTIF,
   'acces.refuse': "Cette action est réservée à l'administrateur.",
   'compte.email_deja_utilise': 'Cet e-mail est déjà associé à un compte.',
   'compte.invitation_inutile': 'Ce compte est déjà actif : aucune invitation à renvoyer.',
@@ -98,41 +97,12 @@ const CODE_PAR_STATUT: Readonly<Record<number, string>> = {
   422: 'requete.invalide',
 };
 
-/** `code` du corps RFC 9457 d'une réponse HTTP en erreur, ou `null` s'il n'y en a pas. */
-export function codeErreur(erreur: unknown): string | null {
-  if (!(erreur instanceof HttpErrorResponse)) {
-    return null;
-  }
-  const corps = corpsJson(erreur.error);
-  return typeof corps === 'object' &&
-    corps !== null &&
-    'code' in corps &&
-    typeof corps.code === 'string'
-    ? corps.code
-    : null;
-}
-
 /**
  * Vrai si l'erreur est passagère et mérite « Réessayer » : la requête n'a pas atteint le serveur (statut `0`) ou le
  * serveur a échoué (statut 5xx). Un refus du back (4xx) ou une erreur qui ne vient pas de HttpClient ne se réessaie pas.
  */
 export function erreurPassagere(erreur: unknown): boolean {
   return erreur instanceof HttpErrorResponse && (erreur.status === 0 || erreur.status >= 500);
-}
-
-/**
- * Les opérations sans corps de réponse (`204`) sont générées en `responseType: 'text'` : leur erreur RFC 9457 arrive
- * alors en texte JSON, à relire.
- */
-function corpsJson(corps: unknown): unknown {
-  if (typeof corps !== 'string') {
-    return corps;
-  }
-  try {
-    return JSON.parse(corps) as unknown;
-  } catch {
-    return null;
-  }
 }
 
 /**
