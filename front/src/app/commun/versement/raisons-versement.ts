@@ -98,3 +98,11 @@ export const RAISON_PAS_D_IMAGE = "pas d'image";
 export function phraseVersementIndisponible(code: string, licence: LicenceImage): string {
   return `Verser indisponible : ${raisonVersement(code, licence)}.`;
 }
+
+/**
+ * Phrase annoncée quand une modification de la Carte d'identité rend non versable une Image versée, qui quitte alors
+ * la Banque : « L'image n'est plus dans la banque : licence non partageable. »
+ */
+export function phraseRetireeDeLaBanque(code: string, licence: LicenceImage): string {
+  return `L'image n'est plus dans la banque : ${raisonVersement(code, licence)}.`;
+}

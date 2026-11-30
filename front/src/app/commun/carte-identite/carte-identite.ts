@@ -97,6 +97,7 @@ import {
   estRefusVersement,
   LIBELLE_IMAGE_RETIREE,
   MESSAGE_NE_PLUS_VERSEE,
+  phraseRetireeDeLaBanque,
   phraseVersementIndisponible,
 } from '../versement/raisons-versement';
 import { UtiliserDansPreparation } from './utiliser-dans-preparation';
@@ -1834,6 +1835,22 @@ export class CarteIdentite {
     }
   }
 
+  /**
+   * Annonce poliment qu'une modification enregistrée a sorti l'Image de la Banque : versée avant, elle revient
+   * `privee` parce qu'elle n'est plus versable, avec la raison de `versabilite`. Rien sans changement d'état.
+   * Annoncé même si le panneau a été fermé ou est passé à une autre Image pendant l'enregistrement : c'est le seul
+   * signal du retrait.
+   */
+  private annoncerRetrait(avant: CarteIdentiteImageDto, apres: CarteIdentiteImageDto): void {
+    if (avant.etat !== 'versee' || apres.etat !== 'privee') {
+      return;
+    }
+    const versabilite = apres.versabilite;
+    if (estRefusVersement(versabilite)) {
+      void this.annonceur.announce(phraseRetireeDeLaBanque(versabilite, apres.licence), 'polite');
+    }
+  }
+
   /** Annonce poliment la raison qui empêche de verser l'Image. */
   private annoncerRefus(carte: CarteIdentiteImageDto): void {
     const versabilite = carte.versabilite;
@@ -1902,6 +1919,7 @@ export class CarteIdentite {
       const maj = await modification.envoyer();
       // La page reçoit la Carte même si le panneau a été fermé ou remplacé entre-temps.
       this.appliquer()?.(maj);
+      this.annoncerRetrait(carte, maj);
       if (numero !== this.derniereLecture) {
         return;
       }

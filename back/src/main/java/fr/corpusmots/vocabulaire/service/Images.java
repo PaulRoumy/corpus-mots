@@ -83,6 +83,9 @@ public class Images {
     @Inject
     ReductionImages reduction;
 
+    @Inject
+    RetraitsBanque retraits;
+
     /**
      * Carte d'identité de l'Image {@code imageId}, si l'enseignant courant peut la consulter
      * ({@link VisibiliteImages#consultable}, lien compris, comme {@link FichiersImages#lire}) ; vide si elle n'existe
@@ -106,11 +109,17 @@ public class Images {
      * dans le Sélecteur, Album d'origine pour une image d'album seulement. Passer d'une licence imposée à une image
      * libre ou inconnue laisse la licence vide si aucune n'est choisie ; quitter l'image d'album efface l'Album
      * d'origine, le fichier restant en basse résolution. Passer en image d'album réduit aussitôt le fichier et sa
-     * miniature à {@value ReductionImages#COTE_MAX_ALBUM} px au plus, dans la même transaction. L'état ne change pas
-     * (AD-3) ; {@code @Version} protège contre deux écritures concurrentes. Un retrait par l'administrateur est vidé
-     * si la description change (AD-3). Rien n'est modifié en cas de refus.
+     * miniature à {@value ReductionImages#COTE_MAX_ALBUM} px au plus, dans la même transaction. L'Image est
+     * verrouillée ({@code SELECT … FOR UPDATE}, AD-17) avant la lecture de son état. La modification est toujours
+     * enregistrée ; si l'Image était {@code versee} et que sa nouvelle description n'est plus versable (même règle que
+     * {@link Versements#verser}, {@link Versabilite#de}, AD-4), elle quitte la Banque dans la même transaction, comme
+     * « Ne plus verser » confirmé ({@link RetraitsBanque#retirer}) : elle repasse à {@code privee} et chaque collègue
+     * qui a un lien vers elle reçoit une Notification {@code image_retiree}. Sinon l'état ne change pas (AD-3).
+     * {@code @Version} protège contre deux écritures concurrentes. Un retrait par l'administrateur est vidé si la
+     * description change (AD-3). Rien n'est modifié en cas de refus.
      *
-     * @return la Carte d'identité à jour
+     * @return la Carte d'identité à jour, avec {@code etat = privee} et le motif dans {@code versabilite} si l'Image
+     *         vient de quitter la Banque
      * @throws ErreurMetier {@code 404 ressource.introuvable} si l'Image n'existe pas ou n'est pas consultable par
      *         l'enseignant courant ; {@code 403 image.reservee_au_proprietaire} s'il n'en est pas le propriétaire,
      *         administrateur compris ; et les refus de {@link #televerser} (type, licence, textes, Album d'origine)
@@ -118,7 +127,7 @@ public class Images {
     @Transactional
     public CarteIdentiteImageVue modifierDescription(UUID imageId, ModifierDescriptionImageCommande commande) {
         UUID enseignantId = enseignantCourant.id();
-        Image image = imageDuProprietaire(imageId, enseignantId);
+        Image image = imageDuProprietaire(imageId, enseignantId, true);
         TypeImage type = commande == null ? null : commande.typeImage();
         if (type == null) {
             throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "Le type d'image est obligatoire");
@@ -138,6 +147,9 @@ public class Images {
                 || !Objects.equals(albumId, image.albumId());
         image.decrire(type.valeur(), valeurLicence, source, auteur, albumId);
         carteEnregistree(image, modifiee);
+        if (VisibiliteImages.etat(image) == EtatImage.VERSEE && versabilite(image) != Versabilite.VERSABLE) {
+            retraits.retirer(image);
+        }
         return carteIdentite(image, enseignantId);
     }
 

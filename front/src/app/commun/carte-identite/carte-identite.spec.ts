@@ -1853,6 +1853,108 @@ describe('CarteIdentite', () => {
       expect(bouton()?.textContent?.trim()).toBe(LIBELLE_VERSER);
     });
 
+    describe('Image versée devenue non versable (rétrospective de l’Epic 3, action 15)', () => {
+      const retraits = (annonce: ReturnType<typeof vi.fn>) =>
+        annonce.mock.calls.filter(([phrase]) => String(phrase).startsWith("L'image n'est plus dans la banque"));
+
+      it('enregistrement qui la rend privée : Carte appliquée, annonce polie avec la raison, badge retiré, raison sous « Verser »', async () => {
+        await servir(VERSEE);
+        const emises = appliquees();
+        const annonce = annonces();
+        expect(repereVersee()).toBe('versée');
+
+        await saisirSource('');
+        const retiree: CarteIdentiteImageDto = {
+          ...CARTE,
+          source: null,
+          aCompleter: true,
+          versabilite: 'image.versement.source_manquante',
+        };
+        const requete = serveur.expectOne(URL_DESCRIPTION);
+        expect(requete.request.method).toBe('PUT');
+        requete.flush(retiree);
+        await stabiliser();
+
+        expect(emises).toEqual([retiree]);
+        expect(retraits(annonce)).toEqual([
+          ["L'image n'est plus dans la banque : source à préciser.", 'polite'],
+        ]);
+        expect(repereVersee()).toBeUndefined();
+        expect(bouton()?.textContent?.trim()).toBe(LIBELLE_VERSER);
+        expect(bouton()?.getAttribute('aria-disabled')).toBe('true');
+        expect(raison()).toBe('Verser indisponible : source à préciser.');
+      });
+
+      it('licence non partageable : la raison suit la licence de la Carte reçue', async () => {
+        await servir(VERSEE);
+        const annonce = annonces();
+
+        await saisirSource('Wikimedia');
+        serveur.expectOne(URL_DESCRIPTION).flush({
+          ...CARTE,
+          source: 'Wikimedia',
+          licence: 'pixabay',
+          versabilite: 'image.versement.licence_non_versable',
+        });
+        await stabiliser();
+
+        expect(retraits(annonce)).toEqual([
+          ["L'image n'est plus dans la banque : licence non partageable.", 'polite'],
+        ]);
+      });
+
+      it('panneau passé à une autre Image pendant l’enregistrement : le retrait est quand même annoncé', async () => {
+        await servir(VERSEE);
+        const annonce = annonces();
+
+        await saisirSource('');
+        const requete = serveur.expectOne(URL_DESCRIPTION);
+        fixture.componentRef.setInput('imageId', AUTRE);
+        await stabiliser();
+        await servir({ ...VERSABLE, id: AUTRE, forme: 'galette' }, AUTRE);
+        requete.flush({
+          ...CARTE,
+          source: null,
+          aCompleter: true,
+          versabilite: 'image.versement.source_manquante',
+        });
+        await stabiliser();
+
+        expect(retraits(annonce)).toEqual([
+          ["L'image n'est plus dans la banque : source à préciser.", 'polite'],
+        ]);
+        expect(champs()[0]).toBe('Mot : galette');
+      });
+
+      it('enregistrement sans changement d’état : aucune annonce de retrait', async () => {
+        await servir(VERSEE);
+        const annonce = annonces();
+
+        await saisirSource('Wikimedia');
+        serveur.expectOne(URL_DESCRIPTION).flush({ ...VERSEE, source: 'Wikimedia' });
+        await stabiliser();
+
+        expect(retraits(annonce)).toEqual([]);
+        expect(repereVersee()).toBe('versée');
+      });
+
+      it('Image déjà privée qui reste privée : aucune annonce de retrait', async () => {
+        await servir(VERSABLE);
+        const annonce = annonces();
+
+        await saisirSource('');
+        serveur.expectOne(URL_DESCRIPTION).flush({
+          ...CARTE,
+          source: null,
+          aCompleter: true,
+          versabilite: 'image.versement.source_manquante',
+        });
+        await stabiliser();
+
+        expect(retraits(annonce)).toEqual([]);
+      });
+    });
+
     describe('« Ne plus verser » (story 3.5)', () => {
       const PRIVEE: CarteIdentiteImageDto = VERSABLE;
       const nePlusVerser = () =>

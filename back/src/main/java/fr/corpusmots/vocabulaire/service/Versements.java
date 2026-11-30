@@ -1,16 +1,9 @@
 package fr.corpusmots.vocabulaire.service;
 
 import fr.corpusmots.commun.api.ErreurMetier;
-import fr.corpusmots.notifications.service.NotificationCommande;
-import fr.corpusmots.notifications.service.Notifications;
-import fr.corpusmots.notifications.service.TypeNotification;
 import fr.corpusmots.vocabulaire.persistance.Image;
 import fr.corpusmots.vocabulaire.persistance.ImageRepository;
 import fr.corpusmots.vocabulaire.persistance.LienImageRepository;
-import fr.corpusmots.vocabulaire.persistance.Mot;
-import fr.corpusmots.vocabulaire.persistance.MotRepository;
-import fr.corpusmots.vocabulaire.persistance.Sens;
-import fr.corpusmots.vocabulaire.persistance.SensRepository;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -29,7 +22,8 @@ import java.util.stream.Collectors;
  * Versement d'Images dans la Banque de l'école (FR-19), transition {@code privee → versee} d'AD-3, et retour
  * {@code versee → privee} (« Ne plus verser », FR-21), au nom d'un {@link Acteur} explicite, le propriétaire. La
  * versabilité est celle de {@link Versabilite#de} (AD-4). Ne plus verser une Image notifie, dans la même transaction,
- * chaque collègue qui y a un lien (FR-33). Rejoint la transaction de l'appelant (AD-17).
+ * chaque collègue qui y a un lien (FR-33), par {@link RetraitsBanque#retirer}. Rejoint la transaction de l'appelant
+ * (AD-17).
  */
 @ApplicationScoped
 public class Versements {
@@ -55,13 +49,7 @@ public class Versements {
     LienImageRepository liens;
 
     @Inject
-    SensRepository sens;
-
-    @Inject
-    MotRepository mots;
-
-    @Inject
-    Notifications notifications;
+    RetraitsBanque retraits;
 
     /**
      * Verse l'Image {@code imageId} de son propriétaire {@code acteur}, verrouillée ({@code SELECT … FOR UPDATE},
@@ -114,26 +102,9 @@ public class Versements {
                 throw new ErreurMetier(409, CODE_REUTILISEE,
                         "Des collègues utilisent cette image : confirmez pour ne plus la verser");
             }
-            image.changerEtat(EtatImage.PRIVEE.valeur());
-            images.flush();
-            notifierRetrait(image);
+            retraits.retirer(image);
         }
         return cartes.carteIdentite(image, acteur.id());
-    }
-
-    /**
-     * Notifie chaque enseignant distinct, autre que le propriétaire, qui a un lien vers l'Image retirée de la Banque,
-     * avec l'instantané de son Mot et de son Sens (« à compléter » pour le Sens par défaut).
-     */
-    private void notifierRetrait(Image image) {
-        List<UUID> destinataires = liens.enseignantsHorsProprietaire(image.id(), image.proprietaireId());
-        if (destinataires.isEmpty()) {
-            return;
-        }
-        Sens sensImage = sens.findById(image.sensId());
-        Mot mot = mots.findById(sensImage.motId());
-        notifications.notifier(new NotificationCommande(TypeNotification.IMAGE_RETIREE, image.id(), mot.forme(),
-                sensImage.libelle(), destinataires));
     }
 
     /**

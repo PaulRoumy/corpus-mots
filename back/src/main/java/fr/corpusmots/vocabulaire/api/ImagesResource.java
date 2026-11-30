@@ -64,7 +64,10 @@ import org.jboss.resteasy.reactive.ResponseStatus;
  * {@code POST /images} ajoute une Image dans Mes mots, sans Préparation (FR-13) ;
  * {@code GET /images/{id}} rend la Carte d'identité d'une Image consultable (FR-14), sinon
  * {@code 404 ressource.introuvable} ; {@code PUT /images/{id}/description} en modifie le type, la licence, la source,
- * l'auteur et l'Album d'origine, par le seul propriétaire ({@code 403 image.reservee_au_proprietaire} pour les autres) ;
+ * l'auteur et l'Album d'origine, par le seul propriétaire ({@code 403 image.reservee_au_proprietaire} pour les autres),
+ * toujours enregistrés : une Image versée que la modification rend non versable (AD-4) repasse à {@code privee}, avec
+ * une Notification par collègue lié, et la Carte rendue porte {@code etat = privee} et le motif dans
+ * {@code versabilite} ;
  * {@code PUT /images/{id}/classement} en remplace les Sections, le Module et les Thèmes, avec les mêmes refus ;
  * {@code GET /images/{id}/sens} liste au propriétaire les Sens qu'il peut lui donner et {@code PUT /images/{id}/sens}
  * en change le Sens, refusé en {@code 409 image.sens_non_modifiable} dès que l'Image a un lien ;
@@ -258,6 +261,10 @@ public class ImagesResource {
                         "Aucune image consultable ne porte cet identifiant")));
     }
 
+    /**
+     * Modifie la description d'une Image par son propriétaire. Une Image versée devenue non versable quitte la Banque
+     * dans la même transaction (sans refus ni nouveau code), comme « Ne plus verser » confirmé.
+     */
     @PUT
     @Path("/{id}/description")
     @Consumes(MediaType.APPLICATION_JSON)
