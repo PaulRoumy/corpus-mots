@@ -158,12 +158,22 @@ export class Notifications {
     this.distinguees.set(new Set());
   }
 
-  /** « L'image de « chat » (animal) n'est plus dans la banque. … » ; le Sens « à compléter » est omis. */
+  /**
+   * Texte selon le type : « L'image de « chat » (animal) n'est plus dans la banque. … » (`image_retiree`) ou « … a été
+   * supprimée de la banque. … » (`image_supprimee`) ; le Sens « à compléter » est omis.
+   */
   protected texte(notification: NotificationDto): string {
     const sens =
       notification.sensLibelle === SENS_A_COMPLETER ? '' : ` (${notification.sensLibelle})`;
+    const image = `L'image de « ${notification.motForme} »${sens}`;
+    if (notification.type === 'image_supprimee') {
+      return (
+        `${image} a été supprimée de la banque. ` +
+        'Vos préparations la gardent, marquée « image retirée de la banque ».'
+      );
+    }
     return (
-      `L'image de « ${notification.motForme} »${sens} n'est plus dans la banque. ` +
+      `${image} n'est plus dans la banque. ` +
       "Vos préparations l'affichent « image retirée de la banque »."
     );
   }

@@ -284,3 +284,7 @@
 - source_spec: `docs/realisation/spec-3-5-2-notifications.md`
   summary: L'échec de `POST /notifications/lues` (attrapé sans message, pastille effacée, Notifications de nouveau non lues au chargement suivant) n'a pas de spec dans `coquille/notifications.spec.ts`.
   evidence: Revue de la story 3.5 partie 2 (VG-2) ; tous les tests répondent 204 à « lues ». À ajouter à la prochaine retouche du composant.
+
+- source_spec: `docs/realisation/spec-3-6-supprimer-ses-images.md`
+  summary: « Afficher plus » de la Banque demande la page suivante par numéro ; une Image retirée de la grille (suppression, story 3.6) ou ailleurs entre deux pages décale la suite, et une Image n'est pas montrée avant rechargement.
+  evidence: `Banque.lire` (`page: this.pagesRecues`) ne gère que les ajouts entre deux pages (filtre `dejaLues`) ; `imageSupprimee` retire une Image de `images()` sans ajuster le décalage.

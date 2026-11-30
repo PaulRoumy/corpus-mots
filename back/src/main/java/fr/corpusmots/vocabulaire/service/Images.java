@@ -306,7 +306,7 @@ public class Images {
      * Image {@code imageId}, si l'enseignant courant peut la consulter et en est le propriétaire ; verrouillée
      * ({@code SELECT … FOR UPDATE}) jusqu'à la fin de la transaction si {@code verrouiller}, avant toute vérification.
      */
-    private Image imageDuProprietaire(UUID imageId, UUID enseignantId, boolean verrouiller) {
+    Image imageDuProprietaire(UUID imageId, UUID enseignantId, boolean verrouiller) {
         Image image = (imageId == null || enseignantId == null ? Optional.<Image>empty()
                 : verrouiller ? images.verrouillee(imageId) : images.findByIdOptional(imageId))
                 .filter(trouvee -> visibilite.consultable(trouvee, enseignantId,

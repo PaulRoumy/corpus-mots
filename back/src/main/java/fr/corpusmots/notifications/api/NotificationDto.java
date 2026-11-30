@@ -8,8 +8,9 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 /** Notification de l'enseignant connecté (FR-33), avec l'instantané de l'Image concernée. */
 public record NotificationDto(
         @Schema(required = true) UUID id,
-        @Schema(required = true, enumeration = { "image_retiree" },
-                description = "image_retiree : une Image utilisée par l'enseignant n'est plus dans la Banque") String type,
+        @Schema(required = true, enumeration = { "image_retiree", "image_supprimee" },
+                description = "image_retiree : une Image utilisée par l'enseignant n'est plus dans la Banque ;"
+                        + " image_supprimee : son propriétaire l'a supprimée") String type,
         @Schema(required = true) UUID imageId,
         @Schema(required = true, description = "Forme du Mot de l'Image à la création de la Notification")
         String motForme,

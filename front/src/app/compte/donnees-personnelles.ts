@@ -36,6 +36,11 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
             est réduite et enregistrée sans ses métadonnées (date, appareil, lieu de prise de vue) ;
           </li>
           <li>
+            vous pouvez supprimer une de vos Images : elle est effacée, sauf si des collègues
+            l'utilisent ; elle est alors gardée dans leurs Préparations, hors de la banque, et
+            effacée quand plus aucun ne l'utilise ;
+          </li>
+          <li>
             vos Préparations et leurs Mots ; un Mot tapé rejoint le lexique de l'école, sans nom
             d'auteur, et y reste après la suppression du compte ;
           </li>
@@ -45,7 +50,8 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
           </li>
           <li>l'historique des Fiches que vous générez ;</li>
           <li>
-            les notifications reçues quand une Image que vous utilisez est retirée de la banque ;
+            les notifications reçues quand une Image que vous utilisez est retirée de la banque ou
+            supprimée par son propriétaire ;
           </li>
           <li>les mois au cours desquels vous avez utilisé l'application.</li>
         </ul>

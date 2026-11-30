@@ -881,8 +881,8 @@
           },
           "type" : {
             "type" : "string",
-            "description" : "image_retiree : une Image utilisée par l'enseignant n'est plus dans la Banque",
-            "enum" : [ "image_retiree" ]
+            "description" : "image_retiree : une Image utilisée par l'enseignant n'est plus dans la Banque ; image_supprimee : son propriétaire l'a supprimée",
+            "enum" : [ "image_retiree", "image_supprimee" ]
           },
           "imageId" : {
             "$ref" : "#/components/schemas/UUID"
@@ -2212,6 +2212,24 @@
       }
     },
     "/api/images/{id}" : {
+      "delete" : {
+        "summary" : "Supprimer une Image de l'enseignant connecté (son seul propriétaire) : effacée si aucun collègue ne la lie, sinon gardée chez eux, marquée retirée de la banque, et collègues notifiés",
+        "operationId" : "supprimerImage",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Image supprimée"
+          }
+        },
+        "tags" : [ "Images Resource" ]
+      },
       "get" : {
         "summary" : "Carte d'identité d'une Image que l'enseignant connecté peut consulter",
         "operationId" : "carteIdentiteImage",

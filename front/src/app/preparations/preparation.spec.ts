@@ -21,6 +21,7 @@ import { RepriseMotPreparationDto } from '../api/models/reprise-mot-preparation-
 import { ThemeDto } from '../api/models/theme-dto';
 import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
 import { CompteCourant } from '../commun/compte-courant';
+import { DialogueConfirmation } from '../commun/dialogue-confirmation/dialogue-confirmation';
 import { MESSAGE_RESEAU, MESSAGES_PAR_CODE } from '../commun/erreurs/message-erreur';
 import { provideIcones } from '../commun/icones';
 import { AjoutAvecSens, DELAI_DETECTION_MS } from './panneau-detection';
@@ -4500,6 +4501,58 @@ describe('Preparation (En-tête)', () => {
 
       expect(versee('citrouille')).toBe('versée');
       expect(versee('potiron')).toBeUndefined();
+    });
+
+    it('« Supprimer l’image » confirmée : la Carte de Mot redevient « à illustrer », panneau fermé, annonce', async () => {
+      vi.spyOn(TestBed.inject(DialogueConfirmation), 'confirmer').mockResolvedValue(true);
+      TestBed.inject(CompteCourant).mettreAJour({
+        id: MOI,
+        administrateur: false,
+        email: 'moi@ecole.fr',
+        nomAffiche: 'Moi',
+      });
+      await ouvrirGrille();
+      await ouvrirCarte('citrouille');
+      serveur.expectOne(`/api/images/${IMAGE_1}`).flush({
+        id: IMAGE_1,
+        proprietaireId: MOI,
+        etat: 'privee',
+        aRemplacer: null,
+        reutilisable: true,
+        typeImage: 'image_libre',
+        aCompleter: false,
+        motId: CITROUILLE.motId,
+        forme: 'citrouille',
+        sens: { id: CITROUILLE.motId, libelle: 'légume', categorie: 'nom', aCompleter: false },
+        albumOrigine: null,
+        licence: 'cc0_domaine_public',
+        source: 'site web',
+        auteur: null,
+        sections: [],
+        module: null,
+        themes: [],
+        sensModifiable: false,
+        versabilite: 'versable',
+      });
+      await stabiliser();
+      const carteMot = (forme: string) =>
+        [...racine.querySelectorAll('app-carte-mot')].find((element) =>
+          element.textContent?.includes(forme),
+        )!;
+
+      [...panneau()!.querySelectorAll<HTMLButtonElement>('button')]
+        .find((bouton) => bouton.textContent?.trim() === "Supprimer l'image")!
+        .click();
+      await stabiliser();
+      const requete = serveur.expectOne(`/api/images/${IMAGE_1}`);
+      expect(requete.request.method).toBe('DELETE');
+      requete.flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(panneau()).toBeNull();
+      expect(carteMot('citrouille').classList).toContain('carte-mot--a-illustrer');
+      expect(carteMot('potiron').classList).not.toContain('carte-mot--a-illustrer');
+      expect(texte('p[aria-live="polite"]')).toBe('Image supprimée.');
     });
 
     it('« Carte d’identité » ouvre le panneau à la place du Panneau de choix d’Image : un seul à la fois', async () => {

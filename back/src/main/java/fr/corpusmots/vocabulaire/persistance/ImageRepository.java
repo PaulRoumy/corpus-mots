@@ -41,6 +41,38 @@ public class ImageRepository implements PanacheRepositoryBase<Image, UUID> {
     }
 
     /**
+     * Celles de ces Images qui sont à l'état {@code etat} et n'ont plus aucun lien, lues en base (jamais dans le contexte
+     * de persistance, qui peut garder un état antérieur au verrou). L'appelant les a verrouillées et décide de l'état
+     * par {@code vocabulaire.service} (AD-3).
+     */
+    public List<UUID> aLEtatSansLien(Collection<UUID> ids, String etat) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        // Projection scalaire : aucune entité n'est chargée, l'état lu est celui de la base.
+        return getEntityManager().createQuery(
+                "select i.id from Image i where i.id in :ids and i.etat = :etat"
+                        + " and not exists (select 1 from LienImage l where l.imageId = i.id) order by i.id",
+                UUID.class)
+                .setParameter("ids", ids)
+                .setParameter("etat", etat)
+                .getResultList();
+    }
+
+    /**
+     * Efface la ligne de l'Image {@code id} ; son fichier, ses Sections et ses Thèmes partent en cascade SQL. Réservé à
+     * {@code vocabulaire.service.SuppressionsImages} (AD-3), qui l'a verrouillée et a supprimé ses liens
+     * ({@code lien_image} n'a pas de cascade). Les écritures en attente sont envoyées, puis l'entité est détachée : le
+     * contexte de persistance ne la réécrira pas.
+     */
+    public void effacer(Image image) {
+        getEntityManager().flush();
+        getEntityManager().detach(image);
+        getEntityManager().createNativeQuery("delete from image where id = :id").setParameter("id", image.id())
+                .executeUpdate();
+    }
+
+    /**
      * Sens, propriétaire et état de l'Image {@code id}, lus sans verrou et sans charger l'entité dans le contexte de
      * persistance : une lecture verrouillée plus tard dans la même transaction relit l'Image en base. L'appelant décide
      * de la visibilité par {@code VisibiliteImages} (AD-2).

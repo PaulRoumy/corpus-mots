@@ -53,7 +53,8 @@ class VisibiliteImagesTest {
             "PRIVEE,     false, retiree",
             "VERSEE,     true,  ",
             "VERSEE,     false, ",
-            "ABANDONNEE, false, ",
+            "ABANDONNEE, true,  ",
+            "ABANDONNEE, false, retiree",
             "SUPPRIMEE,  false, ",
     })
     void aRemplacer(EtatImage etat, boolean proprietaire, String aRemplacer) {

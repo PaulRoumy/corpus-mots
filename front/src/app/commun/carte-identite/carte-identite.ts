@@ -45,6 +45,7 @@ import { fichierImage } from '../../api/fn/images-resource/fichier-image';
 import { listerSensImage } from '../../api/fn/images-resource/lister-sens-image';
 import { modifierDescriptionImage } from '../../api/fn/images-resource/modifier-description-image';
 import { nePlusVerserImage } from '../../api/fn/images-resource/ne-plus-verser-image';
+import { supprimerImage } from '../../api/fn/images-resource/supprimer-image';
 import { verserImage } from '../../api/fn/images-resource/verser-image';
 import { creerTheme } from '../../api/fn/themes-resource/creer-theme';
 import { listerThemes } from '../../api/fn/themes-resource/lister-themes';
@@ -106,6 +107,14 @@ export const CHAMP_VIDE = '—';
 
 /** Propriétaire absent de l'annuaire (compte supprimé). */
 export const PROPRIETAIRE_INCONNU = "un ancien membre de l'équipe";
+
+/** Dialogue de confirmation de « Supprimer l'image », pour son propriétaire (story 3.6). */
+export const CONFIRMATION_SUPPRIMER_IMAGE = {
+  titre: 'Supprimer cette image ?',
+  phrase:
+    "Elle sera effacée de vos préparations, où ses mots redeviendront « à illustrer ». Les collègues qui l'utilisent la garderont, marquée « image retirée de la banque ».",
+  libelleConfirmer: "Supprimer l'image",
+} as const;
 
 /** Texte du Dialogue de confirmation avant de passer une Image en image d'album. */
 export const CONFIRMATION_IMAGE_ALBUM = {
@@ -740,12 +749,21 @@ function texte(saisie: string): string | null {
               class="carte-identite__versement"
               [versabilite]="carte.versabilite ?? null"
               [licence]="carte.licence ?? null"
-              [enCours]="versementEnCours()"
+              [enCours]="versementEnCours() || suppressionEnCours()"
               [versee]="carte.etat === 'versee'"
               (verser)="verser()"
               (nePlusVerser)="nePlusVerser()"
             />
           }
+          <button
+            matButton
+            class="carte-identite__supprimer"
+            type="button"
+            [disabled]="suppressionEnCours() || versementEnCours()"
+            (click)="supprimer()"
+          >
+            {{ libelleSupprimer }}
+          </button>
         } @else {
           <dl class="carte-identite__champs">
             <ng-container *ngTemplateOutlet="debutChamps; context: { $implicit: carte }" />
@@ -854,6 +872,11 @@ export class CarteIdentite {
   readonly imageId = input.required<string>();
   readonly fermer = output<void>();
   /**
+   * Image supprimée par son propriétaire (story 3.6) : émis avec son identifiant, même si le panneau montre déjà une
+   * autre Image, tant qu'il n'est pas fermé ; la page la retire et ferme le panneau.
+   */
+  readonly supprimee = output<string>();
+  /**
    * Reçoit la Carte d'identité renvoyée par chaque modification enregistrée, pour que la page la reporte sur ses
    * Cartes de Mot ; appelée même si le panneau a été fermé ou remplacé pendant la requête.
    */
@@ -947,6 +970,11 @@ export class CarteIdentite {
 
   /** Vrai pendant l'envoi du versement de l'Image affichée, ou de « Ne plus verser ». */
   protected readonly versementEnCours = signal(false);
+  /** Vrai de la confirmation de « Supprimer l'image » à la réponse. */
+  protected readonly suppressionEnCours = signal(false);
+  protected readonly libelleSupprimer = CONFIRMATION_SUPPRIMER_IMAGE.libelleConfirmer;
+  /** Vrai une fois le panneau fermé : il n'émet plus rien. */
+  private detruit = false;
   private readonly versement = viewChild(VersementImage);
 
   private readonly panneau = viewChild.required<ElementRef<HTMLElement>>('panneau');
@@ -1052,7 +1080,10 @@ export class CarteIdentite {
 
   constructor() {
     // Fermé, le panneau n'écrit plus rien : les réponses tardives ne passent plus que par `appliquer`.
-    inject(DestroyRef).onDestroy(() => this.derniereLecture++);
+    inject(DestroyRef).onDestroy(() => {
+      this.derniereLecture++;
+      this.detruit = true;
+    });
     void this.annuaire.charger();
     this.album.valueChanges.pipe(takeUntilDestroyed()).subscribe((valeur) => {
       this.albumAffiche.set(valeur);
@@ -1103,6 +1134,7 @@ export class CarteIdentite {
     this.carte.set(null);
     this.erreur.set(null);
     this.versementEnCours.set(false);
+    this.suppressionEnCours.set(false);
     try {
       const carte = await this.api.invoke(carteIdentiteImage, { id });
       if (numero === this.derniereLecture) {
@@ -1456,7 +1488,8 @@ export class CarteIdentite {
       carte === null ||
       !this.modifiable() ||
       carte.versabilite !== 'versable' ||
-      this.versementEnCours()
+      this.versementEnCours() ||
+      this.suppressionEnCours()
     ) {
       return;
     }
@@ -1513,7 +1546,8 @@ export class CarteIdentite {
       carte === null ||
       !this.modifiable() ||
       carte.etat !== 'versee' ||
-      this.versementEnCours()
+      this.versementEnCours() ||
+      this.suppressionEnCours()
     ) {
       return;
     }
@@ -1580,6 +1614,72 @@ export class CarteIdentite {
       },
       { injector: this.injecteur },
     );
+  }
+
+  /**
+   * « Supprimer l'image » (story 3.6) : le Dialogue de confirmation d'abord, « Annuler » par défaut, sans requête s'il
+   * est refusé ; puis l'envoi, dans la file des enregistrements. Réussie, la suppression est émise par `supprimee`, sans
+   * Bandeau « Annuler » ; en échec, un Bandeau d'erreur propose de réessayer.
+   */
+  protected async supprimer(): Promise<void> {
+    const carte = this.carte();
+    if (
+      carte === null ||
+      !this.modifiable() ||
+      this.suppressionEnCours() ||
+      this.versementEnCours()
+    ) {
+      return;
+    }
+    const numero = this.derniereLecture;
+    this.suppressionEnCours.set(true);
+    const confirmee = await this.confirmation.confirmer(CONFIRMATION_SUPPRIMER_IMAGE);
+    if (!confirmee || numero !== this.derniereLecture) {
+      if (numero === this.derniereLecture) {
+        this.suppressionEnCours.set(false);
+      }
+      return;
+    }
+    this.fileEnregistrements = this.fileEnregistrements
+      .then(() => this.envoyerSuppression(carte.id, numero))
+      .catch(() => undefined)
+      .finally(() => {
+        if (numero === this.derniereLecture) {
+          this.suppressionEnCours.set(false);
+        }
+      });
+  }
+
+  /** Envoie la suppression ; réussie, l'émet par `supprimee` tant que le panneau est ouvert. */
+  private async envoyerSuppression(id: string, numero: number): Promise<void> {
+    try {
+      await this.api.invoke(supprimerImage, { id });
+    } catch (erreur) {
+      if (numero === this.derniereLecture) {
+        this.afficherErreur(erreur, () => void this.reessayerSuppression(id, numero));
+      }
+      return;
+    }
+    if (!this.detruit) {
+      this.supprimee.emit(id);
+    }
+  }
+
+  /** « Réessayer » après l'échec d'une suppression déjà confirmée : renvoie sans redemander confirmation. */
+  private reessayerSuppression(id: string, numero: number): void {
+    if (numero !== this.derniereLecture || this.carte()?.id !== id || this.suppressionEnCours()) {
+      return;
+    }
+    this.erreurEnregistrement.set(null);
+    this.suppressionEnCours.set(true);
+    this.fileEnregistrements = this.fileEnregistrements
+      .then(() => this.envoyerSuppression(id, numero))
+      .catch(() => undefined)
+      .finally(() => {
+        if (numero === this.derniereLecture) {
+          this.suppressionEnCours.set(false);
+        }
+      });
   }
 
   /**

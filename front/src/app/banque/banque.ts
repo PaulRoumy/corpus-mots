@@ -352,6 +352,7 @@ function imageVersee(image: ImageBanqueDto): ImageBanqueDto {
           [imageId]="imageId"
           utilisable
           (fermer)="fermerCarteIdentite()"
+          (supprimee)="imageSupprimee($event)"
           [appliquer]="appliquerCarteIdentite"
         />
       }
@@ -668,6 +669,27 @@ export class Banque {
       },
       { injector: this.injecteur },
     );
+  }
+
+  /**
+   * Image supprimée depuis la Carte d'identité (story 3.6) : elle quitte la grille et la sélection, le total baisse et
+   * « Image supprimée. » est annoncé ; le panneau qui la montrait se ferme, et le focus passe au titre, sauf si un
+   * dialogue est ouvert (il garde le focus).
+   */
+  protected imageSupprimee(imageId: string): void {
+    const images = this.images();
+    if (images?.some((image) => image.id === imageId)) {
+      this.images.set(images.filter((image) => image.id !== imageId));
+      this.total.update((total) => (total === null ? null : Math.max(total - 1, 0)));
+    }
+    this.selection.retirer([imageId]);
+    void this.annonceur.announce('Image supprimée.', 'polite');
+    if (this.carteOuverte() === imageId) {
+      this.carteOuverte.set(null);
+      if (this.dialogues.openDialogs.length === 0) {
+        this.focusTitre();
+      }
+    }
   }
 
   /**

@@ -261,7 +261,8 @@ public class PreparationsService {
      * Supprime la Préparation {@code id} de l'enseignant courant (story 2.10), Préparation verrouillée, dans une seule
      * transaction : ses usages sont d'abord libérés ({@link Usages#libererPreparation}), puis
      * {@link PreparationSupprimee} est émis de façon synchrone (AD-15), enfin sa ligne est supprimée, et avec elle, par
-     * cascade, ses Mots de Préparation et ses Mots écartés. Aucune Image, aucun Mot ni aucun Sens n'est supprimé.
+     * cascade, ses Mots de Préparation et ses Mots écartés. Aucun Mot ni aucun Sens n'est supprimé, ni aucune Image,
+     * sauf une Image {@code abandonnee} (supprimée par son propriétaire) dont c'était le dernier lien, effacée.
      *
      * @throws ErreurMetier {@code 404 ressource.introuvable} si la Préparation n'existe pas ou appartient à un collègue
      */
@@ -372,7 +373,8 @@ public class PreparationsService {
      * transaction. Le Mot et ses Sens restent dans le Lexique ; les places des autres Mots ne changent pas.
      *
      * @return le Mot retiré, avec le Sens, la place, le Thème et l'Image qu'il avait, pour le rétablir ; l'Image
-     *         n'est pas supprimée, seulement déliée
+     *         est seulement déliée, sauf une Image {@code abandonnee} (supprimée par son propriétaire) dont c'était le
+     *         dernier lien : elle est effacée, et « Annuler » rétablit alors le Mot « à illustrer »
      * @throws ErreurMetier {@code 404 ressource.introuvable} si la Préparation n'existe pas ou appartient à un
      *         collègue, ou si le Mot de Préparation n'existe pas ou appartient à une autre Préparation
      */

@@ -250,3 +250,15 @@
   font: var(--cm-typo-body-sm);
   color: var(--mat-sys-on-surface-variant);
 }
+
+// « Supprimer l'image » (story 3.6), en couleur d'erreur : le geste est grave, et confirmé par un Dialogue.
+.carte-identite__supprimer {
+  align-self: flex-start;
+  margin: var(--cm-espace-2) var(--cm-espace-2) 0;
+  @include mat.button-overrides(
+    (
+      text-label-text-color: var(--mat-sys-error),
+      text-state-layer-color: var(--mat-sys-error),
+    )
+  );
+}

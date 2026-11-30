@@ -116,6 +116,19 @@ public class LienImageRepository implements PanacheRepositoryBase<LienImage, UUI
         delete("preparationMotId", preparationMotId);
     }
 
+    /** Supprime les liens de cet enseignant vers cette Image, dans toutes ses Préparations ; l'Image reste. */
+    public void supprimerDeLEnseignant(UUID imageId, UUID enseignantId) {
+        delete("imageId = ?1 and enseignantId = ?2", imageId, enseignantId);
+    }
+
+    /** Images distinctes liées aux Mots de cette Préparation. */
+    public Set<UUID> imageIdsDeLaPreparation(UUID preparationId) {
+        return Set.copyOf(getEntityManager().createQuery(
+                "select distinct l.imageId from LienImage l where l.preparationId = :preparation", UUID.class)
+                .setParameter("preparation", preparationId)
+                .getResultList());
+    }
+
     /** Liens d'Image des Mots de cette Préparation. */
     public List<LienImage> deLaPreparation(UUID preparationId) {
         return list("preparationId", preparationId);

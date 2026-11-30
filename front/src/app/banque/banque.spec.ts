@@ -10,6 +10,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { By } from '@angular/platform-browser';
 import { convertToParamMap, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { BehaviorSubject, map } from 'rxjs';
@@ -19,6 +20,8 @@ import { MonCompteDto } from '../api/models/mon-compte-dto';
 import { ImageBanqueDto } from '../api/models/image-banque-dto';
 import { Annuaire, EtatAnnuaire } from '../commun/annuaire';
 import { CompteCourant } from '../commun/compte-courant';
+import { CarteIdentite } from '../commun/carte-identite/carte-identite';
+import { DialogueConfirmation } from '../commun/dialogue-confirmation/dialogue-confirmation';
 import { provideIcones } from '../commun/icones';
 import { AjouterImage } from '../preparations/ajouter-image';
 import { Banque, libelleImages, provenanceDeLUrl } from './banque';
@@ -945,6 +948,56 @@ describe('Banque', () => {
       expect(panneau()!.querySelector('.versement__message')?.textContent?.trim()).toBe(
         "L'image reste la vôtre. Les collègues peuvent l'utiliser, personne ne peut la modifier.",
       );
+    });
+
+    it('« Supprimer l’image » confirmée : l’Image quitte la grille, le total baisse, panneau fermé, focus au titre', async () => {
+      vi.spyOn(TestBed.inject(DialogueConfirmation), 'confirmer').mockResolvedValue(true);
+      await ouvrirPage();
+      const [loup, renard] = [image(), image({ forme: 'renard', sensId: SENS_RENARD })];
+      await servir(requeteImages('mes-mots'), [loup, renard]);
+      await ouvrirCarte(0, loup);
+      expect(texte(racine.querySelector('.banque__total'))).toBe('2 images');
+
+      [...panneau()!.querySelectorAll<HTMLButtonElement>('button')]
+        .find((bouton) => texte(bouton) === "Supprimer l'image")!
+        .click();
+      await stabiliser();
+      const requete = serveur.expectOne(`/api/images/${loup.id}`);
+      expect(requete.request.method).toBe('DELETE');
+      requete.flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(panneau()).toBeNull();
+      expect(vignettes()).toHaveLength(1);
+      expect(texte(racine.querySelector('.banque__total'))).toBe('1 image');
+      expect(document.activeElement).toBe(racine.querySelector('h1'));
+      expect(announce).toHaveBeenLastCalledWith('Image supprimée.', 'polite');
+    });
+
+    it('suppression émise alors que le panneau montre une autre Image : elle quitte la grille et la sélection, le panneau reste', async () => {
+      await ouvrirPage();
+      const [loup, renard] = [image(), image({ forme: 'renard', sensId: SENS_RENARD })];
+      await servir(requeteImages('mes-mots'), [loup, renard]);
+      vignettes()[0]
+        .querySelector<HTMLInputElement>('app-case-selection input')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      await stabiliser();
+      expect(texte(racine.querySelector('.barre-actions-lot__nombre'))).toBe(
+        '1 image sélectionnée',
+      );
+      await ouvrirCarte(1, renard);
+
+      harnais.fixture.debugElement
+        .query(By.directive(CarteIdentite))
+        .componentInstance.supprimee.emit(loup.id);
+      await stabiliser();
+
+      expect(vignettes()).toHaveLength(1);
+      expect(texte(racine.querySelector('.banque__total'))).toBe('1 image');
+      expect(racine.querySelector('.barre-actions-lot__nombre')).toBeNull();
+      expect(panneau()).not.toBeNull();
+      expect(ouvertes()).toEqual(['true']);
+      expect(announce).toHaveBeenCalledWith('Image supprimée.', 'polite');
     });
 
     it('le propriétaire change le type puis les Sections : la vignette suit, le total ne change pas', async () => {
@@ -2174,7 +2227,11 @@ describe('Banque', () => {
       await verser();
       const premier = requeteVersement();
       expect(premier.request.body.imageIds).toEqual(toutes.slice(0, 500).map((i) => i.id));
-      premier.flush({ versees: toutes.slice(0, 500).map((i) => i.id), dejaVersees: [], refusees: [] });
+      premier.flush({
+        versees: toutes.slice(0, 500).map((i) => i.id),
+        dejaVersees: [],
+        refusees: [],
+      });
       await stabiliser();
       const second = requeteVersement();
       expect(second.request.body.imageIds).toEqual(toutes.slice(500).map((i) => i.id));
@@ -2288,9 +2345,9 @@ describe('Banque', () => {
       await ouvrirPage();
       const sansSens = image({ sensLibelle: '' });
       await servir(requeteImages('mes-mots'), [sansSens]);
-      expect(
-        vignettes()[0].querySelector('button.vignette')!.getAttribute('aria-label'),
-      ).toBe("Carte d'identité de « loup »");
+      expect(vignettes()[0].querySelector('button.vignette')!.getAttribute('aria-label')).toBe(
+        "Carte d'identité de « loup »",
+      );
       expect(caseDe(0).getAttribute('aria-label')).toBe('Sélectionner « loup »');
 
       await cocher(0);
@@ -2441,7 +2498,11 @@ describe('Banque', () => {
       const filtree = serveur.expectOne(
         (r) => r.url === '/api/images' && r.params.get('sensId') === SENS_LOUP,
       );
-      premier.flush({ versees: toutes.slice(0, 500).map((i) => i.id), dejaVersees: [], refusees: [] });
+      premier.flush({
+        versees: toutes.slice(0, 500).map((i) => i.id),
+        dejaVersees: [],
+        refusees: [],
+      });
       await stabiliser();
 
       serveur.expectNone('/api/images/versements');
@@ -2464,7 +2525,11 @@ describe('Banque', () => {
       const premier = requeteVersement();
 
       harnais.fixture.destroy();
-      premier.flush({ versees: toutes.slice(0, 500).map((i) => i.id), dejaVersees: [], refusees: [] });
+      premier.flush({
+        versees: toutes.slice(0, 500).map((i) => i.id),
+        dejaVersees: [],
+        refusees: [],
+      });
       await tour();
 
       serveur.expectNone('/api/images/versements');

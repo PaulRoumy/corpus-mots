@@ -761,6 +761,7 @@ type Source = 'module' | 'theme';
           class="disposition__panneau"
           [imageId]="ouverte.imageId"
           (fermer)="fermerCarteIdentite()"
+          (supprimee)="imageSupprimee($event)"
           [appliquer]="appliquerCarteIdentite"
         />
       }
@@ -2084,6 +2085,22 @@ export class Preparation {
       },
       { injector: this.injecteur },
     );
+  }
+
+  /**
+   * Image supprimée depuis la Carte d'identité (story 3.6) : chaque Mot qui la montrait redevient « à illustrer », le
+   * panneau qui la montrait se ferme (focus rendu à la vignette du Mot) et « Image supprimée. » est annoncé.
+   */
+  protected imageSupprimee(imageId: string): void {
+    for (const mot of this.mots() ?? []) {
+      if (mot.image?.id === imageId) {
+        this.grille.remplacer({ ...mot, illustre: false, image: null });
+      }
+    }
+    if (this.carteOuverte()?.imageId === imageId) {
+      this.fermerCarteIdentite();
+    }
+    this.annonces.annoncer('Image supprimée.');
   }
 
   /**

@@ -129,6 +129,28 @@ describe('Notifications (cloche, story 3.5)', () => {
     );
   });
 
+  it('une image supprimée par sa propriétaire a son propre texte, Sens « à compléter » omis (story 3.6)', async () => {
+    await creer([
+      {
+        ...LUE,
+        id: '0190f0a0-0000-7000-8000-0000000f0003',
+        type: 'image_supprimee',
+        sensLibelle: 'animal',
+        motForme: 'chat',
+      },
+      { ...LUE, type: 'image_supprimee' },
+    ]);
+    await ouvrirMenu();
+
+    const messages = [...panneau()!.querySelectorAll('.notifications__message')].map((message) =>
+      message.textContent?.trim(),
+    );
+    expect(messages).toEqual([
+      "L'image de « chat » (animal) a été supprimée de la banque. Vos préparations la gardent, marquée « image retirée de la banque ».",
+      "L'image de « toupie » a été supprimée de la banque. Vos préparations la gardent, marquée « image retirée de la banque ».",
+    ]);
+  });
+
   it('marquer lues ne ferme pas le Bandeau « Annuler » d’un geste en lot', async () => {
     await creer([NON_LUE]);
     await ouvrirMenu();

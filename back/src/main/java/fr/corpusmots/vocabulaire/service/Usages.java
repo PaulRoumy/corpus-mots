@@ -18,12 +18,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Registre des usages (AD-14) : seul point d'écriture de {@code sens_retenu} et de {@code lien_image}. Appelé par
+ * Registre des usages (AD-14) : seul point d'écriture de {@code sens_retenu}, et de {@code lien_image} hormis la
+ * suppression des liens du propriétaire quand il supprime son Image ({@link SuppressionsImages#supprimer}). Appelé par
  * {@code preparations} dans sa transaction, qu'il rejoint (AD-17). L'enseignant est l'enseignant courant, lu dans le
- * jeton (AD-6).
+ * jeton (AD-6). Toute suppression de lien verrouille d'abord les Images liées, et une Image {@code abandonnee} dont le
+ * dernier lien est supprimé est effacée ({@link SuppressionsImages}, FR-20).
  */
 @ApplicationScoped
 public class Usages {
@@ -56,6 +59,9 @@ public class Usages {
 
     @Inject
     EnseignantCourant enseignantCourant;
+
+    @Inject
+    SuppressionsImages suppressions;
 
     /**
      * Retient un Sens pour le Mot que la commande ajoute à une Préparation de l'enseignant courant : le Sens imposé par
@@ -194,7 +200,8 @@ public class Usages {
      * Préparation que l'appelant a verrouillée), puis doit lui être {@link VisibiliteImages#proposable proposable} et
      * illustrer un Sens du Mot. Si elle illustre un autre Sens que le Sens retenu, celui-ci devient le Sens de l'Image
      * (invariant : Sens de l'Image = Sens retenu). L'ancien lien est supprimé ; l'Image remplacée n'est ni supprimée ni
-     * modifiée. Choisir l'Image déjà liée ne change rien.
+     * modifiée, sauf si elle est {@code abandonnee} et que c'était son dernier lien : elle est alors effacée. Les deux
+     * Images sont verrouillées ensemble, dans l'ordre des identifiants. Choisir l'Image déjà liée ne change rien.
      *
      * @return l'Image liée, vue par l'enseignant courant
      * @throws ErreurMetier {@code 404 image.indisponible} si l'Image n'existe pas ou ne lui est pas proposable ;
@@ -208,7 +215,16 @@ public class Usages {
         if (actuelle.isPresent() && actuelle.get().equals(commande.imageId())) {
             return Images.vue(images.findById(commande.imageId()), enseignant, visibilite);
         }
-        Image image = imageProposable(commande.imageId(), enseignant)
+        // Nouvelle et ancienne Images verrouillées en une requête, dans l'ordre des identifiants (AD-17).
+        Set<UUID> aVerrouiller = new HashSet<>();
+        actuelle.ifPresent(aVerrouiller::add);
+        if (commande.imageId() != null) {
+            aVerrouiller.add(commande.imageId());
+        }
+        Map<UUID, Image> verrouillees = images.verrouillees(aVerrouiller).stream()
+                .collect(Collectors.toMap(Image::id, Function.identity()));
+        Image image = Optional.ofNullable(commande.imageId() == null ? null : verrouillees.get(commande.imageId()))
+                .filter(trouvee -> visibilite.proposable(trouvee, enseignant))
                 .orElseThrow(() -> new ErreurMetier(404, CODE_IMAGE_INDISPONIBLE,
                         "Aucune image proposable ne porte cet identifiant"));
         SensRetenu retenu = sensRetenus.de(commande.preparationMotId())
@@ -226,6 +242,8 @@ public class Usages {
                 commande.preparationMotId(), image.id(), enseignant, commande.albumId(), commande.section(),
                 commande.origine().valeur()));
         liens.flush();
+        actuelle.map(verrouillees::get)
+                .ifPresent(ancienne -> suppressions.effacerAbandonneesSansLien(Map.of(ancienne.id(), ancienne)));
         return Images.vue(image, enseignant, visibilite);
     }
 
@@ -234,7 +252,8 @@ public class Usages {
      * Sens de la commande doit être un Sens du même Mot, visible de l'enseignant selon la règle de la détection
      * ({@link DetectionMots#sensVisible}, AD-2). La ligne {@code sens_retenu} existante est mise à jour ; si l'Image liée
      * n'illustre pas ce Sens, son lien est supprimé et le Mot redevient « à illustrer » (invariant : Sens de l'Image =
-     * Sens retenu, AD-5). L'Image déliée n'est ni supprimée ni modifiée. Choisir le Sens déjà retenu n'écrit rien. Aucun
+     * Sens retenu, AD-5). L'Image déliée n'est ni supprimée ni modifiée, sauf si elle est {@code abandonnee} et que
+     * c'était son dernier lien : elle est alors effacée. Choisir le Sens déjà retenu n'écrit rien. Aucun
      * Sens n'est créé ni modifié (AD-19). L'appelant a verrouillé la Préparation et vérifié que ce Mot est le sien.
      *
      * @return le Sens retenu après le changement
@@ -287,13 +306,16 @@ public class Usages {
         return nouveau;
     }
 
-    /** Le Sens {@code nouveau} devient le Sens retenu ; l'Image liée d'un autre Sens est déliée. */
+    /**
+     * Le Sens {@code nouveau} devient le Sens retenu ; l'Image liée d'un autre Sens est déliée par
+     * {@link SuppressionsImages#supprimerLiens}.
+     */
     private void retenir(SensRetenu retenu, SensVue nouveau, UUID preparationMotId) {
         retenu.changerSens(nouveau.id());
         sensRetenus.flush();
         Image liee = liens.imagesDe(List.of(preparationMotId)).get(preparationMotId);
         if (liee != null && !liee.sensId().equals(nouveau.id())) {
-            liens.supprimerDe(preparationMotId);
+            suppressions.supprimerLiens(List.of(liee.id()), () -> liens.supprimerDe(preparationMotId));
         }
     }
 
@@ -346,23 +368,29 @@ public class Usages {
 
     /**
      * Libère le Mot de Préparation {@code preparationMotId} avant que {@code preparations} ne supprime sa ligne : son
-     * Sens retenu et son lien d'Image sont supprimés. Le Mot, ses Sens et l'Image restent. L'appelant a vérifié que ce
-     * Mot est celui d'une Préparation de l'enseignant courant.
+     * Sens retenu et son lien d'Image sont supprimés. Le Mot, ses Sens et l'Image restent, sauf une Image
+     * {@code abandonnee} dont c'était le dernier lien, effacée. L'appelant a vérifié que ce Mot est celui d'une
+     * Préparation de l'enseignant courant.
      */
     @Transactional
     public void libererPreparationMot(UUID preparationMotId) {
-        liens.supprimerDe(preparationMotId);
+        Optional<UUID> liee = liens.imageIdDe(preparationMotId);
+        if (liee.isPresent()) {
+            suppressions.supprimerLiens(List.of(liee.get()), () -> liens.supprimerDe(preparationMotId));
+        }
         sensRetenus.supprimerDe(preparationMotId);
     }
 
     /**
      * Libère la Préparation {@code preparationId} avant que {@code preparations} ne la supprime (story 2.10) : les Sens
-     * retenus et les liens d'Image de tous ses Mots sont supprimés. Aucune Image, aucun Mot ni aucun Sens n'est
-     * supprimé. L'appelant a verrouillé la Préparation et vérifié qu'elle est celle de l'enseignant courant.
+     * retenus et les liens d'Image de tous ses Mots sont supprimés. Aucun Mot ni aucun Sens n'est supprimé, ni aucune
+     * Image, sauf celles {@code abandonnee} dont c'étaient les derniers liens, effacées. L'appelant a verrouillé la
+     * Préparation et vérifié qu'elle est celle de l'enseignant courant.
      */
     @Transactional
     public void libererPreparation(UUID preparationId) {
-        liens.supprimerDeLaPreparation(preparationId);
+        suppressions.supprimerLiens(liens.imageIdsDeLaPreparation(preparationId),
+                () -> liens.supprimerDeLaPreparation(preparationId));
         sensRetenus.supprimerDeLaPreparation(preparationId);
     }
 
@@ -392,6 +420,9 @@ public class Usages {
             throw new IllegalStateException("Mots de préparation copiés sans sens retenu, ou sens retenus sans copie,"
                     + " dans la préparation " + commande.sourceId());
         }
+        // Images liées verrouillées avant la lecture des liens : aucune n'est effacée entre-temps par la suppression de
+        // son dernier lien (FR-20), et un lien supprimé pendant l'attente n'est pas copié.
+        images.verrouillees(liens.imageIdsDeLaPreparation(commande.sourceId()));
         for (LienImage lien : liens.deLaPreparation(commande.sourceId())) {
             liens.persist(LienImage.nouveau(liens.nouvelIdentifiant(), commande.cibleId(),
                     copie(commande, lien.preparationMotId()), lien.imageId(), enseignant, commande.albumId(),

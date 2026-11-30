@@ -18,6 +18,7 @@ import fr.corpusmots.vocabulaire.service.Licence;
 import fr.corpusmots.vocabulaire.service.ModifierDescriptionImageCommande;
 import fr.corpusmots.vocabulaire.service.ProvenanceImages;
 import fr.corpusmots.vocabulaire.service.ReductionImages;
+import fr.corpusmots.vocabulaire.service.SuppressionsImages;
 import fr.corpusmots.vocabulaire.service.TypeImage;
 import fr.corpusmots.vocabulaire.service.UsageFichierImage;
 import fr.corpusmots.vocabulaire.service.Versements;
@@ -76,6 +77,10 @@ import org.jboss.resteasy.reactive.ResponseStatus;
  * est faux ; une Image déjà privée ne change pas. {@code POST /images/versements} verse un lot de 1 à 500 Images,
  * chacune selon la même règle, et rend les versées, les déjà versées et les refusées avec leur raison ; une liste vide,
  * trop longue, avec un doublon, un nul ou un identifiant mal formé répond {@code 400 requete.invalide}.
+ * {@code DELETE /images/{id}} supprime une Image de son propriétaire (FR-20) : ses liens à lui sont supprimés, et elle
+ * est effacée sans lien de collègue, ou passe à {@code abandonnee} avec une Notification par collègue lié ;
+ * {@code 404 ressource.introuvable} pour une Image absente ou non consultable, {@code 403 image.reservee_au_proprietaire}
+ * pour celle d'un collègue.
  *
  * <p>Fichiers des Images (AD-23) : servis uniquement par {@link FichiersImages#lire}, qui applique la visibilité (AD-2).
  * Une Image que l'enseignant connecté ne peut pas consulter répond {@code 404 ressource.introuvable}, comme une Image
@@ -107,6 +112,9 @@ public class ImagesResource {
 
     @Inject
     Versements versements;
+
+    @Inject
+    SuppressionsImages suppressions;
 
     @POST
     @Consumes(MediaType.MULTIPART_FORM_DATA)
@@ -374,6 +382,17 @@ public class ImagesResource {
             @Parameter(description = "vrai pour confirmer malgré les collègues qui utilisent l'image")
             @QueryParam("confirme") boolean confirme) {
         return CarteIdentiteImageDto.de(versements.nePlusVerser(id, confirme, acteur()));
+    }
+
+    @DELETE
+    @Path("/{id}")
+    @ResponseStatus(204)
+    @Operation(operationId = "supprimerImage",
+            summary = "Supprimer une Image de l'enseignant connecté (son seul propriétaire) : effacée si aucun collègue"
+                    + " ne la lie, sinon gardée chez eux, marquée retirée de la banque, et collègues notifiés")
+    @APIResponse(responseCode = "204", description = "Image supprimée")
+    public void supprimer(@PathParam("id") UUID id) {
+        suppressions.supprimer(id, acteur());
     }
 
     @GET

@@ -21,7 +21,12 @@ import {
   MESSAGE_NE_PLUS_VERSEE,
   MESSAGE_VERSEMENT,
 } from '../versement/raisons-versement';
-import { CarteIdentite, CONFIRMATION_IMAGE_ALBUM, MESSAGE_SENS_FIGE } from './carte-identite';
+import {
+  CarteIdentite,
+  CONFIRMATION_IMAGE_ALBUM,
+  CONFIRMATION_SUPPRIMER_IMAGE,
+  MESSAGE_SENS_FIGE,
+} from './carte-identite';
 import { LIBELLE_UTILISER } from './utiliser-dans-preparation';
 
 const MOI = '0190f0a0-0000-7000-8000-00000000e001';
@@ -212,7 +217,12 @@ describe('CarteIdentite', () => {
       proprietaireId: ZOE,
       reutilisable: false,
       sections: ['ms', 'gs'],
-      module: { id: MODULE_1.id, nom: 'Module 1', albumId: ROULE_GALETTE.id, titreAlbum: 'Roule galette' },
+      module: {
+        id: MODULE_1.id,
+        nom: 'Module 1',
+        albumId: ROULE_GALETTE.id,
+        titreAlbum: 'Roule galette',
+      },
       themes: [
         { id: ANIMAUX.id, nom: 'animaux' },
         { id: FORET.id, nom: 'forêt' },
@@ -380,7 +390,15 @@ describe('CarteIdentite', () => {
       ]);
       expect(
         [...racine.querySelectorAll('mat-form-field mat-label')].map((l) => l.textContent?.trim()),
-      ).toEqual(['Sens', 'Album du module', 'Thèmes', "Type d'image", 'Source', 'Licence', 'Auteur']);
+      ).toEqual([
+        'Sens',
+        'Album du module',
+        'Thèmes',
+        "Type d'image",
+        'Source',
+        'Licence',
+        'Auteur',
+      ]);
       expect(texte('.carte-identite__sens-choix')).toBe('légume');
       expect(texte('.carte-identite__type')).toBe('image libre');
       expect(entree('Source').value).toBe('site web');
@@ -751,7 +769,9 @@ describe('CarteIdentite', () => {
         fixture.componentRef.setInput('appliquer', (carte: CarteIdentiteImageDto) =>
           emises.push(carte),
         );
-        const enAvant = racine.querySelector('.carte-identite__sens-choix .carte-identite__sens-a-completer')!;
+        const enAvant = racine.querySelector(
+          '.carte-identite__sens-choix .carte-identite__sens-a-completer',
+        )!;
         expect(enAvant.textContent?.trim()).toBe('à compléter');
         expect(enAvant.querySelector('mat-icon')?.getAttribute('svgicon')).toBe('crayon');
         expect(champs()).toContain('Catégorie : —');
@@ -796,11 +816,15 @@ describe('CarteIdentite', () => {
         await servir({ ...CARTE, sensModifiable: false });
 
         expect(champ('Sens')).toBeUndefined();
-        expect(champs().slice(0, 3)).toEqual(['Mot : citrouille', 'Sens : légume', 'Catégorie : nom']);
+        expect(champs().slice(0, 3)).toEqual([
+          'Mot : citrouille',
+          'Sens : légume',
+          'Catégorie : nom',
+        ]);
         expect(texte('.carte-identite__sens-fige')).toBe(MESSAGE_SENS_FIGE);
-        racine.querySelector<HTMLElement>('.carte-identite__formulaire')!.dispatchEvent(
-          new FocusEvent('focusin', { bubbles: true }),
-        );
+        racine
+          .querySelector<HTMLElement>('.carte-identite__formulaire')!
+          .dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
         await stabiliser();
         serveur.expectNone(URL_SENS);
       });
@@ -808,7 +832,11 @@ describe('CarteIdentite', () => {
       it('collègue : Sens et catégorie en lecture, aucune lecture des Sens', async () => {
         await servir({ ...CARTE, proprietaireId: ZOE, reutilisable: false, sensModifiable: false });
 
-        expect(champs().slice(0, 3)).toEqual(['Mot : citrouille', 'Sens : légume', 'Catégorie : nom']);
+        expect(champs().slice(0, 3)).toEqual([
+          'Mot : citrouille',
+          'Sens : légume',
+          'Catégorie : nom',
+        ]);
         expect(racine.querySelector('mat-select, .carte-identite__sens-fige')).toBeNull();
         serveur.expectNone(URL_SENS);
       });
@@ -963,7 +991,13 @@ describe('CarteIdentite', () => {
           fixture.componentRef.setInput('imageId', AUTRE);
           await stabiliser();
           await servir(
-            { ...CARTE, id: AUTRE, proprietaireId: ZOE, reutilisable: false, sensModifiable: false },
+            {
+              ...CARTE,
+              id: AUTRE,
+              proprietaireId: ZOE,
+              reutilisable: false,
+              sensModifiable: false,
+            },
             AUTRE,
           );
           expect(bouton('Nouveau sens')).toBeUndefined();
@@ -1070,7 +1104,9 @@ describe('CarteIdentite', () => {
           fixture.componentRef.setInput('imageId', IMAGE);
           await stabiliser();
           await servir({ ...CARTE, sensModifiable: false });
-          await expect(creation.creerSens({ libelle: 'fruit', categorie: 'nom' })).rejects.toThrow();
+          await expect(
+            creation.creerSens({ libelle: 'fruit', categorie: 'nom' }),
+          ).rejects.toThrow();
           serveur.expectNone(URL_SENS);
         });
 
@@ -1154,7 +1190,10 @@ describe('CarteIdentite', () => {
           moduleId: null,
           themeIds: [],
         });
-        requete.flush({ status: 500, code: 'erreur.interne' }, { status: 500, statusText: 'Error' });
+        requete.flush(
+          { status: 500, code: 'erreur.interne' },
+          { status: 500, statusText: 'Error' },
+        );
         await stabiliser();
 
         expect(cochee('gs')).toBe(true);
@@ -2141,6 +2180,143 @@ describe('CarteIdentite', () => {
         serveur.expectNone(`/api/images/${IMAGE}`);
         await servir({ ...CARTE, id: AUTRE }, AUTRE);
       });
+    });
+  });
+
+  describe('« Supprimer l’image » (story 3.6)', () => {
+    const URL_IMAGE = `/api/images/${IMAGE}`;
+    const supprimer = () =>
+      [...racine.querySelectorAll<HTMLButtonElement>('button')].find(
+        (b) => b.textContent?.trim() === "Supprimer l'image",
+      );
+    const bandeau = () => texte('app-bandeau-erreur [role="alert"]');
+
+    function emises(): string[] {
+      const ids: string[] = [];
+      fixture.componentInstance.supprimee.subscribe((id) => ids.push(id));
+      return ids;
+    }
+
+    async function cliquer() {
+      supprimer()!.click();
+      await stabiliser();
+    }
+
+    it('propriétaire : Dialogue de confirmation, puis DELETE, `supprimee` émis, sans Bandeau « Annuler »', async () => {
+      const afficher = vi
+        .spyOn(TestBed.inject(BandeauAnnuler), 'afficher')
+        .mockImplementation(() => undefined);
+      await servir(CARTE);
+      const ids = emises();
+      confirmer.mockResolvedValue(true);
+
+      await cliquer();
+      expect(confirmer).toHaveBeenCalledWith(CONFIRMATION_SUPPRIMER_IMAGE);
+      expect(CONFIRMATION_SUPPRIMER_IMAGE).toEqual({
+        titre: 'Supprimer cette image ?',
+        phrase:
+          "Elle sera effacée de vos préparations, où ses mots redeviendront « à illustrer ». Les collègues qui l'utilisent la garderont, marquée « image retirée de la banque ».",
+        libelleConfirmer: "Supprimer l'image",
+      });
+      const requete = serveur.expectOne(URL_IMAGE);
+      expect(requete.request.method).toBe('DELETE');
+      expect(supprimer()?.disabled).toBe(true);
+      // Un second clic pendant l'envoi n'envoie rien.
+      await cliquer();
+      serveur.expectNone(URL_IMAGE);
+
+      requete.flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(ids).toEqual([IMAGE]);
+      expect(confirmer).toHaveBeenCalledTimes(1);
+      expect(afficher).not.toHaveBeenCalled();
+    });
+
+    it('« Annuler » dans le Dialogue : aucune requête, bouton de nouveau actif', async () => {
+      await servir(CARTE);
+      const ids = emises();
+      confirmer.mockResolvedValue(false);
+
+      await cliquer();
+
+      serveur.expectNone(URL_IMAGE);
+      expect(ids).toEqual([]);
+      expect(supprimer()?.disabled).toBe(false);
+    });
+
+    it('échec réseau : Bandeau d’erreur, « Réessayer » renvoie sans redemander confirmation', async () => {
+      await servir(CARTE);
+      const ids = emises();
+      confirmer.mockResolvedValue(true);
+
+      await cliquer();
+      serveur.expectOne(URL_IMAGE).error(new ProgressEvent('error'));
+      await stabiliser();
+      expect(bandeau()).toBe(MESSAGE_RESEAU);
+      expect(ids).toEqual([]);
+
+      [...racine.querySelectorAll<HTMLButtonElement>('app-bandeau-erreur button')]
+        .find((b) => b.textContent?.trim() === 'Réessayer')!
+        .click();
+      await stabiliser();
+      const requete = serveur.expectOne(URL_IMAGE);
+      expect(requete.request.method).toBe('DELETE');
+      requete.flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(confirmer).toHaveBeenCalledTimes(1);
+      expect(ids).toEqual([IMAGE]);
+    });
+
+    it('autre Image pendant l’envoi : `supprimee` émet la première, le bouton est actif sur la nouvelle', async () => {
+      await servir(CARTE);
+      const ids = emises();
+      confirmer.mockResolvedValue(true);
+      await cliquer();
+      const requete = serveur.expectOne(URL_IMAGE);
+
+      fixture.componentRef.setInput('imageId', AUTRE);
+      await stabiliser();
+      await servir({ ...CARTE, id: AUTRE, forme: 'galette' }, AUTRE);
+      expect(supprimer()?.disabled).toBe(false);
+
+      requete.flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(ids).toEqual([IMAGE]);
+      expect(champs()[0]).toBe('Mot : galette');
+    });
+
+    it('versement et suppression s’excluent : chacun rend l’autre indisponible pendant l’envoi', async () => {
+      const verser = () =>
+        racine.querySelector<HTMLButtonElement>('app-versement-image .versement__bouton');
+      await servir({ ...CARTE, versabilite: 'versable' });
+      confirmer.mockResolvedValue(true);
+
+      await cliquer();
+      const suppression = serveur.expectOne(URL_IMAGE);
+      expect(verser()?.getAttribute('aria-disabled')).toBe('true');
+      verser()!.click();
+      await stabiliser();
+      serveur.expectNone(`${URL_IMAGE}/versement`);
+      suppression.error(new ProgressEvent('error'));
+      await stabiliser();
+
+      verser()!.click();
+      await stabiliser();
+      const versement = serveur.expectOne(`${URL_IMAGE}/versement`);
+      expect(supprimer()?.disabled).toBe(true);
+      versement.flush({ ...CARTE, etat: 'versee', versabilite: null });
+      await stabiliser();
+      expect(supprimer()?.disabled).toBe(false);
+      expect(confirmer).toHaveBeenCalledTimes(1);
+    });
+
+    it('collègue : pas de bouton « Supprimer l’image »', async () => {
+      await servir({ ...CARTE, proprietaireId: ZOE, reutilisable: false });
+
+      expect(supprimer()).toBeUndefined();
     });
   });
 

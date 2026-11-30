@@ -40,12 +40,12 @@ public class VisibiliteImages {
     /**
      * État « à remplacer » de l'Image de propriétaire {@code proprietaireId} et d'état {@code etat} lue par
      * l'enseignant {@code enseignantId}, calculé à la lecture, jamais stocké : {@code retiree} pour une Image
-     * {@code privee} lue par un autre que son propriétaire (il ne la voit que par son propre lien, après « Ne plus
-     * verser »), {@code null} sinon.
+     * {@code privee} ou {@code abandonnee} lue par un autre que son propriétaire (il ne la voit que par son propre lien,
+     * après « Ne plus verser » ou la suppression par le propriétaire), {@code null} sinon.
      */
     public String aRemplacer(UUID proprietaireId, EtatImage etat, UUID enseignantId) {
         boolean proprietaire = proprietaireId != null && proprietaireId.equals(enseignantId);
-        return !proprietaire && etat == EtatImage.PRIVEE ? "retiree" : null;
+        return !proprietaire && (etat == EtatImage.PRIVEE || etat == EtatImage.ABANDONNEE) ? "retiree" : null;
     }
 
     /** Vrai si une Image d'état {@code etat} relève de la modération. */
