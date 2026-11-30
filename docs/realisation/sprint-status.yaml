@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-30-2026 18:50
-last_updated: 2026-11-30
+last_updated: 11-30-2026 14:18
 project: corpus-mots
 project_key: NOKEY
 tracking_system: file-system
@@ -63,11 +63,11 @@ development_status:
   3-1-parcourir-la-banque-ouverte-sur-mes-mots: done
   3-2-filtrer-la-banque-et-rechercher-un-mot: done
   3-3-verser-ses-images-dans-la-banque: done
-  3-7-filtre-album-annuler-en-lot-et-finitions-de-la-banque: review  # avant 3.4 (proposition de changement du 2026-11-26)
-  3-4-réutiliser-l-image-d-un-collègue: review
-  3-5-notifications-et-ne-plus-verser: review
-  3-6-supprimer-ses-images-sans-casser-le-travail-des-autres: review
-  epic-3-retrospective: optional
+  3-7-filtre-album-annuler-en-lot-et-finitions-de-la-banque: done  # avant 3.4 (proposition de changement du 2026-11-26)
+  3-4-réutiliser-l-image-d-un-collègue: done
+  3-5-notifications-et-ne-plus-verser: done
+  3-6-supprimer-ses-images-sans-casser-le-travail-des-autres: done
+  epic-3-retrospective: done
 
   epic-4: backlog
   4-1-générer-une-fiche-de-cartes-depuis-une-préparation: backlog
@@ -206,3 +206,65 @@ action_items:
     owner: "dev, avec l action 2"
     status: done
     ref: "docs/realisation/epic-2-retro-2026-11-22.md"
+  - id: "epic-3-retro-item-15-une-image-versee-devenue-non-versable-quitte-la-banque"
+    epic: 3
+    action: "modifierDescription sur une Image versee qui ne serait plus versable
+      la fait passer à privee par Versements (verrou, Notification image_retiree aux
+      collègues liés), annoncé dans le front, avec tests (A-1)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-16-regagner-de-la-marge-sous-600-ko"
+    epic: 3
+    action: "Regagner de la marge sous le budget de 600 kB du paquet initial : analyse
+      du paquet, chargement différé, carte-mot.scss sous 8 kB (C-1)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-17-decouper-carte-identite-et-badge-etat"
+    epic: 3
+    action: "Découper carte-identite.ts (actions du propriétaire, confirmations) et
+      extraire app-badge-etat (B-1, D-1)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-18-annuler-sans-image-retiree-documente-et-teste"
+    epic: 3
+    action: "Documenter dans EXPERIENCE.md qu'« Annuler » après retrait d'un Mot ne
+      rend pas une Image retirée ou abandonnée, test depuis un vrai lien ; tester
+      la duplication d'une Préparation qui lie une Image abandonnée (A-2, A-3)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-19-reconcilier-la-spine-ad-14-et-lien-de-collegue"
+    epic: 3
+    action: "Réconcilier la spine : AD-14 et SuppressionsImages, règle du lien de
+      collègue, 404 ressource.introuvable contre image.indisponible, aRemplacer supprimee
+      réservé à l'Epic 6 (C-2, D-4, E-3)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-20-remettre-le-suivi-a-jour"
+    epic: 3
+    action: "Remettre le suivi à jour : epic-2 et 2-11 à done, entrées livrées de
+      deferred-work.md marquées faites, Albums/Modules/Thèmes dans Données personnelles,
+      QuarkusTest en local dans AGENTS.md (E-4, E-5, F-6)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-21-matrice-front-change-reessayer-concurrent"
+    epic: 3
+    action: "Méthode : lignes de matrice et tests pour panneau changé pendant la requête,
+      échec puis Réessayer, geste concurrent ; journal des changements de spec ; démo
+      à chaque fin d'epic (F-1, F-5, F-7)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
+  - id: "epic-3-retro-item-22-preparer-l-epic-6-comptes-et-notifications"
+    epic: 3
+    action: "Planification de l'Epic 6 : suppression de compte qui libère les liens
+      et purge les Notifications, rétention, une méthode de Notification par type,
+      badge supprimée (A-6, D-2)"
+    owner: "Paul"
+    status: open
+    ref: "docs/realisation/epic-3-retro-2026-11-30.md"
