@@ -288,3 +288,7 @@
 - source_spec: `docs/realisation/spec-3-6-supprimer-ses-images.md`
   summary: « Afficher plus » de la Banque demande la page suivante par numéro ; une Image retirée de la grille (suppression, story 3.6) ou ailleurs entre deux pages décale la suite, et une Image n'est pas montrée avant rechargement.
   evidence: `Banque.lire` (`page: this.pagesRecues`) ne gère que les ajouts entre deux pages (filtre `dejaLues`) ; `imageSupprimee` retire une Image de `images()` sans ajuster le décalage.
+
+- source_spec: `docs/realisation/spec-retro-e3-18-annuler-et-dupliquer-images-retirees.md`
+  summary: « Annuler » d'un retrait en lot annonce seulement « N mots rétablis. » (ou « « loup » rétabli. » pour un lot d'un Mot), sans dire qu'un Mot est revenu « à illustrer » parce que son Image n'est plus disponible (retirée de la banque, ou supprimée par sa propriétaire), contrairement au rétablissement d'un seul Mot.
+  evidence: Rétrospective de l'Epic 3, action 18 (constat A-2) ; `retablirLot` (`front/src/app/preparations/preparation.ts`) ne compare pas l'Image renvoyée à celle du Mot retiré, alors que `retablirMot` annonce « … rétabli, sans son image, qui n'est plus disponible. ». Comportement back accepté et testé (`SuppressionImagesResourceTest`), seule l'annonce manque.

@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,7 @@ import fr.corpusmots.vocabulaire.service.Acteur;
 import fr.corpusmots.vocabulaire.service.Lexique;
 import fr.corpusmots.vocabulaire.service.MotVue;
 import fr.corpusmots.vocabulaire.service.SuppressionsImages;
+import fr.corpusmots.vocabulaire.service.Versements;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.security.TestSecurity;
@@ -26,6 +28,7 @@ import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -66,6 +69,9 @@ class SuppressionImagesResourceTest {
 
     @Inject
     SuppressionsImages suppressions;
+
+    @Inject
+    Versements versements;
 
     @Inject
     EntityManager entityManager;
@@ -345,6 +351,106 @@ class SuppressionImagesResourceTest {
         assertEquals(0L, images.nombreLiens(image, zoe));
     }
 
+    // --- « Annuler » le retrait d'un Mot et duplication face à une Image retirée ou abandonnée ---
+
+    /** Paul ne verse plus son Image : rétablir le Mot de Zoé avec l'ancienne Image le rend « à illustrer ». */
+    @Test
+    @TestSecurity(user = ZOE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = ZOE))
+    void retablirAvecLImageRetireeDeLaBanqueRetablitLeMotSansImage() {
+        UUID image = photo(paul, "versee");
+        UUID preparation = preparation(zoe);
+        String mot = reutiliser(preparation, image).statusCode(201).extract().path("id");
+        QuarkusTransaction.requiringNew().run(() -> versements.nePlusVerser(image, true, new Acteur.Proprietaire(paul)));
+        assertEquals("privee", images.etat(image));
+
+        retirerPuisRetablir(preparation, mot, image)
+                .statusCode(201)
+                .body("forme", equalTo("diabolo"))
+                .body("sens.id", equalTo(jouet.toString()))
+                .body("illustre", equalTo(false))
+                .body("image", nullValue());
+
+        assertEquals("privee", images.etat(image));
+        assertEquals(0L, nombre("select count(*) from lien_image where image_id = '" + image + "'"));
+    }
+
+    /** Paul supprime son Image ; le retrait du Mot de Zoé, dernier lien, l'efface : le rétablissement réussit sans elle. */
+    @Test
+    @TestSecurity(user = ZOE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = ZOE))
+    void retablirApresLEffacementDeLImageAbandonneeRetablitLeMotSansImage() {
+        UUID image = photo(paul, "versee");
+        UUID preparation = preparation(zoe);
+        String mot = reutiliser(preparation, image).statusCode(201).extract().path("id");
+        suppressions.supprimer(image, new Acteur.Proprietaire(paul));
+        assertEquals("abandonnee", images.etat(image));
+
+        Map<String, Object> retire = retirer(preparation, mot, image);
+        effacee(image);
+        retablir(preparation, retire)
+                .statusCode(201)
+                .body("forme", equalTo("diabolo"))
+                .body("illustre", equalTo(false))
+                .body("image", nullValue());
+
+        effacee(image);
+    }
+
+    /** L'Image abandonnée, gardée par le lien de Marc, n'est pas reliée au Mot rétabli de Zoé. */
+    @Test
+    @TestSecurity(user = ZOE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = ZOE))
+    void retablirSansRelierUneImageAbandonneeGardeeParUnAutreLien() {
+        UUID image = photo(paul, "versee");
+        UUID preparation = preparation(zoe);
+        String mot = reutiliser(preparation, image).statusCode(201).extract().path("id");
+        images.lien(image, marc, album);
+        suppressions.supprimer(image, new Acteur.Proprietaire(paul));
+
+        retirerPuisRetablir(preparation, mot, image)
+                .statusCode(201)
+                .body("illustre", equalTo(false))
+                .body("image", nullValue());
+
+        assertEquals("abandonnee", images.etat(image));
+        assertEquals(0L, images.nombreLiens(image, zoe));
+        assertEquals(1L, images.nombreLiens(image, marc));
+    }
+
+    /** La duplication lie l'Image abandonnée telle quelle : elle a maintenant deux liens. */
+    @Test
+    @TestSecurity(user = ZOE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = ZOE))
+    void dupliquerCopieLeLienVersUneImageAbandonnee() {
+        UUID image = photo(paul, "versee");
+        UUID preparation = preparation(zoe);
+        reutiliser(preparation, image).statusCode(201);
+        suppressions.supprimer(image, new Acteur.Proprietaire(paul));
+
+        String copie = dupliquer(preparation).statusCode(201).extract().path("id");
+
+        lienCopie(copie, image, "abandonnee");
+        assertEquals(2L, images.nombreLiens(image, zoe));
+        assertEquals(2L, nombre("select count(*) from lien_image where image_id = '" + image + "'"));
+    }
+
+    /** La duplication lie l'Image que Paul ne verse plus, privée, telle quelle. */
+    @Test
+    @TestSecurity(user = ZOE)
+    @OidcSecurity(claims = @Claim(key = "sub", value = ZOE))
+    void dupliquerCopieLeLienVersUneImageRetireeDeLaBanque() {
+        UUID image = photo(paul, "versee");
+        UUID preparation = preparation(zoe);
+        reutiliser(preparation, image).statusCode(201);
+        QuarkusTransaction.requiringNew().run(() -> versements.nePlusVerser(image, true, new Acteur.Proprietaire(paul)));
+
+        String copie = dupliquer(preparation).statusCode(201).extract().path("id");
+
+        lienCopie(copie, image, "privee");
+        assertEquals(2L, images.nombreLiens(image, zoe));
+    }
+
     @Test
     @TestSecurity(user = PAUL)
     @OidcSecurity(claims = @Claim(key = "sub", value = PAUL))
@@ -411,6 +517,47 @@ class SuppressionImagesResourceTest {
 
     private static ValidatableResponse supprimer(UUID image) {
         return given().when().delete("/api/images/" + image).then();
+    }
+
+    /** Retire le Mot de la Préparation, puis le rétablit comme « Annuler » ({@link #retirer}, {@link #retablir}). */
+    private static ValidatableResponse retirerPuisRetablir(UUID preparation, String mot, UUID image) {
+        return retablir(preparation, retirer(preparation, mot, image));
+    }
+
+    /** Retire le Mot de la Préparation ; la réponse porte encore l'Image qu'il avait. */
+    private static Map<String, Object> retirer(UUID preparation, String mot, UUID image) {
+        return given().when().delete("/api/preparations/" + preparation + "/mots/" + mot)
+                .then().statusCode(200)
+                .body("image.id", equalTo(image.toString()))
+                .extract().jsonPath().getMap("$");
+    }
+
+    /**
+     * Rétablit le Mot retiré exactement comme le front après « Annuler » : Mot, Sens, place, Thème et Image renvoyés par
+     * le retrait.
+     */
+    @SuppressWarnings("unchecked")
+    private static ValidatableResponse retablir(UUID preparation, Map<String, Object> retire) {
+        Map<String, Object> corps = new HashMap<>();
+        corps.put("motId", retire.get("motId"));
+        corps.put("sensId", ((Map<String, Object>) retire.get("sens")).get("id"));
+        corps.put("ordre", retire.get("ordre"));
+        corps.put("themeId", retire.get("themeId"));
+        corps.put("imageId", ((Map<String, Object>) retire.get("image")).get("id"));
+        return given().contentType(ContentType.JSON).body(corps)
+                .when().post("/api/preparations/" + preparation + "/mots/retablissement").then();
+    }
+
+    private static ValidatableResponse dupliquer(UUID preparation) {
+        return given().contentType(ContentType.JSON).body(Map.of("section", "gs"))
+                .when().post("/api/preparations/" + preparation + "/duplication").then();
+    }
+
+    /** La copie lie l'Image avec l'origine {@code reutilisee}, et l'Image garde son état. */
+    private void lienCopie(String copie, UUID image, String etat) {
+        assertEquals(1L, nombre("select count(*) from lien_image where preparation_id = '" + copie
+                + "' and image_id = '" + image + "' and origine = 'reutilisee'"));
+        assertEquals(etat, images.etat(image));
     }
 
     private boolean existe(UUID image) {
