@@ -67,6 +67,94 @@
           }
         }
       },
+      "ApercuFicheDto" : {
+        "type" : "object",
+        "required" : [ "preparationId", "tri", "cartesParPage" ],
+        "properties" : {
+          "preparationId" : {
+            "description" : "Préparation source",
+            "type" : "string",
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "tri" : {
+            "type" : "string",
+            "description" : "Ordre de saisie, ordre alphabétique, ou catégorie grammaticale puis ordre alphabétique",
+            "enum" : [ "saisie", "alphabetique", "categorie" ]
+          },
+          "cartesParPage" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Nombre de cartes par page : 1, 2, 4, 6 ou 8"
+          },
+          "motsExclus" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Mots de la Préparation retirés de la Fiche ; un identifiant inconnu est ignoré"
+          }
+        }
+      },
+      "ApercuFicheResultatDto" : {
+        "type" : "object",
+        "required" : [ "titre", "mots", "pages", "nombreImagesSupprimees" ],
+        "properties" : {
+          "titre" : {
+            "type" : "string",
+            "description" : "Titre prérempli : le titre de l'Album"
+          },
+          "mots" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MotFicheDto"
+            },
+            "description" : "Tous les Mots de la Préparation, dans l'ordre de saisie"
+          },
+          "pages" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PageFicheDto"
+            },
+            "description" : "Pages de la Fiche ; vide si aucun Mot n'est retenu"
+          },
+          "nombreImagesSupprimees" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Nombre de cartes dont l'Image est supprimée, en cadre vide"
+          }
+        }
+      },
+      "CarteFicheDto" : {
+        "type" : "object",
+        "required" : [ "motPreparationId", "forme" ],
+        "properties" : {
+          "motPreparationId" : {
+            "description" : "Identifiant du Mot dans la Préparation",
+            "type" : "string",
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "forme" : {
+            "type" : "string",
+            "description" : "Mot affiché sous l'Image ou sous le cadre vide"
+          },
+          "image" : {
+            "description" : "Image de la carte, null pour un cadre vide",
+            "type" : [ "object", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FicheImageDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "cadreVide" : {
+            "type" : [ "string", "null" ],
+            "description" : "Raison du cadre vide, null si la carte porte une Image",
+            "enum" : [ "a_illustrer", "image_supprimee" ]
+          }
+        }
+      },
       "CarteIdentiteAlbumDto" : {
         "type" : "object",
         "required" : [ "id", "titre", "auteur" ],
@@ -602,6 +690,31 @@
           }
         }
       },
+      "FicheImageDto" : {
+        "type" : "object",
+        "required" : [ "id", "proprietaireId", "etat", "reutilisable" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "proprietaireId" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "etat" : {
+            "type" : "string",
+            "enum" : [ "privee", "versee", "abandonnee", "supprimee" ]
+          },
+          "aRemplacer" : {
+            "type" : [ "string", "null" ],
+            "description" : "État « à remplacer », calculé à la lecture ; null tant que l'Image reste disponible. Une Image retirée de la Banque figure normalement sur la Fiche",
+            "enum" : [ "retiree", "supprimee" ]
+          },
+          "reutilisable" : {
+            "type" : "boolean",
+            "description" : "Vrai si l'enseignant connecté peut réutiliser cette Image"
+          }
+        }
+      },
       "ImageBanqueDto" : {
         "type" : "object",
         "required" : [ "id", "proprietaireId", "etat", "reutilisable", "versee", "typeImage", "sections", "motId", "forme", "sensId", "sensLibelle" ],
@@ -779,6 +892,24 @@
           },
           "administrateur" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "MotFicheDto" : {
+        "type" : "object",
+        "required" : [ "motPreparationId", "forme", "selectionne" ],
+        "properties" : {
+          "motPreparationId" : {
+            "description" : "Identifiant du Mot dans la Préparation",
+            "type" : "string",
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "forme" : {
+            "type" : "string"
+          },
+          "selectionne" : {
+            "type" : "boolean",
+            "description" : "Faux si le Mot est retiré de la Fiche"
           }
         }
       },
@@ -1059,6 +1190,23 @@
           "total" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }
+      },
+      "PageFicheDto" : {
+        "type" : "object",
+        "required" : [ "numero", "cartes" ],
+        "properties" : {
+          "numero" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "Numéro de la page, à partir de 1"
+          },
+          "cartes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CarteFicheDto"
+            }
           }
         }
       },
@@ -2008,6 +2156,38 @@
           }
         },
         "tags" : [ "Enseignants Resource" ]
+      }
+    },
+    "/api/fiches/apercu" : {
+      "post" : {
+        "summary" : "Aperçu d'une Fiche de cartes depuis une Préparation de l'enseignant connecté : mêmes cartes, même ordre et mêmes pages que les exports ; rien n'est stocké",
+        "operationId" : "apercuFiche",
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApercuFicheDto"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApercuFicheResultatDto"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "tags" : [ "Fiches Resource" ]
       }
     },
     "/api/images" : {

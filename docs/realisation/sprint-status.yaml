@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-30-2026 18:50
-last_updated: 12-01-2026 16:05
+last_updated: 12-01-2026 16:47
 project: corpus-mots
 project_key: NOKEY
 tracking_system: file-system
@@ -69,8 +69,8 @@ development_status:
   3-6-supprimer-ses-images-sans-casser-le-travail-des-autres: done
   epic-3-retrospective: done
 
-  epic-4: backlog
-  4-1-générer-une-fiche-de-cartes-depuis-une-préparation: backlog
+  epic-4: in-progress
+  4-1-générer-une-fiche-de-cartes-depuis-une-préparation: in-progress  # découpée : partie 1 back (spec-4-1-1), partie 2 front à venir ; done après la partie 2
   4-2-écritures-combinables: backlog
   4-3-exporter-une-fiche-en-word-avec-les-crédits: backlog
   4-4-exporter-une-fiche-en-powerpoint-pour-projeter: backlog

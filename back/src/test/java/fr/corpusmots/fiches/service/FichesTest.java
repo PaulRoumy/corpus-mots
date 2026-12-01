@@ -1,0 +1,131 @@
+package fr.corpusmots.fiches.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+import fr.corpusmots.preparations.service.MotPreparationVue;
+import fr.corpusmots.vocabulaire.service.EtatImage;
+import fr.corpusmots.vocabulaire.service.ImageVue;
+import fr.corpusmots.vocabulaire.service.TypeImage;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.Test;
+
+/** Composition d'une Fiche de cartes, sans base : tri, grilles, exclusion et cadres vides (story 4.1, partie 1). */
+class FichesTest {
+
+    private static final UUID ZOE = UUID.randomUUID();
+
+    @Test
+    void leTriParCategorieRangeNomVerbeAdjectifAdverbeAutrePuisSansCategorie() {
+        List<MotPreparationVue> mots = List.of(
+                mot("vite", 1, "adverbe", image()),
+                mot("rouler", 2, "verbe", image()),
+                mot("galette", 3, null, image()),
+                mot("four", 4, "nom", image()),
+                mot("chaud", 5, "adjectif", image()),
+                mot("ouf", 6, "autre", image()),
+                mot("âne", 7, "nom", image()));
+
+        ApercuFicheVue fiche = Fiches.composer("Roule galette", mots, TriFiche.CATEGORIE, 8, List.of());
+
+        assertEquals(List.of("âne", "four", "rouler", "chaud", "vite", "ouf", "galette"), formes(fiche));
+    }
+
+    @Test
+    void leTriAlphabetiqueSuitLOrdreFrancaisPuisLOrdreDeSaisie() {
+        MotPreparationVue loup = mot("loup", 1, "nom", image());
+        MotPreparationVue ane = mot("âne", 2, "nom", image());
+        MotPreparationVue four = mot("four", 3, "nom", image());
+        MotPreparationVue loupBis = mot("loup", 4, "verbe", image());
+
+        ApercuFicheVue fiche = Fiches.composer("Roule galette", List.of(loup, ane, four, loupBis),
+                TriFiche.ALPHABETIQUE, 8, List.of());
+
+        assertEquals(List.of(ane.id(), four.id(), loup.id(), loupBis.id()),
+                fiche.pages().get(0).cartes().stream().map(CarteFicheVue::motPreparationId).toList());
+    }
+
+    @Test
+    void lesCinqGrillesDecoupentSeptMotsEnPagesNumerotees() {
+        List<MotPreparationVue> sept = IntStream.rangeClosed(1, 7)
+                .mapToObj(ordre -> mot("mot" + ordre, ordre, "nom", image())).toList();
+
+        assertEquals(List.of(7, 4, 2, 2, 1), List.of(1, 2, 4, 6, 8).stream()
+                .map(parPage -> Fiches.composer("t", sept, TriFiche.SAISIE, parPage, List.of()).pages().size())
+                .toList());
+        ApercuFicheVue parQuatre = Fiches.composer("t", sept, TriFiche.SAISIE, 4, List.of());
+        assertEquals(List.of(1, 2), parQuatre.pages().stream().map(PageFicheVue::numero).toList());
+        assertEquals(List.of(4, 3), parQuatre.pages().stream().map(page -> page.cartes().size()).toList());
+        assertEquals(List.of("mot1", "mot2", "mot3", "mot4", "mot5", "mot6", "mot7"), formes(parQuatre));
+    }
+
+    @Test
+    void uneImageSupprimeeDevientUnCadreVideCompteSeulementSiLaCarteEstRetenue() {
+        MotPreparationVue four = mot("four", 1, "nom", image("supprimee"));
+        MotPreparationVue loup = mot("loup", 2, "nom", image("supprimee"));
+        ImageVue retiree = image("retiree");
+        MotPreparationVue renard = mot("renard", 3, "nom", retiree);
+
+        ApercuFicheVue fiche = Fiches.composer("t", List.of(four, loup, renard), TriFiche.SAISIE, 4,
+                List.of(loup.id()));
+
+        List<CarteFicheVue> cartes = fiche.pages().get(0).cartes();
+        assertEquals(2, cartes.size());
+        assertNull(cartes.get(0).image());
+        assertEquals(CadreVideFiche.IMAGE_SUPPRIMEE, cartes.get(0).cadreVide());
+        assertEquals("four", cartes.get(0).forme());
+        assertSame(retiree, cartes.get(1).image());
+        assertNull(cartes.get(1).cadreVide());
+        assertEquals(1, fiche.nombreImagesSupprimees());
+    }
+
+    @Test
+    void unMotAIllustrerEstRetenuAvecUnCadreVide() {
+        ApercuFicheVue fiche = Fiches.composer("t", List.of(mot("four", 1, "nom", null)), TriFiche.SAISIE, 4,
+                List.of());
+
+        CarteFicheVue carte = fiche.pages().get(0).cartes().get(0);
+        assertNull(carte.image());
+        assertEquals(CadreVideFiche.A_ILLUSTRER, carte.cadreVide());
+        assertEquals("four", carte.forme());
+        assertEquals(0, fiche.nombreImagesSupprimees());
+    }
+
+    @Test
+    void lesMotsExclusQuittentLesPagesMaisRestentDansLaListe() {
+        MotPreparationVue four = mot("four", 1, "nom", image());
+        MotPreparationVue loup = mot("loup", 2, "nom", image());
+        List<UUID> exclus = new ArrayList<>(List.of(four.id(), UUID.randomUUID()));
+
+        ApercuFicheVue fiche = Fiches.composer("t", List.of(four, loup), TriFiche.SAISIE, 4, exclus);
+
+        assertEquals(List.of("loup"), formes(fiche));
+        assertEquals(List.of(new MotFicheVue(four.id(), "four", false), new MotFicheVue(loup.id(), "loup", true)),
+                fiche.mots());
+        assertEquals(List.of(), Fiches.composer("t", List.of(four), TriFiche.SAISIE, 4, List.of(four.id())).pages());
+    }
+
+    // --- Outils ---
+
+    private static List<String> formes(ApercuFicheVue fiche) {
+        return fiche.pages().stream().flatMap(page -> page.cartes().stream()).map(CarteFicheVue::forme).toList();
+    }
+
+    private static MotPreparationVue mot(String forme, int ordre, String categorie, ImageVue image) {
+        return new MotPreparationVue(UUID.randomUUID(), UUID.randomUUID(), forme, ordre, UUID.randomUUID(),
+                categorie == null ? "à compléter" : forme, categorie, null, image);
+    }
+
+    private static ImageVue image() {
+        return image(null);
+    }
+
+    private static ImageVue image(String aRemplacer) {
+        return new ImageVue(UUID.randomUUID(), ZOE, EtatImage.VERSEE, aRemplacer, aRemplacer == null,
+                TypeImage.IMAGE_LIBRE, false, null);
+    }
+}
