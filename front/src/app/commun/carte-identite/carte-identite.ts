@@ -44,9 +44,6 @@ import { classerImage } from '../../api/fn/images-resource/classer-image';
 import { fichierImage } from '../../api/fn/images-resource/fichier-image';
 import { listerSensImage } from '../../api/fn/images-resource/lister-sens-image';
 import { modifierDescriptionImage } from '../../api/fn/images-resource/modifier-description-image';
-import { nePlusVerserImage } from '../../api/fn/images-resource/ne-plus-verser-image';
-import { supprimerImage } from '../../api/fn/images-resource/supprimer-image';
-import { verserImage } from '../../api/fn/images-resource/verser-image';
 import { creerTheme } from '../../api/fn/themes-resource/creer-theme';
 import { listerThemes } from '../../api/fn/themes-resource/lister-themes';
 import { AlbumDto } from '../../api/models/album-dto';
@@ -61,8 +58,8 @@ import {
   MESSAGE_AUCUN_ALBUM,
 } from '../../preparations/recherche-albums';
 import { Annuaire } from '../annuaire';
+import { BadgeEtat } from '../badge-etat/badge-etat';
 import { BadgeTypeImage } from '../badge-type-image/badge-type-image';
-import { BandeauAnnuler } from '../bandeau-annuler/bandeau-annuler';
 import { BandeauErreur } from '../bandeau-erreur/bandeau-erreur';
 import { ChampThemes, themesParNom } from '../champ-themes/champ-themes';
 import { CompteCourant } from '../compte-courant';
@@ -92,30 +89,19 @@ import {
   SECTIONS,
 } from '../repere-section/repere-section';
 import { Squelette } from '../squelette/squelette';
-import {
-  CONFIRMATION_NE_PLUS_VERSER,
-  estRefusVersement,
-  LIBELLE_IMAGE_RETIREE,
-  MESSAGE_NE_PLUS_VERSEE,
-  phraseRetireeDeLaBanque,
-  phraseVersementIndisponible,
-} from '../versement/raisons-versement';
+import { estRefusVersement, phraseRetireeDeLaBanque } from '../versement/raisons-versement';
+import { ActionsProprietaire, CONFIRMATION_SUPPRIMER_IMAGE } from './actions-proprietaire';
 import { UtiliserDansPreparation } from './utiliser-dans-preparation';
 import { VersementImage } from './versement-image';
 
 /** Valeur affichée d'un champ vide. */
 export const CHAMP_VIDE = '—';
 
+/** Dialogue de confirmation de « Supprimer l'image », défini avec les actions du propriétaire. */
+export { CONFIRMATION_SUPPRIMER_IMAGE } from './actions-proprietaire';
+
 /** Propriétaire absent de l'annuaire (compte supprimé). */
 export const PROPRIETAIRE_INCONNU = "un ancien membre de l'équipe";
-
-/** Dialogue de confirmation de « Supprimer l'image », pour son propriétaire (story 3.6). */
-export const CONFIRMATION_SUPPRIMER_IMAGE = {
-  titre: 'Supprimer cette image ?',
-  phrase:
-    "Elle sera effacée de vos préparations, où ses mots redeviendront « à illustrer ». Les collègues qui l'utilisent la garderont, marquée « image retirée de la banque ».",
-  libelleConfirmer: "Supprimer l'image",
-} as const;
 
 /** Texte du Dialogue de confirmation avant de passer une Image en image d'album. */
 export const CONFIRMATION_IMAGE_ALBUM = {
@@ -137,15 +123,10 @@ const CODE_SENS_NON_MODIFIABLE = 'image.sens_non_modifiable';
 /** Refus d'un Sens qui n'est plus proposé (liste lue périmée). */
 const CODE_SENS_INVALIDE = 'image.sens_invalide';
 
-/** Refus d'une écriture concurrente (`@Version`) : la Carte a changé ailleurs. */
-const CODE_MODIFIEE_ENTRE_TEMPS = 'ressource.modifiee_entre_temps';
-/** Refus de « Ne plus verser » une Image que des collègues utilisent, sans confirmation. */
-const CODE_VERSEMENT_REUTILISE = 'image.versement.reutilisee';
-
 /** Nombre de suggestions d'Albums demandées. */
 const NOMBRE_SUGGESTIONS = 20;
 
-interface ErreurAffichee {
+export interface ErreurAffichee {
   readonly message: string;
   readonly reessayable: boolean;
   /** Action de « Réessayer » (versement, relecture) ; sans elle, le champ signalé est renvoyé. */
@@ -344,6 +325,7 @@ function texte(saisie: string): string | null {
 @Component({
   selector: 'app-carte-identite',
   imports: [
+    BadgeEtat,
     BadgeTypeImage,
     BandeauErreur,
     ChampThemes,
@@ -400,16 +382,10 @@ function texte(saisie: string): string | null {
         <div class="carte-identite__reperes">
           <app-badge-type-image [type]="carte.typeImage" />
           @if (carte.etat === 'versee') {
-            <span class="carte-identite__versee">
-              <mat-icon svgIcon="coche" aria-hidden="true" />
-              versée
-            </span>
+            <app-badge-etat etat="versee" />
           }
           @if (carte.aRemplacer === 'retiree') {
-            <span class="carte-identite__retiree">
-              <mat-icon svgIcon="alerte" aria-hidden="true" />
-              {{ libelleRetiree }}
-            </span>
+            <app-badge-etat etat="retiree" />
           }
           @if (carte.typeImage === 'image_album') {
             <span class="carte-identite__repere carte-identite__basse-resolution"
@@ -750,18 +726,18 @@ function texte(saisie: string): string | null {
               class="carte-identite__versement"
               [versabilite]="carte.versabilite ?? null"
               [licence]="carte.licence ?? null"
-              [enCours]="versementEnCours() || suppressionEnCours()"
+              [enCours]="actions.versementEnCours() || actions.suppressionEnCours()"
               [versee]="carte.etat === 'versee'"
-              (verser)="verser()"
-              (nePlusVerser)="nePlusVerser()"
+              (verser)="actions.verser()"
+              (nePlusVerser)="actions.nePlusVerser()"
             />
           }
           <button
             matButton
             class="carte-identite__supprimer"
             type="button"
-            [disabled]="suppressionEnCours() || versementEnCours()"
-            (click)="supprimer()"
+            [disabled]="actions.suppressionEnCours() || actions.versementEnCours()"
+            (click)="actions.supprimer()"
           >
             {{ libelleSupprimer }}
           </button>
@@ -889,7 +865,6 @@ export class CarteIdentite {
   private readonly annuaire = inject(Annuaire);
   private readonly compteCourant = inject(CompteCourant);
   private readonly confirmation = inject(DialogueConfirmation);
-  private readonly bandeauAnnuler = inject(BandeauAnnuler);
   private readonly injecteur = inject(Injector);
   private readonly annonceur = inject(LiveAnnouncer);
 
@@ -902,7 +877,6 @@ export class CarteIdentite {
   protected readonly messageAucunAlbum = MESSAGE_AUCUN_ALBUM;
   protected readonly messageNonEnregistre = MESSAGE_NON_ENREGISTRE;
   protected readonly messageSensFige = MESSAGE_SENS_FIGE;
-  protected readonly libelleRetiree = LIBELLE_IMAGE_RETIREE;
 
   /** Vue du propriétaire : type, Album d'origine, source, licence et auteur modifiables. */
   protected readonly typeImage = new FormControl<TypeImage>('inconnu', { nonNullable: true });
@@ -969,10 +943,8 @@ export class CarteIdentite {
   protected readonly carte = signal<CarteIdentiteImageDto | null>(null);
   protected readonly erreur = signal<ErreurAffichee | null>(null);
 
-  /** Vrai pendant l'envoi du versement de l'Image affichée, ou de « Ne plus verser ». */
-  protected readonly versementEnCours = signal(false);
-  /** Vrai de la confirmation de « Supprimer l'image » à la réponse. */
-  protected readonly suppressionEnCours = signal(false);
+  /** Verser, Ne plus verser et Supprimer l'image, pour le propriétaire. */
+  protected readonly actions: ActionsProprietaire;
   protected readonly libelleSupprimer = CONFIRMATION_SUPPRIMER_IMAGE.libelleConfirmer;
   /** Vrai une fois le panneau fermé : il n'émet plus rien. */
   private detruit = false;
@@ -1080,6 +1052,26 @@ export class CarteIdentite {
   private fileEnregistrements: Promise<void> = Promise.resolve();
 
   constructor() {
+    this.actions = new ActionsProprietaire({
+      carte: this.carte,
+      modifiable: this.modifiable,
+      erreurEnregistrement: this.erreurEnregistrement,
+      versement: this.versement,
+      panneau: this.panneau,
+      supprimee: this.supprimee,
+      lecture: () => this.derniereLecture,
+      detruit: () => this.detruit,
+      enfiler: (envoi, fin) => {
+        this.fileEnregistrements = this.fileEnregistrements
+          .then(envoi)
+          .catch(() => undefined)
+          .finally(fin);
+      },
+      relire: (id, numero) => this.relire(id, numero),
+      transmettre: (carte) => this.transmettre(carte),
+      afficherErreur: (erreur, reprendre) => this.afficherErreur(erreur, reprendre),
+      focus: () => this.focus(),
+    });
     // Fermé, le panneau n'écrit plus rien : les réponses tardives ne passent plus que par `appliquer`.
     inject(DestroyRef).onDestroy(() => {
       this.derniereLecture++;
@@ -1134,8 +1126,8 @@ export class CarteIdentite {
     const numero = ++this.derniereLecture;
     this.carte.set(null);
     this.erreur.set(null);
-    this.versementEnCours.set(false);
-    this.suppressionEnCours.set(false);
+    this.actions.versementEnCours.set(false);
+    this.actions.suppressionEnCours.set(false);
     try {
       const carte = await this.api.invoke(carteIdentiteImage, { id });
       if (numero === this.derniereLecture) {
@@ -1482,283 +1474,6 @@ export class CarteIdentite {
     void this.enregistrer(this.champEnErreur() ?? 'type');
   }
 
-  /** « Verser dans la banque de l'école » : le versement part dans la file des enregistrements. */
-  protected verser(): void {
-    const carte = this.carte();
-    if (
-      carte === null ||
-      !this.modifiable() ||
-      carte.versabilite !== 'versable' ||
-      this.versementEnCours() ||
-      this.suppressionEnCours()
-    ) {
-      return;
-    }
-    const numero = this.derniereLecture;
-    this.versementEnCours.set(true);
-    this.fileEnregistrements = this.fileEnregistrements
-      .then(() => this.envoyerVersement(carte.id, numero))
-      .catch(() => undefined)
-      .finally(() => {
-        if (numero === this.derniereLecture) {
-          this.versementEnCours.set(false);
-        }
-      });
-  }
-
-  private async envoyerVersement(id: string, numero: number): Promise<void> {
-    // Les enregistrements passés avant lui ont pu rendre l'Image non versable : rien n'est envoyé.
-    const actuelle = this.carte();
-    if (numero !== this.derniereLecture || actuelle?.id !== id) {
-      return;
-    }
-    if (actuelle.versabilite !== 'versable') {
-      this.annoncerRefus(actuelle);
-      return;
-    }
-    let maj: CarteIdentiteImageDto;
-    try {
-      maj = await this.api.invoke(verserImage, { id });
-    } catch (erreur) {
-      await this.echecVersement(erreur, id, numero);
-      return;
-    }
-    // La page reçoit la Carte même si le panneau a été fermé ou remplacé entre-temps.
-    this.transmettre(maj);
-    if (numero !== this.derniereLecture) {
-      return;
-    }
-    this.carte.set(maj);
-    this.versementEnCours.set(false);
-    if (this.erreurEnregistrement()?.reprendre !== undefined) {
-      this.erreurEnregistrement.set(null);
-    }
-    // Le bouton disparaît : le focus passe au message de partage.
-    afterNextRender(() => this.versement()?.focusMessage(), { injector: this.injecteur });
-  }
-
-  /**
-   * « Ne plus verser » : l'envoi part dans la file des enregistrements, sans confirmation d'abord ; `confirme` est
-   * vrai pour « Réessayer » après l'échec d'un envoi déjà confirmé.
-   */
-  protected nePlusVerser(confirme = false): void {
-    const carte = this.carte();
-    if (
-      carte === null ||
-      !this.modifiable() ||
-      carte.etat !== 'versee' ||
-      this.versementEnCours() ||
-      this.suppressionEnCours()
-    ) {
-      return;
-    }
-    const numero = this.derniereLecture;
-    this.versementEnCours.set(true);
-    this.fileEnregistrements = this.fileEnregistrements
-      .then(() => this.envoyerNePlusVerser(carte.id, numero, confirme))
-      .catch(() => undefined)
-      .finally(() => {
-        if (numero === this.derniereLecture) {
-          this.versementEnCours.set(false);
-        }
-      });
-  }
-
-  /**
-   * Envoie « Ne plus verser » ; sans confirmation, un refus `409 image.versement.reutilisee` demande la confirmation
-   * puis renvoie avec `confirme=true`. Réussi sans confirmation, le Bandeau « Annuler » propose de verser à nouveau.
-   */
-  private async envoyerNePlusVerser(id: string, numero: number, confirme: boolean): Promise<void> {
-    const actuelle = this.carte();
-    if (numero !== this.derniereLecture || actuelle?.id !== id || actuelle.etat !== 'versee') {
-      return;
-    }
-    let maj: CarteIdentiteImageDto;
-    try {
-      maj = await this.api.invoke(nePlusVerserImage, confirme ? { id, confirme } : { id });
-    } catch (erreur) {
-      if (confirme || codeErreur(erreur) !== CODE_VERSEMENT_REUTILISE) {
-        if (numero === this.derniereLecture) {
-          this.afficherErreur(erreur, () => this.nePlusVerser(confirme));
-        }
-      } else if (
-        numero === this.derniereLecture &&
-        (await this.confirmation.confirmer(CONFIRMATION_NE_PLUS_VERSER))
-      ) {
-        await this.envoyerNePlusVerser(id, numero, true);
-      }
-      return;
-    }
-    // La page reçoit la Carte même si le panneau a été fermé ou remplacé entre-temps.
-    this.transmettre(maj);
-    if (!confirme) {
-      // Pas de DestroyRef : fermer le panneau laisse le Bandeau, dont « Annuler » passe encore par `appliquer`.
-      this.bandeauAnnuler.afficher(MESSAGE_NE_PLUS_VERSEE, () =>
-        this.annulerNePlusVerser(id, numero),
-      );
-    }
-    if (numero !== this.derniereLecture) {
-      return;
-    }
-    this.carte.set(maj);
-    this.versementEnCours.set(false);
-    if (this.erreurEnregistrement()?.reprendre !== undefined) {
-      this.erreurEnregistrement.set(null);
-    }
-    // Le bouton « Ne plus verser » disparaît : le focus passe au bouton « Verser ».
-    afterNextRender(
-      () => {
-        this.versement()?.focusBouton();
-        if (!this.panneau().nativeElement.contains(document.activeElement)) {
-          this.focus();
-        }
-      },
-      { injector: this.injecteur },
-    );
-  }
-
-  /**
-   * « Supprimer l'image » (story 3.6) : le Dialogue de confirmation d'abord, « Annuler » par défaut, sans requête s'il
-   * est refusé ; puis l'envoi, dans la file des enregistrements. Réussie, la suppression est émise par `supprimee`, sans
-   * Bandeau « Annuler » ; en échec, un Bandeau d'erreur propose de réessayer.
-   */
-  protected async supprimer(): Promise<void> {
-    const carte = this.carte();
-    if (
-      carte === null ||
-      !this.modifiable() ||
-      this.suppressionEnCours() ||
-      this.versementEnCours()
-    ) {
-      return;
-    }
-    const numero = this.derniereLecture;
-    this.suppressionEnCours.set(true);
-    const confirmee = await this.confirmation.confirmer(CONFIRMATION_SUPPRIMER_IMAGE);
-    if (!confirmee || numero !== this.derniereLecture) {
-      if (numero === this.derniereLecture) {
-        this.suppressionEnCours.set(false);
-      }
-      return;
-    }
-    this.fileEnregistrements = this.fileEnregistrements
-      .then(() => this.envoyerSuppression(carte.id, numero))
-      .catch(() => undefined)
-      .finally(() => {
-        if (numero === this.derniereLecture) {
-          this.suppressionEnCours.set(false);
-        }
-      });
-  }
-
-  /** Envoie la suppression ; réussie, l'émet par `supprimee` tant que le panneau est ouvert. */
-  private async envoyerSuppression(id: string, numero: number): Promise<void> {
-    try {
-      await this.api.invoke(supprimerImage, { id });
-    } catch (erreur) {
-      if (numero === this.derniereLecture) {
-        this.afficherErreur(erreur, () => void this.reessayerSuppression(id, numero));
-      }
-      return;
-    }
-    if (!this.detruit) {
-      this.supprimee.emit(id);
-    }
-  }
-
-  /** « Réessayer » après l'échec d'une suppression déjà confirmée : renvoie sans redemander confirmation. */
-  private reessayerSuppression(id: string, numero: number): void {
-    if (numero !== this.derniereLecture || this.carte()?.id !== id || this.suppressionEnCours()) {
-      return;
-    }
-    this.erreurEnregistrement.set(null);
-    this.suppressionEnCours.set(true);
-    this.fileEnregistrements = this.fileEnregistrements
-      .then(() => this.envoyerSuppression(id, numero))
-      .catch(() => undefined)
-      .finally(() => {
-        if (numero === this.derniereLecture) {
-          this.suppressionEnCours.set(false);
-        }
-      });
-  }
-
-  /**
-   * « Annuler » du Bandeau après « Ne plus verser » : verse l'Image à nouveau, dans la file des enregistrements, comme
-   * « Verser ». La Carte renvoyée passe par `appliquer` ; si le panneau montre encore cette Image (lecture `numero`),
-   * elle la remplace et le message de partage prend le focus. Un échec suit `echecVersement` ; panneau fermé ou sur
-   * une autre Image, il est en outre annoncé aux lecteurs d'écran.
-   */
-  private annulerNePlusVerser(id: string, numero: number): void {
-    const affichee = () => numero === this.derniereLecture && this.carte()?.id === id;
-    if (affichee()) {
-      this.versementEnCours.set(true);
-    }
-    this.fileEnregistrements = this.fileEnregistrements
-      .then(async () => {
-        let maj: CarteIdentiteImageDto;
-        try {
-          maj = await this.api.invoke(verserImage, { id });
-        } catch (erreur) {
-          if (!affichee()) {
-            const code = codeErreur(erreur);
-            void this.annonceur.announce(
-              estRefusVersement(code)
-                ? phraseVersementIndisponible(code, null)
-                : messageErreur(erreur),
-              'assertive',
-            );
-          }
-          await this.echecVersement(erreur, id, numero);
-          return;
-        }
-        this.transmettre(maj);
-        if (!affichee()) {
-          return;
-        }
-        this.carte.set(maj);
-        this.versementEnCours.set(false);
-        afterNextRender(() => this.versement()?.focusMessage(), { injector: this.injecteur });
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (affichee()) {
-          this.versementEnCours.set(false);
-        }
-      });
-  }
-
-  /**
-   * Échec du versement. Refus de versabilité (`400`) ou conflit (`409`) : la Carte a changé ailleurs, elle est relue
-   * (et passée à `appliquer`, même panneau fermé ou remplacé) ; le refus est annoncé, le conflit affiché dans le
-   * Bandeau. Toute autre erreur s'affiche dans le Bandeau, dont « Réessayer » relance le versement.
-   */
-  private async echecVersement(erreur: unknown, id: string, numero: number): Promise<void> {
-    const code = codeErreur(erreur);
-    const conflit = code === CODE_MODIFIEE_ENTRE_TEMPS;
-    if (!estRefusVersement(code) && !conflit) {
-      if (numero === this.derniereLecture) {
-        this.afficherErreur(erreur, () => this.verser());
-      }
-      return;
-    }
-    const relue = await this.relire(id, numero);
-    if (relue === null) {
-      return;
-    }
-    if (conflit) {
-      this.afficherErreur(erreur);
-    } else if (estRefusVersement(code) && relue.versabilite === 'versable') {
-      // Refus que la Carte relue ne montre pas : la raison reçue va dans le Bandeau.
-      this.erreurEnregistrement.set({
-        message: phraseVersementIndisponible(code, relue.licence),
-        reessayable: false,
-      });
-    } else {
-      this.annoncerRefus(relue);
-    }
-  }
-
   /**
    * Relit la Carte sans repasser par le squelette et la passe à `appliquer`. Panneau toujours sur cette Image : la
    * Carte affichée est remplacée, sans toucher aux saisies non enregistrées ni aux champs signalés, et la Carte relue
@@ -1848,17 +1563,6 @@ export class CarteIdentite {
     const versabilite = apres.versabilite;
     if (estRefusVersement(versabilite)) {
       void this.annonceur.announce(phraseRetireeDeLaBanque(versabilite, apres.licence), 'polite');
-    }
-  }
-
-  /** Annonce poliment la raison qui empêche de verser l'Image. */
-  private annoncerRefus(carte: CarteIdentiteImageDto): void {
-    const versabilite = carte.versabilite;
-    if (estRefusVersement(versabilite)) {
-      void this.annonceur.announce(
-        phraseVersementIndisponible(versabilite, carte.licence),
-        'polite',
-      );
     }
   }
 

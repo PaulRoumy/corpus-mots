@@ -258,8 +258,8 @@
   summary: Retrait admin — le motif et le texte (`retrait_admin_motif`, `retrait_admin_texte`) ne sont exposés à aucun DTO : le propriétaire ne voit que `versabilite = image.versement.retrait_admin`. À montrer sur la Carte d'identité, et à décrire dans la page Données personnelles, quand la modération (Epic 6) écrira ces colonnes.
   evidence: Revue de la story 3.3 partie 1, lignes 11 et 12 du journal de tri.
 - source_spec: `docs/realisation/spec-3-3-2-verser-depuis-la-carte-identite.md`
-  summary: Badge d'état « versée » écrit trois fois (Carte d'identité, Carte de Mot, vignette de la Banque) : extraire un composant `app-badge-etat` (UX-DR-10) avec les badges « image retirée de la banque » et « à remplacer » de la story 3.5.
-  evidence: Revue de la story 3.3 partie 2, ligne 13 du journal de tri.
+  summary: (Fait en partie par l'action 17 de la rétrospective de l'Epic 3 : `app-badge-etat` rend « versée », « image retirée de la banque » et « à illustrer ».) Reste à y ajouter « supprimée » (Epic 6) ; et le badge « à compléter » du Sens de la Carte d'identité (`.carte-identite__a-completer`, même pilule et mêmes couleurs que « à illustrer ») en est une quatrième copie, à rapprocher quand le composant sera étendu.
+  evidence: Revue de la story 3.3 partie 2, ligne 13 du journal de tri ; revue de l'action 17 de la rétrospective de l'Epic 3 (VG-7).
 - source_spec: none
   summary: Story 2.11 partie 2 — une Image créée depuis une Préparation (pictogramme ARASAAC, « Téléverser » depuis la carte, Panneau de choix, « Ajouter une image » ouvert pour un Mot) reçoit d'office la Section de la Préparation ; sans Préparation, aucune Section d'office.
   evidence: Découpage de la story 2.11 en trois parties (choix de Paul, 2026-11-26) ; livrable back indépendant de la partie 1.

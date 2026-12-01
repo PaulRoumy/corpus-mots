@@ -1,0 +1,36 @@
+// Badge d'état (DESIGN.md › components.badge-etat) : icône et libellé aux couleurs de l'état, jamais la couleur seule.
+:host {
+  display: inline-flex;
+}
+
+.badge-etat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  height: var(--cm-hauteur-badge);
+  padding: 0 var(--cm-espace-2);
+  border-radius: var(--cm-arrondi-sm);
+  font: var(--cm-typo-label-sm);
+  white-space: nowrap;
+}
+
+.badge-etat__icone {
+  flex: none;
+  width: var(--cm-taille-icone-badge);
+  height: var(--cm-taille-icone-badge);
+}
+
+.badge-etat--versee {
+  background: var(--cm-etat-versee-fond);
+  color: var(--cm-etat-versee-texte);
+}
+
+.badge-etat--retiree {
+  background: var(--cm-etat-retiree-fond);
+  color: var(--cm-etat-retiree-texte);
+}
+
+.badge-etat--a-illustrer {
+  background: var(--cm-etat-a-illustrer-fond);
+  color: var(--cm-etat-a-illustrer-texte);
+}

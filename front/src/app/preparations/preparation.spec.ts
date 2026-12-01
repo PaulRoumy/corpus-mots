@@ -1750,7 +1750,7 @@ describe('Preparation (En-tête)', () => {
 
       expect(texte('.mots__titre')).toBe('Mots de la préparation');
       expect(cartes()).toEqual(['citrouille', 'loup']);
-      expect(texte('app-carte-mot .carte-mot__etat')).toBe('à illustrer');
+      expect(texte('app-carte-mot app-badge-etat .badge-etat--a-illustrer')).toBe('à illustrer');
       expect(racine.querySelector('app-carte-mot')!.classList).toContain('carte-mot--a-illustrer');
       // Carte « à illustrer » sur trois colonnes de la Grille, avec ses suggestions ARASAAC (story 2.4).
       expect(
@@ -4488,7 +4488,7 @@ describe('Preparation (En-tête)', () => {
       const versee = (forme: string) =>
         [...racine.querySelectorAll('app-carte-mot')]
           .find((element) => element.textContent?.includes(forme))!
-          .querySelector('.carte-mot__versee')
+          .querySelector('app-badge-etat .badge-etat--versee')
           ?.textContent?.trim();
       expect(versee('citrouille')).toBeUndefined();
 
@@ -5686,7 +5686,8 @@ describe('Preparation (En-tête)', () => {
         "« lapin » (à compléter) : image d'un collègue",
       ]);
       const badges = [...racine.querySelectorAll('app-carte-mot')].map(
-        (carte) => carte.querySelector('.carte-mot__versee')?.textContent?.trim() ?? null,
+        (carte) =>
+          carte.querySelector('app-badge-etat .badge-etat--versee')?.textContent?.trim() ?? null,
       );
       expect(badges).toEqual(['versée', null, null]);
       // Le Mot versé sort de la sélection, les refusés y restent.
@@ -5708,7 +5709,9 @@ describe('Preparation (En-tête)', () => {
       await stabiliser();
 
       expect(texte('.versement-lot__bilan')).toBe('1 image versée.');
-      expect(racine.querySelectorAll('app-carte-mot .carte-mot__versee')).toHaveLength(2);
+      expect(
+        racine.querySelectorAll('app-carte-mot app-badge-etat .badge-etat--versee'),
+      ).toHaveLength(2);
       expect(cochees()).toEqual([]);
     });
 

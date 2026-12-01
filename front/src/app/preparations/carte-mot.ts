@@ -21,13 +21,13 @@ import { proposerImagesMotPreparation } from '../api/fn/preparations-resource/pr
 import { DetectionImageDto } from '../api/models/detection-image-dto';
 import { MotPreparationDto } from '../api/models/mot-preparation-dto';
 import { Annuaire } from '../commun/annuaire';
+import { BadgeEtat } from '../commun/badge-etat/badge-etat';
 import { BadgeTypeImage } from '../commun/badge-type-image/badge-type-image';
 import { CompteCourant } from '../commun/compte-courant';
 import { CODES_IMAGE_INDISPONIBLE } from '../commun/erreurs/codes-image-indisponible';
 import { codeErreur, messageErreur } from '../commun/erreurs/message-erreur';
 import { ChargementImage, ImageSecurisee } from '../commun/image-securisee/image-securisee';
 import { BasculeSelection, CaseSelection } from '../commun/selection/case-selection';
-import { LIBELLE_IMAGE_RETIREE } from '../commun/versement/raisons-versement';
 import { CODES_A_RECHARGER, SuggestionsArasaac } from './suggestions-arasaac';
 import { libelleProprietaire, nomProposition, VignetteProposition } from './vignette-proposition';
 
@@ -82,6 +82,7 @@ export const MESSAGE_IMAGE_EXISTANTE_INDISPONIBLE = "Cette image n'est plus disp
 @Component({
   selector: 'app-carte-mot',
   imports: [
+    BadgeEtat,
     BadgeTypeImage,
     CaseSelection,
     ImageSecurisee,
@@ -155,23 +156,14 @@ export const MESSAGE_IMAGE_EXISTANTE_INDISPONIBLE = "Cette image n'est plus disp
       @if (mot().image; as image) {
         <app-badge-type-image class="carte-mot__type" [type]="image.typeImage" />
         @if (versee()) {
-          <span class="carte-mot__versee">
-            <mat-icon svgIcon="coche" aria-hidden="true" />
-            versée
-          </span>
+          <app-badge-etat etat="versee" />
         }
         @if (retiree()) {
-          <span class="carte-mot__retiree">
-            <mat-icon svgIcon="alerte" aria-hidden="true" />
-            {{ libelleRetiree }}
-          </span>
+          <app-badge-etat etat="retiree" />
         }
       }
       @if (!mot().illustre) {
-        <span class="carte-mot__etat">
-          <mat-icon svgIcon="crayon" aria-hidden="true" />
-          à illustrer
-        </span>
+        <app-badge-etat etat="a-illustrer" />
       }
       @if (theme() !== undefined) {
         <button
@@ -330,7 +322,6 @@ export class CarteMot {
 
   /** Image liée que son propriétaire ne verse plus : vignette grisée et badge « image retirée de la banque ». */
   protected readonly retiree = computed(() => this.mot().image?.aRemplacer === 'retiree');
-  protected readonly libelleRetiree = LIBELLE_IMAGE_RETIREE;
 
   /** Image liée, par son seul identifiant : la vignette ne se recharge que si l'Image change. */
   private readonly imageId = computed(() => this.mot().image?.id ?? null);

@@ -13,6 +13,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { Api } from '../api/api';
 import { fichierImage } from '../api/fn/images-resource/fichier-image';
 import { ImageBanqueDto } from '../api/models/image-banque-dto';
+import { BadgeEtat } from '../commun/badge-etat/badge-etat';
 import { BadgeTypeImage } from '../commun/badge-type-image/badge-type-image';
 import { ChargementImage, ImageSecurisee } from '../commun/image-securisee/image-securisee';
 import { RepereSection } from '../commun/repere-section/repere-section';
@@ -43,7 +44,7 @@ let numeroVignette = 0;
  */
 @Component({
   selector: 'app-vignette-banque',
-  imports: [BadgeTypeImage, CaseSelection, ImageSecurisee, MatIconModule, RepereSection],
+  imports: [BadgeEtat, BadgeTypeImage, CaseSelection, ImageSecurisee, MatIconModule, RepereSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './vignette-banque.scss',
   host: { '[class.vignette-banque--selection-active]': 'selectionActive()' },
@@ -87,9 +88,7 @@ let numeroVignette = 0;
           }
           <app-badge-type-image [type]="image().typeImage" />
           @if (image().versee) {
-            <span class="vignette__versee">
-              <mat-icon class="vignette__versee-icone" svgIcon="coche" aria-hidden="true" />versée
-            </span>
+            <app-badge-etat etat="versee" />
           }
         </span>
         @if (proprietaire()) {

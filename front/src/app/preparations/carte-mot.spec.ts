@@ -72,7 +72,9 @@ describe('CarteMot', () => {
       'true',
     );
     expect(racine.querySelector('.carte-mot__mot')?.textContent?.trim()).toBe('citrouille');
-    expect(racine.querySelector('.carte-mot__etat')?.textContent?.trim()).toBe('à illustrer');
+    expect(
+      racine.querySelector('app-badge-etat .badge-etat--a-illustrer')?.textContent?.trim(),
+    ).toBe('à illustrer');
   });
 
   it('Carte « à illustrer » : partie gauche, puis suggestions ARASAAC et « Téléverser » à droite', async () => {
@@ -248,7 +250,7 @@ describe('CarteMot illustrée', () => {
     ).toBe('Type : image libre');
     expect(racine.querySelector('.carte-mot__mot')?.textContent?.trim()).toBe('citrouille');
     // Ni badge « à illustrer », ni suggestions ARASAAC, ni « Téléverser ».
-    expect(racine.querySelector('.carte-mot__etat')).toBeNull();
+    expect(racine.querySelector('app-badge-etat .badge-etat--a-illustrer')).toBeNull();
     expect(racine.querySelector('app-suggestions-arasaac')).toBeNull();
     expect(racine.querySelector('.carte-mot__televerser')).toBeNull();
     expect(racine.querySelector('.carte-mot__retirer')).not.toBeNull();
@@ -312,7 +314,8 @@ describe('CarteMot illustrée', () => {
 
   it('badge « versée » : sur une Image versée de l’enseignant connecté, jamais sur celle d’un collègue', async () => {
     miniature().flush(new Blob(['png'], { type: 'image/png' }));
-    const versee = () => racine.querySelector('.carte-mot__versee')?.textContent?.trim();
+    const versee = () =>
+      racine.querySelector('app-badge-etat .badge-etat--versee')?.textContent?.trim();
     TestBed.inject(CompteCourant).mettreAJour({
       id: MOI,
       nomAffiche: 'Claire',
@@ -328,9 +331,11 @@ describe('CarteMot illustrée', () => {
     });
     await stabiliser();
     expect(versee()).toBe('versée');
-    expect(racine.querySelector('.carte-mot__versee mat-icon')?.getAttribute('svgicon')).toBe(
-      'coche',
-    );
+    expect(
+      racine
+        .querySelector('app-badge-etat .badge-etat--versee mat-icon')
+        ?.getAttribute('data-mat-icon-name'),
+    ).toBe('coche');
 
     fixture.componentRef.setInput('mot', {
       ...MOT_ILLUSTRE,
@@ -343,7 +348,8 @@ describe('CarteMot illustrée', () => {
   it('Image retirée de la banque : vignette grisée, badge « image retirée de la banque », clic vers le Panneau de choix', async () => {
     miniature().flush(new Blob(['png'], { type: 'image/png' }));
     await stabiliser();
-    const retiree = () => racine.querySelector('.carte-mot__retiree')?.textContent?.trim();
+    const retiree = () =>
+      racine.querySelector('app-badge-etat .badge-etat--retiree')?.textContent?.trim();
     expect(retiree()).toBeUndefined();
     expect(racine.classList).not.toContain('carte-mot--retiree');
 
@@ -360,9 +366,11 @@ describe('CarteMot illustrée', () => {
     await stabiliser();
 
     expect(retiree()).toBe(LIBELLE_IMAGE_RETIREE);
-    expect(racine.querySelector('.carte-mot__retiree mat-icon')?.getAttribute('svgicon')).toBe(
-      'alerte',
-    );
+    expect(
+      racine
+        .querySelector('app-badge-etat .badge-etat--retiree mat-icon')
+        ?.getAttribute('data-mat-icon-name'),
+    ).toBe('alerte');
     expect(racine.classList).toContain('carte-mot--retiree');
     let ouvertures = 0;
     fixture.componentInstance.choisirImage.subscribe(() => ouvertures++);

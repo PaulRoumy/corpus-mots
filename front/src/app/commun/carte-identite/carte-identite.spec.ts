@@ -1384,7 +1384,7 @@ describe('CarteIdentite', () => {
     };
     const message = () =>
       racine.querySelector<HTMLElement>('app-versement-image .versement__message');
-    const repereVersee = () => texte('.carte-identite__reperes .carte-identite__versee');
+    const repereVersee = () => texte('.carte-identite__reperes app-badge-etat .badge-etat--versee');
     const bandeau = () => texte('app-bandeau-erreur [role="alert"]');
     const libellesBandeau = () =>
       [...racine.querySelectorAll('app-bandeau-erreur button')].map((b) => b.textContent?.trim());
@@ -2212,18 +2212,18 @@ describe('CarteIdentite', () => {
         await servir({ ...VERSEE, proprietaireId: ZOE });
 
         expect(racine.querySelector('app-versement-image')).toBeNull();
-        expect(racine.querySelector('.carte-identite__retiree')).toBeNull();
+        expect(racine.querySelector('app-badge-etat .badge-etat--retiree')).toBeNull();
       });
 
       it('Image retirée de la banque (collègue) : badge « image retirée de la banque », triangle d’alerte', async () => {
         await servir({ ...CARTE, proprietaireId: ZOE, aRemplacer: 'retiree', reutilisable: false });
 
-        expect(texte('.carte-identite__reperes .carte-identite__retiree')).toBe(
+        expect(texte('.carte-identite__reperes app-badge-etat .badge-etat--retiree')).toBe(
           LIBELLE_IMAGE_RETIREE,
         );
         expect(
           racine
-            .querySelector('.carte-identite__retiree mat-icon')
+            .querySelector('app-badge-etat .badge-etat--retiree mat-icon')
             ?.getAttribute('data-mat-icon-name'),
         ).toBe('alerte');
         expect(racine.querySelector('app-versement-image')).toBeNull();

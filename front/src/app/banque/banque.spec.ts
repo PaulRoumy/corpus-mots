@@ -402,6 +402,9 @@ describe('Banque', () => {
     expect(texte(vignettes()[1].querySelector('.vignette__meta'))).toBe(
       "Section GS Type : image d'album",
     );
+    const coche = 'app-badge-etat .badge-etat--versee mat-icon[data-mat-icon-name="coche"]';
+    expect(premiere.querySelector(coche)).not.toBeNull();
+    expect(vignettes()[1].querySelector(coche)).toBeNull();
     expect(premiere.querySelector('img')?.getAttribute('alt')).toBe('loup, animal');
     expect(premiere.querySelector('img')?.getAttribute('src')).toBe(
       'blob:http://localhost/miniature',
