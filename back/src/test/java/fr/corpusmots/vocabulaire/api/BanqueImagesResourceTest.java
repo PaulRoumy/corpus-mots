@@ -538,6 +538,7 @@ class BanqueImagesResourceTest {
         // 250 Images versées de Zoé et 250 de Claire : 500 en base, Mes mots de Claire non vide.
         String prefixe = insererEnMasse(UUID.fromString(ZOE), 250);
         insererEnMasse(UUID.fromString(CLAIRE), 250);
+        analyser();
         Map<String, String> filtres = Map.of("section", "ms", "typeImage", "image_libre", "categorie", "nom",
                 "proprietaireId", ZOE);
         filtrer("banque", filtres).statusCode(200); // échauffement : connexions et plans de requête
@@ -641,6 +642,18 @@ class BanqueImagesResourceTest {
                     + desMotsDuLot, Map.of("prefixe", prefixe));
         });
         return prefixe;
+    }
+
+    /**
+     * Statistiques du planificateur à jour après l'insertion en masse, comme l'autovacuum les tient en service. Sans
+     * cela, une table vidée par les tests précédents ({@code delete from image}, puis VACUUM) garde {@code reltuples = 0}
+     * : chaque table est estimée à une ligne, et le plan choisi peut parcourir sens et mot en entier pour chaque Image
+     * (boucles imbriquées sans index), soit plusieurs dizaines de secondes pour 500 Images.
+     */
+    private void analyser() {
+        QuarkusTransaction.requiringNew().run(() -> entityManager
+                .createNativeQuery("analyze mot, sens, image, image_section, image_fichier, lien_image")
+                .executeUpdate());
     }
 
     private void executer(String sql, Map<String, Object> parametres) {
