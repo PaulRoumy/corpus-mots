@@ -1,0 +1,8 @@
+# Personnalisation d'équipe de bmad-retrospective (rétrospective de l'Epic 3, action 21).
+# Les listes s'ajoutent aux valeurs par défaut de .claude/skills/bmad-retrospective/customize.toml.
+
+[workflow]
+
+persistent_facts = [
+  "Démo de fin d'epic (rétrospective de l'Epic 3, F-5) : une démo de l'epic à Paul, dans l'application lancée, précède la rétrospective. Si elle n'a pas eu lieu, la rétrospective le note dans son inventaire comme preuve manquante et propose de la faire avant de rendre le verdict.",
+]

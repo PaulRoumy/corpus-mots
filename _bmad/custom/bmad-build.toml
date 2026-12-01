@@ -1,0 +1,9 @@
+# Personnalisation d'équipe de bmad-build (rétrospective de l'Epic 3, action 21).
+# Les listes s'ajoutent aux valeurs par défaut de .claude/skills/bmad-build/customize.toml.
+
+[workflow]
+
+persistent_facts = [
+  "Matrice front (rétrospective de l'Epic 3, F-1) : une spec qui touche le front a, dans sa matrice d'entrées et de cas limites, une ligne pour chacun de ces cas qui s'applique : panneau ou page fermé, ou changé d'objet, pendant la requête ; échec puis « Réessayer », qui ne rejoue pas une action devenue périmée ; geste concurrent (double clic, deuxième geste pendant le premier, autre onglet). Chaque ligne a son test. Un cas qui ne s'applique pas est écarté en une phrase dans la matrice. La revue Verification Gap vérifie ces lignes et leurs tests.",
+  "Journal des changements de spec (rétrospective de l'Epic 3, F-7) : quand le contrat change en cours de route (API, texte affiché, comportement décidé, portée), le « ## Spec Change Log » de la spec reçoit une entrée datée : ce qui change, pourquoi, et qui l'a décidé. Il ne sert pas qu'aux boucles bad_spec.",
+]
