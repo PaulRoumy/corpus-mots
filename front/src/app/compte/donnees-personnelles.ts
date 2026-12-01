@@ -48,6 +48,11 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
             vous pouvez supprimer une Préparation : ses Mots la quittent et leurs usages (sens
             retenus, images liées) sont effacés avec elle ; ses Images ne sont pas supprimées ;
           </li>
+          <li>
+            les Albums, Modules et Thèmes que vous créez : ils sont partagés avec l'équipe, et
+            l'application retient que vous en êtes le créateur, pour que vous puissiez les modifier
+            ou les supprimer ;
+          </li>
           <li>l'historique des Fiches que vous générez ;</li>
           <li>
             les notifications reçues quand une Image que vous utilisez est retirée de la banque ou

@@ -263,24 +263,29 @@
 - source_spec: none
   summary: Story 2.11 partie 2 — une Image créée depuis une Préparation (pictogramme ARASAAC, « Téléverser » depuis la carte, Panneau de choix, « Ajouter une image » ouvert pour un Mot) reçoit d'office la Section de la Préparation ; sans Préparation, aucune Section d'office.
   evidence: Découpage de la story 2.11 en trois parties (choix de Paul, 2026-11-26) ; livrable back indépendant de la partie 1.
+  status: fait (`docs/realisation/spec-2-11-2-section-heritee.md`).
 - source_spec: none
   summary: Story 2.11 partie 3 — Carte « à illustrer » sans doublon : Images existantes classées d'abord avec la Marque « déjà utilisée », colonne `arasaac_id` par nouvelle migration remplie depuis `source`, pictogramme ARASAAC déjà possédé marqué et réutilisé (lien `reutilisee`, rien de téléchargé ni créé).
   evidence: Découpage de la story 2.11 en trois parties (choix de Paul, 2026-11-26) ; livrable back + front indépendant, le plus gros.
+  status: fait (`docs/realisation/spec-2-11-3-carte-a-illustrer-sans-doublon.md`).
 - source_spec: `docs/realisation/spec-2-11-2-section-heritee.md`
   summary: Une Image créée depuis une Préparation n'hérite ni du Module ni du Thème de la Préparation (ou du Mot), alors que le §4.4 du PRD veut une Carte d'identité « remplie automatiquement à partir du contexte (Mot, Sens, Album, Module, Thème, Section de la Préparation) » ; seule la Section l'est depuis la story 2.11, partie 2.
   evidence: Revue de la story 2.11 partie 2 (BH-1) ; `Images.televerser` classe l'Image neuve avec Module nul et Thèmes vides, comme avant la story.
 - source_spec: none
   summary: Story 3.7 partie 2 — Bandeau « Annuler » sans minuterie pour un geste en lot (« Retirer de la Préparation » sur plusieurs Mots) : il reste jusqu'au geste suivant qui modifie des données, à un autre bandeau ou à sa fermeture, et se ferme sans annuler quand l'enseignant quitte la page ; un geste unitaire garde 8 s, décompte suspendu au survol et au focus (UX-DR-13).
   evidence: Découpage de la story 3.7 en trois parties (choix de Paul, 2026-11-27) ; livrable front indépendant du filtre Album.
+  status: fait (`docs/realisation/spec-3-7-2-annuler-en-lot-sans-minuterie.md`).
 - source_spec: none
   summary: Story 3.7 partie 3 — Verser une Image versable dont le Sens est « à compléter » (versée, Sens toujours mis en avant dans la Carte d'identité, test dédié) et finitions de la Banque et de la Carte d'identité (libellé « Temps passé (facultatif) » lisible en entier, pas de fond de focus résiduel sur une puce de provenance après un clic, cartes avec et sans badge « versée » alignées).
   evidence: Découpage de la story 3.7 en trois parties (choix de Paul, 2026-11-27) ; petits livrables indépendants du filtre Album, regroupés.
+  status: fait (`docs/realisation/spec-3-7-3-verser-a-completer-et-finitions.md`).
 - source_spec: `docs/realisation/spec-3-7-1-filtre-album-par-usage.md`
   summary: Dans la Banque, Album + Module ne retient que les Images dont le Module est celui du filtre (`i.module_id`) : une Image retenue par l'Album grâce à mon lien (pictogramme, photo, souvent sans Module) disparaît dès qu'on choisit un Module de cet Album.
   evidence: Revue de la story 3.7 partie 1 (BH-1) ; la barre de filtres n'offre le Module qu'après l'Album (`barre-filtres.ts`), le lien `lien_image` n'a pas de colonne Module, et une Image créée depuis une Préparation n'hérite pas du Module (entrée de la story 2.11 partie 2). Décider si le Module d'une Préparation doit compter via le lien.
 - source_spec: none
   summary: Story 3.5 partie 2 — module `notifications` : table et instantané (`type`, `image_id`, `mot_forme`, `sens_libelle`, `cree_le`, `lue_le`, jamais le fichier ni le nom de l'acteur), une Notification par enseignant distinct qui a un lien, créée dans la transaction `versee → privee` de « Ne plus verser » (AD-3, AD-17), et cloche de la barre supérieure (pastille, menu déroulant marqué lu à l'ouverture, « Aucune notification », UX-DR-7).
   evidence: Découpage de la story 3.5 en deux parties (choix de Paul, 2026-11-27) ; la partie 1 livre « Ne plus verser » et l'état « image retirée de la banque », la partie 2 y branche les Notifications.
+  status: fait (`docs/realisation/spec-3-5-2-notifications.md`).
 - source_spec: `docs/realisation/spec-3-5-2-notifications.md`
   summary: L'échec de `POST /notifications/lues` (attrapé sans message, pastille effacée, Notifications de nouveau non lues au chargement suivant) n'a pas de spec dans `coquille/notifications.spec.ts`.
   evidence: Revue de la story 3.5 partie 2 (VG-2) ; tous les tests répondent 204 à « lues ». À ajouter à la prochaine retouche du composant.
