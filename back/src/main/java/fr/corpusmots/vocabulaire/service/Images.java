@@ -21,6 +21,7 @@ import jakarta.transaction.Transactional;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -32,6 +33,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Images de l'enseignant courant (FR-13) : seul point de création des lignes {@code image} et {@code image_fichier}.
@@ -354,11 +356,71 @@ public class Images {
                 reduit.hauteur());
     }
 
+    /**
+     * Cartes d'identité des Images {@code imageIds}, par identifiant, limitées à celles que l'enseignant courant peut
+     * consulter ({@link VisibiliteImages#consultable}, lien compris, comme {@link #carteIdentite(UUID)}) ; une Image
+     * inexistante ou non consultable est absente. Lecture par lot, sans requête par Image : Images, liens, Sens, Mots,
+     * Albums, Modules et Thèmes sont lus en un nombre fixe de requêtes. Lecture seule.
+     */
+    @Transactional
+    public Map<UUID, CarteIdentiteImageVue> cartesIdentite(Collection<UUID> imageIds) {
+        UUID enseignantId = enseignantCourant.id();
+        if (imageIds == null || enseignantId == null) {
+            return Map.of();
+        }
+        Set<UUID> ids = imageIds.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        List<Image> trouvees = images.avecClassement(ids);
+        Set<UUID> lieesParLEnseignant = liens.lieesPar(ids, enseignantId);
+        List<Image> consultables = trouvees.stream()
+                .filter(image -> visibilite.consultable(image, enseignantId, lieesParLEnseignant.contains(image.id())))
+                .toList();
+        LotCartes lot = lot(consultables);
+        Map<UUID, CarteIdentiteImageVue> cartes = new HashMap<>();
+        consultables.forEach(image -> cartes.put(image.id(), carteIdentite(image, enseignantId, lot)));
+        return Map.copyOf(cartes);
+    }
+
     /** Carte d'identité de l'Image, lue par l'enseignant {@code enseignantId} (visibilité vérifiée par l'appelant). */
     CarteIdentiteImageVue carteIdentite(Image image, UUID enseignantId) {
-        SensVue sens = lexique.sens(image.sensId())
-                .orElseThrow(() -> new IllegalStateException("Sens introuvable de l'Image " + image.id()));
-        MotVue mot = lexique.mots(Set.of(sens.motId())).get(sens.motId());
+        return carteIdentite(image, enseignantId, lot(List.of(image)));
+    }
+
+    /**
+     * Ce que les Cartes d'identité de ces Images lisent hors de la table {@code image}, lu par lot : Sens, Mots, Albums
+     * (d'origine et de Module), Modules, Thèmes, et Images liées par au moins un enseignant.
+     */
+    private record LotCartes(Map<UUID, SensVue> sens, Map<UUID, MotVue> mots, Map<UUID, AlbumVue> albums,
+            Map<UUID, ModuleVue> modules, Map<UUID, ThemeVue> themes, Set<UUID> liees) {
+    }
+
+    private LotCartes lot(List<Image> lues) {
+        if (lues.isEmpty()) {
+            return new LotCartes(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Set.of());
+        }
+        Map<UUID, SensVue> sens = lexique.sensParId(lues.stream().map(Image::sensId).collect(Collectors.toSet()));
+        Map<UUID, MotVue> mots = lexique.mots(sens.values().stream().map(SensVue::motId).collect(Collectors.toSet()));
+        Set<UUID> moduleIds = lues.stream().map(Image::moduleId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID, ModuleVue> modules = moduleIds.isEmpty() ? Map.of() : referentiels.modules(moduleIds);
+        Set<UUID> albumIds = new HashSet<>();
+        lues.stream().filter(image -> TypeImage.IMAGE_ALBUM.valeur().equals(image.typeImage()))
+                .map(Image::albumId).filter(Objects::nonNull).forEach(albumIds::add);
+        modules.values().stream().map(ModuleVue::albumId).filter(Objects::nonNull).forEach(albumIds::add);
+        Map<UUID, AlbumVue> albums = albumIds.isEmpty() ? Map.of() : referentiels.albums(albumIds);
+        Set<UUID> themeIds = lues.stream().flatMap(image -> image.themeIds().stream()).collect(Collectors.toSet());
+        Map<UUID, ThemeVue> themes = themeIds.isEmpty() ? Map.of() : referentiels.themes(themeIds);
+        Set<UUID> liees = liens.liees(lues.stream().map(Image::id).toList());
+        return new LotCartes(sens, mots, albums, modules, themes, liees);
+    }
+
+    private CarteIdentiteImageVue carteIdentite(Image image, UUID enseignantId, LotCartes lot) {
+        SensVue sens = lot.sens().get(image.sensId());
+        if (sens == null) {
+            throw new IllegalStateException("Sens introuvable de l'Image " + image.id());
+        }
+        MotVue mot = lot.mots().get(sens.motId());
         if (mot == null) {
             throw new IllegalStateException("Mot introuvable du Sens " + sens.id());
         }
@@ -367,18 +429,17 @@ public class Images {
                         .orElseThrow(() -> new IllegalStateException("Licence inconnue de l'Image " + image.id()));
         ImageVue vue = vue(image, enseignantId, visibilite);
         // Seule une image d'album a un Album d'origine, même si une autre ligne porte un album_id.
-        AlbumVue album = vue.typeImage() == TypeImage.IMAGE_ALBUM
-                ? referentiels.album(image.albumId()).orElse(null)
+        AlbumVue album = vue.typeImage() == TypeImage.IMAGE_ALBUM && image.albumId() != null
+                ? lot.albums().get(image.albumId())
                 : null;
         List<Section> sections = image.sections().stream().sorted().toList();
-        ModuleVue module = image.moduleId() == null ? null
-                : referentiels.modules(Set.of(image.moduleId())).get(image.moduleId());
-        AlbumVue albumModule = module == null ? null : referentiels.album(module.albumId()).orElse(null);
+        ModuleVue module = image.moduleId() == null ? null : lot.modules().get(image.moduleId());
+        AlbumVue albumModule = module == null || module.albumId() == null ? null : lot.albums().get(module.albumId());
         Collator collation = Collator.getInstance(Locale.FRENCH);
-        List<ThemeVue> themes = referentiels.themes(image.themeIds()).values().stream()
+        List<ThemeVue> themes = image.themeIds().stream().map(lot.themes()::get).filter(Objects::nonNull)
                 .sorted(Comparator.comparing(ThemeVue::nom, collation).thenComparing(ThemeVue::id))
                 .toList();
-        boolean sensModifiable = image.proprietaireId().equals(enseignantId) && !liens.existePourImage(image.id());
+        boolean sensModifiable = image.proprietaireId().equals(enseignantId) && !lot.liees().contains(image.id());
         return new CarteIdentiteImageVue(vue, mot, sens, Usages.aCompleter(sens), album, licence, image.source(),
                 image.auteur(), sections, albumModule == null ? null : module, albumModule, themes, sensModifiable);
     }

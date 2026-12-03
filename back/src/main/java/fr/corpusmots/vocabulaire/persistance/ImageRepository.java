@@ -94,6 +94,20 @@ public class ImageRepository implements PanacheRepositoryBase<Image, UUID> {
     }
 
     /**
+     * Images {@code ids} qui existent, avec leurs Sections et leurs Thèmes chargés dans la même requête (aucune requête
+     * par Image) ; l'appelant les filtre par {@code VisibiliteImages} (AD-2).
+     */
+    public List<Image> avecClassement(Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return getEntityManager().createQuery("select distinct i from Image i left join fetch i.sections"
+                + " left join fetch i.themeIds where i.id in :ids", Image.class)
+                .setParameter("ids", ids)
+                .getResultList();
+    }
+
+    /**
      * Comme {@link #deSens}, avec les Sections de chaque Image chargées dans la même requête (aucune requête par
      * Image) ; l'appelant les filtre par {@code VisibiliteImages} (AD-2).
      */

@@ -68,6 +68,17 @@ public class LienImageRepository implements PanacheRepositoryBase<LienImage, UUI
                 .getResultList());
     }
 
+    /** Celles de ces Images qui ont au moins un lien, de n'importe quel enseignant. */
+    public Set<UUID> liees(Collection<UUID> imageIds) {
+        if (imageIds.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(getEntityManager().createQuery(
+                "select distinct l.imageId from LienImage l where l.imageId in :images", UUID.class)
+                .setParameter("images", imageIds)
+                .getResultList());
+    }
+
     /** Celles de ces Images que l'enseignant a liées, dans l'une quelconque de ses Préparations. */
     public Set<UUID> lieesPar(Collection<UUID> imageIds, UUID enseignantId) {
         if (imageIds.isEmpty()) {

@@ -252,6 +252,13 @@ public class Lexique {
         return sensId == null ? Optional.empty() : sens.findByIdOptional(sensId).map(Lexique::vue);
     }
 
+    /** Sens de ces identifiants, par identifiant, en une requête ; les identifiants inconnus sont absents. */
+    @Transactional
+    public Map<UUID, SensVue> sensParId(Collection<UUID> ids) {
+        return sens.lire(ids).stream().map(Lexique::vue)
+                .collect(Collectors.toMap(SensVue::id, Function.identity()));
+    }
+
     /** Sens {@code sensId} s'il est un Sens du Mot {@code motId} ; vide s'il n'existe pas ou appartient à un autre Mot. */
     @Transactional
     public Optional<SensVue> sensDuMot(UUID motId, UUID sensId) {

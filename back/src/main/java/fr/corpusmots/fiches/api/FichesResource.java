@@ -2,6 +2,9 @@ package fr.corpusmots.fiches.api;
 
 import fr.corpusmots.commun.api.ErreurMetier;
 import fr.corpusmots.fiches.service.ApercuFicheCommande;
+import fr.corpusmots.fiches.service.EcritureFiche;
+import fr.corpusmots.fiches.service.ExportFicheCommande;
+import fr.corpusmots.fiches.service.FichierFicheVue;
 import fr.corpusmots.fiches.service.Fiches;
 import fr.corpusmots.fiches.service.TriFiche;
 import jakarta.inject.Inject;
@@ -9,13 +12,24 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.List;
 import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * Fiches de l'enseignant connecté (story 4.1). L'Aperçu est calculé à chaque appel et rien n'est stocké (AD-12) ; la
- * Préparation d'un collègue répond {@code 404 ressource.introuvable}, comme un identifiant inexistant.
+ * Fiches de l'enseignant connecté (stories 4.1 et 4.3). L'Aperçu est calculé à chaque appel et l'export généré à la
+ * demande : rien n'est stocké (AD-12) ; la Préparation d'un collègue répond {@code 404 ressource.introuvable}, comme un
+ * identifiant inexistant.
  */
 @Path("/fiches")
 @Produces(MediaType.APPLICATION_JSON)
@@ -29,14 +43,57 @@ public class FichesResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(operationId = "apercuFiche",
             summary = "Aperçu d'une Fiche de cartes depuis une Préparation de l'enseignant connecté : mêmes cartes,"
-                    + " même ordre et mêmes pages que les exports ; rien n'est stocké")
+                    + " même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké")
     public ApercuFicheResultatDto apercu(@RequestBody(required = true) ApercuFicheDto apercu) {
         if (apercu == null) {
             throw new ErreurMetier(400, "requete.invalide", "Le corps de la requête est obligatoire");
         }
-        TriFiche tri = TriFiche.deValeur(apercu.tri()).orElseThrow(() -> new ErreurMetier(400, "requete.invalide",
-                "Le tri doit valoir saisie, alphabetique ou categorie"));
         return ApercuFicheResultatDto.de(fiches.apercu(
-                new ApercuFicheCommande(apercu.preparationId(), tri, apercu.cartesParPage(), apercu.motsExclus())));
+                new ApercuFicheCommande(apercu.preparationId(), tri(apercu.tri()), apercu.cartesParPage(),
+                        apercu.motsExclus())));
+    }
+
+    @POST
+    @Path("/export-word")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(FichierFicheVue.TYPE_DOCX)
+    @Operation(operationId = "exporterFicheWord",
+            summary = "Export Word (.docx éditable) d'une Fiche de cartes depuis une Préparation de l'enseignant"
+                    + " connecté : la composition de l'Aperçu, polices intégrées, crédits en pied de page ; généré à la"
+                    + " demande, jamais stocké")
+    @APIResponse(responseCode = "200", description = "Fichier .docx, en pièce jointe nommée d'après le titre",
+            content = @Content(mediaType = FichierFicheVue.TYPE_DOCX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
+    public Response exporterWord(@RequestBody(required = true) ExportFicheDto export) {
+        if (export == null) {
+            throw new ErreurMetier(400, "requete.invalide", "Le corps de la requête est obligatoire");
+        }
+        // Écritures absentes : refusées par le service, seul à le vérifier.
+        List<EcritureFiche> ecritures = export.ecritures() == null ? null : export.ecritures().stream()
+                .map(valeur -> EcritureFiche.deValeur(valeur).orElseThrow(() -> new ErreurMetier(400,
+                        "requete.invalide", "Une écriture doit valoir capitales, script, cursive ou arial")))
+                .toList();
+        FichierFicheVue fichier = fiches.exporterWord(new ExportFicheCommande(
+                new ApercuFicheCommande(export.preparationId(), tri(export.tri()), export.cartesParPage(),
+                        export.motsExclus()),
+                export.titre(), ecritures, export.afficherArticle()));
+        return Response.ok(fichier.octets(), fichier.typeMime())
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(fichier.nomFichier()))
+                .build();
+    }
+
+    private static TriFiche tri(String valeur) {
+        return TriFiche.deValeur(valeur).orElseThrow(() -> new ErreurMetier(400, "requete.invalide",
+                "Le tri doit valoir saisie, alphabetique ou categorie"));
+    }
+
+    /**
+     * {@code Content-Disposition} d'une pièce jointe (RFC 6266) : {@code filename} en ASCII (accents retirés, autre
+     * caractère remplacé par {@code _}) pour les anciens clients, {@code filename*} en UTF-8 (RFC 5987) pour les autres.
+     */
+    static String contentDisposition(String nom) {
+        String ascii = Normalizer.normalize(nom, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .replaceAll("[^\\x20-\\x7E]", "_").replace("\\", "_").replace("\"", "_");
+        String encode = URLEncoder.encode(nom, StandardCharsets.UTF_8).replace("+", "%20");
+        return "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encode;
     }
 }

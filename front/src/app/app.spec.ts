@@ -145,7 +145,13 @@ describe('App', () => {
       url: '/api/fiches/apercu',
     });
     expect(apercu.request.body).toMatchObject({ preparationId: id });
-    apercu.flush({ titre: 'La Roule Galette', nombreImagesSupprimees: 0, mots: [], pages: [] });
+    apercu.flush({
+      titre: 'La Roule Galette',
+      nombreImagesSupprimees: 0,
+      mots: [],
+      pages: [],
+      credits: [],
+    });
     await tour();
     await tour();
 

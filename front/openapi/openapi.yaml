@@ -111,6 +111,7 @@ components:
       - mots
       - pages
       - nombreImagesSupprimees
+      - credits
       properties:
         titre:
           type: string
@@ -129,6 +130,12 @@ components:
           type: integer
           format: int32
           description: "Nombre de cartes dont l'Image est supprimée, en cadre vide"
+        credits:
+          type: array
+          items:
+            type: string
+          description: "Mentions de crédits des Images des cartes retenues, dans l'ordre\
+            \ d'affichage ; les mêmes que le pied de page de l'export Word"
     CarteFicheDto:
       type: object
       required:
@@ -716,6 +723,15 @@ components:
           - ps
           - ms
           - gs
+    EcritureFicheDto:
+      description: "Écriture d'une ligne sous l'Image : capitales, script, cursive\
+        \ ou arial"
+      type: string
+      enum:
+      - capitales
+      - script
+      - cursive
+      - arial
     EnseignantDto:
       type: object
       required:
@@ -734,6 +750,56 @@ components:
           - desactive
           - suppression_en_cours
           - supprime
+    ExportFicheDto:
+      type: object
+      required:
+      - preparationId
+      - tri
+      - cartesParPage
+      - ecritures
+      - afficherArticle
+      properties:
+        preparationId:
+          description: Préparation source
+          type: string
+          $ref: "#/components/schemas/UUID"
+        tri:
+          type: string
+          description: "Ordre de saisie, ordre alphabétique, ou catégorie grammaticale\
+            \ puis ordre alphabétique"
+          enum:
+          - saisie
+          - alphabetique
+          - categorie
+        cartesParPage:
+          type: integer
+          format: int32
+          description: "Nombre de cartes par page : 1, 2, 4, 6 ou 8"
+        motsExclus:
+          type: array
+          items:
+            type: string
+            format: uuid
+            pattern: "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+          description: Mots de la Préparation retirés de la Fiche ; un identifiant
+            inconnu est ignoré
+        titre:
+          type:
+          - string
+          - "null"
+          maxLength: 200
+          description: "Titre en tête de la première page et nom du fichier ; vide\
+            \ ou null : aucun titre, fichier fiche.docx"
+        ecritures:
+          description: "Écritures, une ligne par Écriture sous chaque Image, dans\
+            \ l'ordre capitales, script, cursive, arial quel que soit l'ordre reç\
+            u ; vide : « Sans texte »"
+          type: array
+          items:
+            $ref: "#/components/schemas/EcritureFicheDto"
+        afficherArticle:
+          type: boolean
+          description: Vrai pour écrire l'article connu du Mot devant sa forme
     FicheImageDto:
       type: object
       required:
@@ -2104,8 +2170,8 @@ paths:
   /api/fiches/apercu:
     post:
       summary: "Aperçu d'une Fiche de cartes depuis une Préparation de l'enseignant\
-        \ connecté : mêmes cartes, même ordre et mêmes pages que les exports ; rien\
-        \ n'est stocké"
+        \ connecté : mêmes cartes, même ordre, mêmes pages et mêmes crédits que les\
+        \ exports ; rien n'est stocké"
       operationId: apercuFiche
       requestBody:
         required: true
@@ -2120,6 +2186,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApercuFicheResultatDto"
+        "400":
+          description: Bad Request
+      tags:
+      - Fiches Resource
+  /api/fiches/export-word:
+    post:
+      summary: "Export Word (.docx éditable) d'une Fiche de cartes depuis une Pré\
+        paration de l'enseignant connecté : la composition de l'Aperçu, polices inté\
+        grées, crédits en pied de page ; généré à la demande, jamais stocké"
+      operationId: exporterFicheWord
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportFicheDto"
+      responses:
+        "200":
+          description: "Fichier .docx, en pièce jointe nommée d'après le titre"
+          content:
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema:
+                format: binary
+                type: string
         "400":
           description: Bad Request
       tags:

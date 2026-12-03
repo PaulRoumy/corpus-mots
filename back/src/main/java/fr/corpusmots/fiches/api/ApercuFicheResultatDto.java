@@ -12,10 +12,13 @@ public record ApercuFicheResultatDto(
         @Schema(required = true, description = "Pages de la Fiche ; vide si aucun Mot n'est retenu")
         List<PageFicheDto> pages,
         @Schema(required = true, description = "Nombre de cartes dont l'Image est supprimée, en cadre vide")
-        int nombreImagesSupprimees) {
+        int nombreImagesSupprimees,
+        @Schema(required = true, description = "Mentions de crédits des Images des cartes retenues, dans l'ordre"
+                + " d'affichage ; les mêmes que le pied de page de l'export Word")
+        List<String> credits) {
 
     static ApercuFicheResultatDto de(ApercuFicheVue vue) {
         return new ApercuFicheResultatDto(vue.titre(), vue.mots().stream().map(MotFicheDto::de).toList(),
-                vue.pages().stream().map(PageFicheDto::de).toList(), vue.nombreImagesSupprimees());
+                vue.pages().stream().map(PageFicheDto::de).toList(), vue.nombreImagesSupprimees(), vue.credits());
     }
 }

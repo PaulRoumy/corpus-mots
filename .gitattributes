@@ -1,3 +1,4 @@
 * text=auto eol=lf
 # Scripts Windows du Maven Wrapper : fins de ligne CRLF obligatoires.
 *.cmd text eol=crlf
+*.ttf binary

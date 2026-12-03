@@ -47,6 +47,7 @@ function resultat(corps: ApercuFicheDto, ordre: string[] = FORMES): ApercuFicheR
   return {
     titre: 'Roule galette',
     nombreImagesSupprimees: 0,
+    credits: [],
     mots: FORMES.map((forme) => ({
       motPreparationId: idMot(forme),
       forme,

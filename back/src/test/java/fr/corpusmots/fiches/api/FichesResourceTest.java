@@ -6,12 +6,17 @@ import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.startsWith;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.corpusmots.commun.api.EnseignantsDeTest;
 import fr.corpusmots.commun.api.ProblemeDto;
 import fr.corpusmots.referentiels.api.ReferentielsDeTest;
 import fr.corpusmots.vocabulaire.api.ImagesDeTest;
+import fr.corpusmots.vocabulaire.service.FichiersDeTest;
 import fr.corpusmots.vocabulaire.service.Lexique;
 import fr.corpusmots.vocabulaire.service.MotVue;
 import io.quarkus.narayana.jta.QuarkusTransaction;
@@ -20,21 +25,42 @@ import io.quarkus.test.security.TestSecurity;
 import io.quarkus.test.security.oidc.Claim;
 import io.quarkus.test.security.oidc.OidcSecurity;
 import io.restassured.http.ContentType;
+import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFRun;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
  * {@code POST /fiches/apercu} (story 4.1, partie 1) : composition d'une Fiche de cartes depuis une Préparation, sans
  * rien écrire. Une ligne de test par ligne de la matrice de la spec ; tri par catégorie, grilles et Image supprimée
- * sont couverts sans base par {@code FichesTest}.
+ * sont couverts sans base par {@code FichesTest}. {@code POST /fiches/export-word} (story 4.3, partie 1) : une ligne de
+ * test par ligne de la matrice, avec relecture du .docx par POI ; la légende « image supprimée » (que {@code vocabulaire}
+ * ne renvoie qu'à partir de l'Epic 6) et le dimensionnement des Images sont couverts sans base par
+ * {@code ExportWordTest}.
  */
 @QuarkusTest
 @TestSecurity(user = FichesResourceTest.CLAIRE)
@@ -242,6 +268,402 @@ class FichesResourceTest {
         apercu(deZoe, "saisie", 4, List.of()).statusCode(404);
 
         assertEquals(avant, comptes());
+    }
+
+    // --- Story 4.3, partie 1 : crédits et export Word ---
+
+    private static final String ARASAAC = "Pictogrammes : Sergio Palao. Origine : ARASAAC (https://arasaac.org)."
+            + " Propriété : Gobierno de Aragón (Espagne). Licence : CC BY-NC-SA 4.0.";
+    private static final String SA = "Cette fiche est partagée sous la même licence (CC BY-SA ou CC BY-NC-SA).";
+    private static final String ALBUM = "Illustrations extraites de « Roule galette », Natha Caputo."
+            + " Usage pédagogique.";
+
+    @Test
+    void lExportNominalDonneUnDocxRelisibleAvecTitreTableauImagesLignesEtCredits() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC", "Sergio Palao", null,
+                FichiersDeTest.png(40, 30));
+        illustrer("four", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.jpeg(30, 60));
+        illustrer("galette", CLAIRE, "privee", "image_album", "usage_pedagogique_album", null, "Natha",
+                rouleGalette, FichiersDeTest.png(50, 50));
+
+        Response reponse = exporter(preparation, "saisie", 4, List.of(), "Roule galette",
+                List.of("script", "cursive"), false);
+
+        reponse.then().statusCode(200)
+                .contentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                .header("Content-Disposition", startsWith("attachment; filename=\"Roule galette.docx\""));
+        try (XWPFDocument docx = docx(reponse)) {
+            assertEquals("Roule galette", docx.getParagraphs().get(0).getText());
+            assertEquals(1, docx.getTables().size());
+            assertEquals(3, images(docx.getTables().get(0)));
+            assertEquals(List.of("loup", "loup", "four", "four", "galette", "galette"), lignes(docx));
+            assertEquals(List.of("Andika", "Playwrite FR Moderne"), polices(docx));
+            assertEquals(List.of(ARASAAC, "Photos : Claire M.", ALBUM, SA), pied(docx));
+        }
+    }
+
+    @Test
+    void lesPolicesAndikaEtPlaywriteSontIntegreesMasquees() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "image_libre", "cc0_domaine_public", "x", "x", null,
+                FichiersDeTest.png(20, 20));
+
+        Map<String, byte[]> parties = parties(exporter(preparation, "saisie", 4, List.of(), "t",
+                List.of("script", "cursive"), false).then().statusCode(200).extract().asByteArray());
+
+        String tablePolices = new String(parties.get("word/fontTable.xml"), StandardCharsets.UTF_8);
+        String relations = new String(parties.get("word/_rels/fontTable.xml.rels"), StandardCharsets.UTF_8);
+        assertTrue(new String(parties.get("word/settings.xml"), StandardCharsets.UTF_8)
+                .contains("embedTrueTypeFonts"));
+        assertTrue(tablePolices.contains("w:name=\"Arial\""));
+        for (String[] police : List.of(new String[] { "Andika", "polices/andika/Andika-Regular.ttf" },
+                new String[] { "Playwrite FR Moderne", "polices/playwrite-fr-moderne/PlaywriteFRModerne-wght.ttf" })) {
+            Matcher declaration = Pattern.compile("<w:font w:name=\"" + police[0] + "\">.*?<w:embedRegular"
+                    + " r:id=\"(rId\\d+)\" w:fontKey=\"(\\{[0-9A-F-]{36}\\})\"").matcher(tablePolices);
+            assertTrue(declaration.find(), police[0] + " déclarée intégrée");
+            Matcher cible = Pattern.compile("Id=\"" + declaration.group(1) + "\"[^>]*Target=\"([^\"]+)\""
+                    + "|Target=\"([^\"]+)\"[^>]*Id=\"" + declaration.group(1) + "\"").matcher(relations);
+            assertTrue(cible.find());
+            String fichier = "word/" + (cible.group(1) != null ? cible.group(1) : cible.group(2));
+            assertTrue(fichier.matches("word/fonts/font\\d+\\.odttf"), fichier);
+            assertArrayEquals(ressource(police[1]), demasquer(parties.get(fichier), declaration.group(2)));
+        }
+
+        // Sans ligne cursive, seule Andika est intégrée.
+        Map<String, byte[]> sansCursive = parties(exporter(preparation, "saisie", 4, List.of(), "t",
+                List.of("script", "arial"), false).then().statusCode(200).extract().asByteArray());
+        String tableSansCursive = new String(sansCursive.get("word/fontTable.xml"), StandardCharsets.UTF_8);
+        assertTrue(tableSansCursive.contains("w:name=\"Andika\""));
+        assertFalse(tableSansCursive.contains("Playwrite"));
+        assertEquals(1, sansCursive.keySet().stream().filter(nom -> nom.startsWith("word/fonts/")).count());
+    }
+
+    @Test
+    void lesEcrituresSontEcritesUneFoisChacuneDansLOrdreCanonique() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "image_libre", "cc0_domaine_public", "x", "x", null,
+                FichiersDeTest.png(20, 20));
+
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(), "t",
+                List.of("arial", "script", "script"), false))) {
+            assertEquals(List.of("loup", "loup"), lignes(docx));
+            assertEquals(List.of("Andika", "Arial"), polices(docx));
+        }
+    }
+
+    @Test
+    void uneFicheSansCarteSExporteAvecSonTitreSeul() throws IOException {
+        String loup = ajouter("loup");
+        String four = ajouter("four");
+
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(loup, four), "Rien",
+                List.of("script"), false))) {
+            assertEquals(0, docx.getTables().size());
+            assertEquals("Rien", docx.getParagraphs().get(0).getText());
+        }
+    }
+
+    @Test
+    void sansTexteAucuneLigneEtCapitalesAvecArticle() throws IOException {
+        ajouter("l'arbre");
+
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(), "t", List.of(), true))) {
+            assertEquals(List.of(), lignes(docx));
+            assertEquals(1, docx.getTables().get(0).getRows().size());
+        }
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(), "t", List.of("capitales"),
+                true))) {
+            assertEquals(List.of("L'ARBRE"), lignes(docx));
+        }
+    }
+
+    @Test
+    void unMotAIllustrerDonneUneCelluleBordeeSansImageNiLegendeNiMention() throws IOException {
+        ajouter("four");
+
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(), "t", List.of("script"),
+                false))) {
+            XWPFTableCell cadre = docx.getTables().get(0).getRow(0).getCell(0);
+            assertTrue(borde(cadre));
+            assertEquals(0, images(docx.getTables().get(0)));
+            assertEquals("", cadre.getText());
+            assertEquals(List.of(), pied(docx));
+        }
+    }
+
+    @Test
+    void unMotExcluNAniCarteNiMention() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(20, 20));
+        String exclu = illustrer("renard", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC",
+                "Sergio Palao", null, FichiersDeTest.png(30, 20)).motPreparationId();
+
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(exclu), "t", List.of("script"),
+                false))) {
+            assertEquals(List.of("loup"), lignes(docx));
+            assertEquals(1, images(docx.getTables().get(0)));
+            assertEquals(List.of("Photos : Claire M."), pied(docx));
+        }
+        apercu(preparation, "saisie", 4, List.of(exclu)).statusCode(200).body("credits",
+                equalTo(List.of("Photos : Claire M.")));
+    }
+
+    @Test
+    void lApercuDonneLesMemesCreditsQueLePiedDePage() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC", "Sergio Palao", null,
+                FichiersDeTest.png(20, 20));
+        illustrer("renard", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC", "Sergio Palao", null,
+                FichiersDeTest.png(21, 20));
+        illustrer("ours", CLAIRE, "privee", "image_libre", "mulberry_cc_by_sa", "Mulberry", "Steve Lee", null,
+                FichiersDeTest.png(22, 20));
+
+        List<String> credits = apercu(preparation, "alphabetique", 2, List.of()).statusCode(200)
+                .extract().jsonPath().getList("credits", String.class);
+
+        assertEquals(List.of(ARASAAC, "Symboles Mulberry (mulberrysymbols.org) : Steve Lee. Licence : CC BY-SA 4.0.",
+                SA), credits);
+        try (XWPFDocument docx = docx(exporter(preparation, "alphabetique", 2, List.of(), "t", List.of("script"),
+                false))) {
+            assertEquals(credits, pied(docx));
+            assertEquals(2, docx.getTables().size());
+        }
+    }
+
+    @Test
+    void lesCreditsCitentLAuteurJamaisLeProprietaire() {
+        illustrer("loup", ZOE, "versee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(20, 20));
+
+        apercu(preparation, "saisie", 4, List.of()).statusCode(200).body("credits",
+                equalTo(List.of("Photos : Claire M.")));
+    }
+
+    @Test
+    void leNomDuFichierVientDuTitreNettoye() {
+        ajouter("loup");
+
+        exporter(preparation, "saisie", 4, List.of(), "  ", List.of("script"), false).then().statusCode(200)
+                .header("Content-Disposition", equalTo("attachment; filename=\"fiche.docx\";"
+                        + " filename*=UTF-8''fiche.docx"));
+        exporter(preparation, "saisie", 4, List.of(), null, List.of("script"), false).then().statusCode(200)
+                .header("Content-Disposition", startsWith("attachment; filename=\"fiche.docx\""));
+        exporter(preparation, "saisie", 4, List.of(), "Été : l'ours/le \"loup\"?", List.of("script"), false).then()
+                .statusCode(200)
+                .header("Content-Disposition", equalTo("attachment; filename=\"Ete l'ours le loup.docx\";"
+                        + " filename*=UTF-8''%C3%89t%C3%A9%20l%27ours%20le%20loup.docx"));
+        Map<String, String> noms = Map.of(
+                "Mon album.", "Mon album.docx",
+                "con", "fiche con.docx",
+                "LPT1.txt", "fiche LPT1.txt.docx",
+                " ..cache", "cache.docx",
+                "abc" + (char) 0x202E + "def", "abc def.docx",
+                "b".repeat(200), "b".repeat(150) + ".docx");
+        noms.forEach((titre, nom) -> exporter(preparation, "saisie", 4, List.of(), titre, List.of("script"), false)
+                .then().statusCode(200)
+                .header("Content-Disposition", startsWith("attachment; filename=\"" + nom + "\"")));
+    }
+
+    @Test
+    void unExportInvalideEstRefuse() {
+        ajouter("loup");
+
+        refus(exporter(preparation, "x", 4, List.of(), "t", List.of("script"), false).then(), 400,
+                "requete.invalide");
+        refus(exporter(preparation, "saisie", 3, List.of(), "t", List.of("script"), false).then(), 400,
+                "requete.invalide");
+        refus(exporter(preparation, "saisie", 4, List.of(), "t", List.of("gothique"), false).then(), 400,
+                "requete.invalide");
+        refus(exporter(preparation, "saisie", 4, List.of(), "t", null, false).then(), 400, "requete.invalide");
+        refus(exporter(preparation, "saisie", 4, List.of(), "a".repeat(201), List.of("script"), false).then(), 400,
+                "requete.invalide");
+        exporter(preparation, "saisie", 4, List.of(), "a".repeat(200), List.of("script"), false).then()
+                .statusCode(200);
+        // Le titre est compté en caractères : 200 émojis (400 unités UTF-16) passent.
+        exporter(preparation, "saisie", 4, List.of(), Character.toString(0x1F43A).repeat(200), List.of("script"),
+                false).then().statusCode(200);
+        Map<String, Object> sansArticle = new HashMap<>();
+        sansArticle.put("preparationId", preparation.toString());
+        sansArticle.put("tri", "saisie");
+        sansArticle.put("cartesParPage", 4);
+        sansArticle.put("ecritures", List.of("script"));
+        refus(given().contentType(ContentType.JSON).body(sansArticle).when().post("/api/fiches/export-word").then(),
+                400, "requete.invalide");
+        refus(given().contentType(ContentType.JSON).when().post("/api/fiches/export-word").then(), 400,
+                "requete.invalide");
+    }
+
+    @Test
+    void lExportDUnePreparationDUnCollegueOuInconnueEstIntrouvable() {
+        UUID deZoe = preparation(ZOE);
+
+        refus(exporter(deZoe, "saisie", 4, List.of(), "t", List.of("script"), false).then(), 404,
+                "ressource.introuvable");
+        refus(exporter(UUID.randomUUID(), "saisie", 4, List.of(), "t", List.of("script"), false).then(), 404,
+                "ressource.introuvable");
+    }
+
+    @Test
+    void unFichierIllisibleDonneUnCadreVideSansLegende() throws IOException {
+        UUID image = illustrer("loup", CLAIRE, "privee", "image_libre", "cc0_domaine_public", "x", "x", null,
+                FichiersDeTest.png(20, 20)).imageId();
+        QuarkusTransaction.requiringNew().run(() -> entityManager
+                .createNativeQuery("delete from image_fichier where image_id = :id")
+                .setParameter("id", image).executeUpdate());
+
+        try (XWPFDocument docx = docx(exporter(preparation, "saisie", 4, List.of(), "t", List.of("script"),
+                false))) {
+            XWPFTableCell cadre = docx.getTables().get(0).getRow(0).getCell(0);
+            assertTrue(borde(cadre));
+            assertEquals("", cadre.getText());
+            assertEquals(0, images(docx.getTables().get(0)));
+            assertEquals(List.of("loup"), lignes(docx));
+        }
+    }
+
+    @Test
+    void trenteMotsIllustresSExportentEnMoinsDeDixSecondes() throws IOException {
+        for (int numero = 0; numero < 30; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.jpeg(1600, 1200));
+        }
+
+        long debut = System.nanoTime();
+        Response reponse = exporter(preparation, "saisie", 4, List.of(), "Trente mots",
+                List.of("capitales", "script", "cursive", "arial"), true);
+        long millis = (System.nanoTime() - debut) / 1_000_000;
+
+        reponse.then().statusCode(200);
+        assertTrue(millis < 10_000, "export en " + millis + " ms");
+        try (XWPFDocument docx = docx(reponse)) {
+            assertEquals(8, docx.getTables().size());
+            assertEquals(120, lignes(docx).size());
+            assertEquals(List.of("Andika", "Andika", "Playwrite FR Moderne", "Arial"), polices(docx));
+        }
+    }
+
+    // --- Outils de l'export ---
+
+    private static Response exporter(UUID preparationId, String tri, Integer cartesParPage, List<String> motsExclus,
+            String titre, List<String> ecritures, boolean afficherArticle) {
+        Map<String, Object> corps = new HashMap<>();
+        corps.put("preparationId", preparationId == null ? null : preparationId.toString());
+        corps.put("tri", tri);
+        corps.put("cartesParPage", cartesParPage);
+        corps.put("motsExclus", motsExclus);
+        corps.put("titre", titre);
+        corps.put("ecritures", ecritures);
+        corps.put("afficherArticle", afficherArticle);
+        return given().contentType(ContentType.JSON).body(corps)
+                .when().post("/api/fiches/export-word");
+    }
+
+    private static XWPFDocument docx(Response reponse) throws IOException {
+        return new XWPFDocument(new ByteArrayInputStream(reponse.then().statusCode(200).extract().asByteArray()));
+    }
+
+    /** Nombre d'images placées dans les cellules du tableau. */
+    private static int images(XWPFTable tableau) {
+        int nombre = 0;
+        for (XWPFTableRow rangee : tableau.getRows()) {
+            for (XWPFTableCell cellule : rangee.getTableCells()) {
+                for (XWPFParagraph paragraphe : cellule.getParagraphs()) {
+                    for (XWPFRun run : paragraphe.getRuns()) {
+                        nombre += run.getEmbeddedPictures().size();
+                    }
+                }
+            }
+        }
+        return nombre;
+    }
+
+    /** Textes des lignes d'Écriture de toutes les cartes, dans l'ordre du document (légendes exclues). */
+    private static List<String> lignes(XWPFDocument docx) {
+        List<String> lignes = new ArrayList<>();
+        for (XWPFTable tableau : docx.getTables()) {
+            for (XWPFTableRow rangee : tableau.getRows()) {
+                for (XWPFTableCell cellule : rangee.getTableCells()) {
+                    for (XWPFParagraph paragraphe : cellule.getParagraphs()) {
+                        String texte = paragraphe.getText();
+                        if (!texte.isEmpty() && !texte.equals("image supprimée")) {
+                            lignes.add(texte);
+                        }
+                    }
+                }
+            }
+        }
+        return lignes;
+    }
+
+    /** Polices des lignes de la première cellule de texte. */
+    private static List<String> polices(XWPFDocument docx) {
+        List<String> polices = new ArrayList<>();
+        XWPFTableCell texte = docx.getTables().get(0).getRow(1).getCell(0);
+        texte.getParagraphs().forEach(paragraphe -> paragraphe.getRuns()
+                .forEach(run -> polices.add(run.getFontFamily())));
+        return polices;
+    }
+
+    private static List<String> pied(XWPFDocument docx) {
+        return docx.getFooterList().stream().flatMap(pied -> pied.getParagraphs().stream())
+                .map(XWPFParagraph::getText).filter(texte -> !texte.isEmpty()).toList();
+    }
+
+    private static boolean borde(XWPFTableCell cellule) {
+        var proprietes = cellule.getCTTc().getTcPr();
+        return proprietes != null && proprietes.isSetTcBorders() && proprietes.getTcBorders().isSetTop()
+                && proprietes.getTcBorders().isSetBottom() && proprietes.getTcBorders().isSetLeft()
+                && proprietes.getTcBorders().isSetRight();
+    }
+
+    private static Map<String, byte[]> parties(byte[] docx) throws IOException {
+        Map<String, byte[]> parties = new HashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(docx))) {
+            for (ZipEntry entree = zip.getNextEntry(); entree != null; entree = zip.getNextEntry()) {
+                parties.put(entree.getName(), zip.readAllBytes());
+            }
+        }
+        return parties;
+    }
+
+    private static byte[] ressource(String chemin) {
+        try (InputStream entree = Thread.currentThread().getContextClassLoader().getResourceAsStream(chemin)) {
+            return entree.readAllBytes();
+        } catch (IOException erreur) {
+            throw new UncheckedIOException(erreur);
+        }
+    }
+
+    /** Police démasquée par la clé GUID (ECMA-376 § 17.8.1), écrite indépendamment de l'implémentation. */
+    private static byte[] demasquer(byte[] masquee, String cle) {
+        String hexa = cle.replaceAll("[{}-]", "");
+        byte[] police = masquee.clone();
+        for (int index = 0; index < 32; index++) {
+            int octet = 15 - index % 16;
+            police[index] ^= (byte) Integer.parseInt(hexa.substring(2 * octet, 2 * octet + 2), 16);
+        }
+        return police;
+    }
+
+    /**
+     * Ajoute le Mot à la Préparation de Claire, illustré par une Image de ce propriétaire, à cet état et avec cette
+     * Carte d'identité et ce fichier PNG ou JPEG (réutilisée) ; renvoie l'identifiant du Mot de Préparation et celui de
+     * l'Image.
+     */
+    private Illustration illustrer(String forme, String proprietaire, String etat, String typeImage, String licence,
+            String source, String auteur, UUID albumId, byte[] fichier) {
+        MotVue mot = QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerMot(forme));
+        UUID sens = QuarkusTransaction.requiringNew()
+                .call(() -> lexique.obtenirOuCreerSens(mot.id(), forme, "nom")).id();
+        UUID image = images.image(UUID.fromString(proprietaire), sens, etat, typeImage, licence, source, auteur,
+                albumId);
+        boolean png = fichier[0] == (byte) 0x89;
+        BufferedImage decode = FichiersDeTest.lire(fichier);
+        images.fichier(image, fichier, fichier, png ? "image/png" : "image/jpeg", decode.getWidth(),
+                decode.getHeight());
+        String motPreparationId = given().contentType(ContentType.JSON)
+                .body(Map.of("motId", mot.id().toString(), "imageId", image.toString()))
+                .when().post("/api/preparations/" + preparation + "/mots/reutilisation")
+                .then().statusCode(201).extract().path("id");
+        return new Illustration(motPreparationId, image);
     }
 
     // --- Outils ---

@@ -1,11 +1,17 @@
 package fr.corpusmots.fiches.service;
 
 import fr.corpusmots.commun.api.ErreurMetier;
+import fr.corpusmots.commun.service.EnseignantCourant;
 import fr.corpusmots.preparations.service.MotPreparationVue;
 import fr.corpusmots.preparations.service.PreparationVue;
 import fr.corpusmots.preparations.service.PreparationsService;
+import fr.corpusmots.vocabulaire.service.CarteIdentiteImageVue;
 import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
+import fr.corpusmots.vocabulaire.service.FichierImageVue;
+import fr.corpusmots.vocabulaire.service.FichiersImages;
 import fr.corpusmots.vocabulaire.service.ImageVue;
+import fr.corpusmots.vocabulaire.service.Images;
+import fr.corpusmots.vocabulaire.service.UsageFichierImage;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -13,11 +19,15 @@ import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -37,8 +47,29 @@ public class Fiches {
     /** Valeur de {@code ImageVue.aRemplacer} pour une Image supprimée (renvoyée à partir de l'Epic 6). */
     static final String SUPPRIMEE = "supprimee";
 
+    /** Longueur maximale du titre d'une Fiche exportée. */
+    static final int LONGUEUR_MAX_TITRE = 200;
+
+    /** Nom du fichier exporté quand le titre est vide ou n'a aucun caractère permis. */
+    static final String NOM_PAR_DEFAUT = "fiche";
+
+    /** Longueur maximale du nom du fichier exporté, sans extension. */
+    static final int LONGUEUR_MAX_NOM = 150;
+
+    /** Noms réservés de Windows, seuls ou suivis d'un suffixe d'extension (« con.txt »), sans casse. */
+    private static final Pattern NOM_RESERVE = Pattern.compile("(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?");
+
     @Inject
     PreparationsService preparations;
+
+    @Inject
+    Images images;
+
+    @Inject
+    FichiersImages fichiersImages;
+
+    @Inject
+    EnseignantCourant enseignantCourant;
 
     /**
      * Aperçu de la Fiche de cartes de la Préparation {@code commande.preparationId()} de l'enseignant courant.
@@ -52,8 +83,85 @@ public class Fiches {
         valider(commande);
         PreparationVue preparation = preparations.lire(commande.preparationId());
         List<MotPreparationVue> mots = preparations.motsDe(commande.preparationId());
-        return composer(preparation.titreAlbum(), mots, commande.tri(), commande.cartesParPage(),
+        ApercuFicheVue fiche = composer(preparation.titreAlbum(), mots, commande.tri(), commande.cartesParPage(),
                 commande.motsExclus() == null ? List.of() : commande.motsExclus());
+        return fiche.avecCredits(CreditsFiche.mentions(cartesIdentite(fiche).values()));
+    }
+
+    /**
+     * Export Word de la Fiche de cartes (story 4.3) : la composition de l'Aperçu ({@link #apercu}, mêmes cartes, même
+     * ordre, mêmes pages et mêmes crédits), écrite en .docx par {@link ExportWord}, en une requête et sans rien stocker
+     * (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx
+     * ne tient aucune connexion. Les fichiers des Images ne sont lus que par {@link FichiersImages#lire} en taille {@code GRANDE} ; un
+     * fichier illisible donne un cadre vide sans légende.
+     *
+     * @throws ErreurMetier les refus de {@link #apercu} ; {@code 400 requete.invalide} si les Écritures ou
+     *         l'affichage de l'article manquent, ou si le titre dépasse {@value #LONGUEUR_MAX_TITRE} caractères
+     */
+    public FichierFicheVue exporterWord(ExportFicheCommande commande) {
+        if (commande == null) {
+            throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "Les réglages de la fiche sont obligatoires");
+        }
+        valider(commande.reglages());
+        if (commande.ecritures() == null) {
+            throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "Les écritures sont obligatoires");
+        }
+        if (commande.afficherArticle() == null) {
+            throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "L'affichage de l'article est obligatoire");
+        }
+        String titre = commande.titre() == null ? "" : commande.titre().strip();
+        if (titre.codePointCount(0, titre.length()) > LONGUEUR_MAX_TITRE) {
+            throw new ErreurMetier(400, CODE_REQUETE_INVALIDE,
+                    "Le titre dépasse " + LONGUEUR_MAX_TITRE + " caractères");
+        }
+        ApercuFicheVue fiche = apercu(commande.reglages());
+        Map<UUID, FichierImageVue> fichiers = new HashMap<>();
+        UUID enseignantId = enseignantCourant.id();
+        imagesDesCartes(fiche).forEach(imageId -> fichiersImages.lire(imageId, enseignantId, UsageFichierImage.GRANDE)
+                .ifPresent(fichier -> fichiers.put(imageId, fichier)));
+        byte[] octets = ExportWord.generer(new ExportWord.Contenu(titre, fiche.pages(),
+                commande.reglages().cartesParPage(), EcrituresFiche.ordonnees(commande.ecritures()),
+                commande.afficherArticle(), fichiers, fiche.credits()));
+        return new FichierFicheVue(nomFichier(titre) + ".docx", FichierFicheVue.TYPE_DOCX, octets);
+    }
+
+    /**
+     * Nom du fichier tiré du titre, sans extension : caractères interdits dans un nom de fichier (Windows et macOS),
+     * caractères de contrôle et de format (U+202E…) retirés, espaces réduites, ni point ni espace en tête ou en fin,
+     * {@value #LONGUEUR_MAX_NOM} caractères au plus ; {@value #NOM_PAR_DEFAUT} s'il ne reste rien, et préfixé de
+     * « fiche » pour un nom réservé de Windows (CON, PRN, AUX, NUL, COM1 à COM9, LPT1 à LPT9).
+     */
+    static String nomFichier(String titre) {
+        String nettoye = titre == null ? "" : titre.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}\\p{Cf}]", " ")
+                .replaceAll("\\s+", " ");
+        nettoye = sansPointsNiEspacesAuxBords(nettoye);
+        if (nettoye.codePointCount(0, nettoye.length()) > LONGUEUR_MAX_NOM) {
+            int fin = nettoye.offsetByCodePoints(0, LONGUEUR_MAX_NOM);
+            nettoye = sansPointsNiEspacesAuxBords(nettoye.substring(0, fin));
+        }
+        if (nettoye.isEmpty()) {
+            return NOM_PAR_DEFAUT;
+        }
+        return NOM_RESERVE.matcher(nettoye).matches() ? NOM_PAR_DEFAUT + " " + nettoye : nettoye;
+    }
+
+    /** Windows retire les points et espaces de fin, et un nom qui commence par un point est caché sous macOS. */
+    private static String sansPointsNiEspacesAuxBords(String nom) {
+        return nom.replaceAll("^[. ]+", "").replaceAll("[. ]+$", "");
+    }
+
+    /** Images des cartes retenues, dans l'ordre des pages, sans doublon. */
+    private static Collection<UUID> imagesDesCartes(ApercuFicheVue fiche) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        fiche.pages().forEach(page -> page.cartes().stream().map(CarteFicheVue::image).filter(Objects::nonNull)
+                .map(ImageVue::id).forEach(ids::add));
+        return ids;
+    }
+
+    /** Cartes d'identité des Images des cartes retenues, lues par lot et telles que vocabulaire les montre (AD-2). */
+    private Map<UUID, CarteIdentiteImageVue> cartesIdentite(ApercuFicheVue fiche) {
+        Collection<UUID> ids = imagesDesCartes(fiche);
+        return ids.isEmpty() ? Map.of() : images.cartesIdentite(ids);
     }
 
     private static void valider(ApercuFicheCommande commande) {
@@ -94,7 +202,7 @@ public class Fiches {
         }
         int supprimees = (int) cartes.stream().filter(carte -> carte.cadreVide() == CadreVideFiche.IMAGE_SUPPRIMEE)
                 .count();
-        return new ApercuFicheVue(titre, motsFiche, List.copyOf(pages), supprimees);
+        return new ApercuFicheVue(titre, motsFiche, List.copyOf(pages), supprimees, List.of());
     }
 
     private static CarteFicheVue carte(MotPreparationVue mot) {

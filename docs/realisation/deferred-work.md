@@ -324,3 +324,9 @@
 - source_spec: `docs/realisation/spec-4-2-2-ecritures-cote-front.md`
   summary: Fidélité des polices pendant leur chargement : Andika et Playwrite FR Moderne sont en `font-display: swap`, si bien que l'Aperçu peut afficher brièvement la police par défaut du navigateur avant la bonne ; à régler avec l'export (4.3), par exemple en attendant `document.fonts.load` ou en passant les faces de Fiche en `font-display: block`.
   evidence: Revue de la story 4.2 partie 2 (Blind Hunter), 2026-12-03 ; effet transitoire, non vérifié dans un vrai navigateur (medium, non vérifié : à confirmer en ouvrant l'Aperçu sur un cache vide).
+- source_spec: `docs/realisation/spec-4-3-1-export-word-cote-back.md`
+  summary: Story 4.3 partie 2, front de l'export Word : bouton « Exporter en Word », progression, téléchargement du .docx, lecture du code RFC 9457 d'un corps Blob, Bandeau d'erreur avec « Réessayer » et réglages conservés, crédits affichés sous la dernière page de l'Aperçu.
+  evidence: Découpage back/front de la story 4.3 (choix de Paul, 2026-12-03) ; décisions front consignées dans les Design Notes de la partie 1.
+- source_spec: `docs/realisation/spec-4-3-1-export-word-cote-back.md`
+  summary: Rendu du .docx dans Word à vérifier à la main : Playwrite FR Moderne est intégrée en police variable (axe wght), dont l'affichage par Word sur un poste sans la police n'est pas garanti (sinon, intégrer une instance statique Regular) ; la mise en page à hauteurs estimées (titre, pied de page des crédits, plancher d'image) peut encore pousser une grille sur une page de plus avec des crédits très longs.
+  evidence: Revue de la story 4.3 partie 1 (Blind Hunter, Edge Case Hunter), 2026-12-03 ; medium non vérifié : aucun Word ni LibreOffice dans l'environnement. Se règle en ouvrant un export dans Word sur un poste sans Andika ni Playwrite, avec 8 cartes par page et beaucoup de crédits.
