@@ -3,6 +3,7 @@ import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { PageFicheDto } from '../../api/models/page-fiche-dto';
 import { EtatVide } from '../../commun/etat-vide/etat-vide';
 import { CarteFiche } from './carte-fiche';
+import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
 
 /** Colonnes et rangées de la grille de cartes d'une page : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4. */
 export function grilleCartes(cartesParPage: number): { colonnes: number; rangees: number } {
@@ -41,6 +42,8 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
                   <app-carte-fiche
                     [carte]="carte"
                     [retire]="exclus().has(carte.motPreparationId)"
+                    [ecritures]="ecritures()"
+                    [afficherArticle]="afficherArticle()"
                     (retirer)="retirer.emit($event)"
                   />
                 }
@@ -59,6 +62,10 @@ export class ApercuFiche {
   readonly cartesParPage = input.required<number>();
   /** Mots déjà retirés de la Fiche, dont la carte reste affichée jusqu'au nouvel Aperçu. */
   readonly motsExclus = input<readonly string[]>([]);
+  /** Écritures cochées (story 4.2), appliquées sans nouvel Aperçu ; `[]` pour « Sans texte ». */
+  readonly ecritures = input<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
+  /** « Afficher l'article », appliqué sans nouvel Aperçu. */
+  readonly afficherArticle = input(false);
   /** Un nouvel Aperçu est demandé : les pages affichées restent, la région est marquée occupée. */
   readonly occupe = input(false);
   readonly retirer = output<CarteFicheDto>();

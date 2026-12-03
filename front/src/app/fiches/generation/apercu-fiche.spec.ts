@@ -79,12 +79,9 @@ describe('ApercuFiche', () => {
     expect(pages()).toHaveLength(2);
     expect(texte(pages()[0].querySelector('.page-export__titre'))).toBe('Roule galette');
     expect(pages()[1].querySelector('.page-export__titre')).toBeNull();
-    expect([...pages()[0].querySelectorAll('.carte-fiche__mot')].map((mot) => texte(mot))).toEqual([
-      'galette',
-      'four',
-      'lapin',
-      'loup',
-    ]);
+    expect(
+      [...pages()[0].querySelectorAll('.carte-fiche__ligne--script')].map((mot) => texte(mot)),
+    ).toEqual(['galette', 'four', 'lapin', 'loup']);
   });
 
   it('dispose les cartes en grille selon le nombre de cartes par page', async () => {
@@ -114,5 +111,16 @@ describe('ApercuFiche', () => {
     fixture.componentInstance.retirer.subscribe((retiree) => retraits.push(retiree));
     racine.querySelector<HTMLButtonElement>('[aria-label="Retirer « four » de la fiche"]')!.click();
     expect(retraits.map((retiree) => retiree.forme)).toEqual(['four']);
+  });
+
+  it('transmet les Écritures et l’article à chaque carte', async () => {
+    await monter([{ numero: 1, cartes: [{ ...carte('loup', 4), article: 'le' }] }]);
+    fixture.componentRef.setInput('ecritures', ['capitales', 'arial']);
+    fixture.componentRef.setInput('afficherArticle', true);
+    await fixture.whenStable();
+    expect(
+      [...racine.querySelectorAll('.carte-fiche__ligne')].map((ligne) => texte(ligne)),
+    ).toEqual(['LE LOUP', 'le loup']);
+    expect(racine.querySelector('.carte-fiche__ligne--arial')).not.toBeNull();
   });
 });

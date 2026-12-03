@@ -71,11 +71,46 @@ for (const fichier of fichiers(app)) {
   });
 }
 
+// Chaque var(--cm-*) utilisé dans src/app doit être déclaré dans _jetons.scss : une faute de frappe ne passe pas
+// silencieusement à la valeur initiale.
+const jetons = readFileSync(join(racine, 'src', 'styles', '_jetons.scss'), 'utf8');
+const declares = new Set([...jetons.matchAll(/(--cm-[\w-]+)\s*:/g)].map((trouve) => trouve[1]));
+for (const fichier of fichiers(app)) {
+  const lignes = sansCommentaires(readFileSync(fichier, 'utf8')).split(/\r?\n/);
+  lignes.forEach((ligne, index) => {
+    for (const trouve of ligne.matchAll(/var\(\s*(--cm-[\w-]+)/g)) {
+      if (!declares.has(trouve[1])) {
+        const chemin = relative(racine, fichier).split(sep).join('/');
+        ecarts.push(
+          `${chemin}:${index + 1} : jeton non déclaré dans _jetons.scss « ${trouve[1]} »`,
+        );
+      }
+    }
+  });
+}
+
+// Piles de police des Fiches : aucune famille générique ni police de repli, l'Aperçu rendant la police de l'export.
+const generiques =
+  /^(?:sans-serif|serif|cursive|monospace|fantasy|system-ui|math|emoji|fangsong|ui-[\w-]+)$/i;
+for (const trouve of sansCommentaires(jetons).matchAll(/(\$police-fiche-[\w-]+)\s*:\s*([^;]*);/g)) {
+  const familles = trouve[2]
+    .replace(/^\s*\(|\)\s*$/g, '')
+    .split(',')
+    .map((famille) => famille.trim().replace(/^['"]|['"]$/g, ''));
+  for (const famille of familles.filter((nom) => generiques.test(nom))) {
+    ecarts.push(`src/styles/_jetons.scss : famille générique dans ${trouve[1]} « ${famille} »`);
+  }
+}
+
 if (ecarts.length > 0) {
-  console.error('Valeurs littérales hors des jetons (utiliser var(--mat-sys-*) ou var(--cm-*)) :');
+  console.error(
+    'Écarts aux jetons (utiliser var(--mat-sys-*) ou un var(--cm-*) déclaré dans _jetons.scss) :',
+  );
   for (const ecart of ecarts) {
     console.error(`  ${ecart}`);
   }
   process.exit(1);
 }
-console.log('verifier-jetons : aucune valeur littérale dans src/app.');
+console.log(
+  'verifier-jetons : aucune valeur littérale ni jeton non déclaré dans src/app, piles de Fiche sans générique.',
+);

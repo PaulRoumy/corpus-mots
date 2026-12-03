@@ -13,15 +13,24 @@ import { Api } from '../../api/api';
 import { fichierImage } from '../../api/fn/images-resource/fichier-image';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { ChargementImage, ImageSecurisee } from '../../commun/image-securisee/image-securisee';
+import { ECRITURES_PAR_DEFAUT, EcritureFiche, texteEcriture } from './ecritures-fiche';
 
 /** Légende du cadre vide d'une Image supprimée ; un Mot « à illustrer » n'en a pas (place pour coller ou dessiner). */
 export const LEGENDE_IMAGE_SUPPRIMEE = 'image supprimée';
 
+/** Ligne de texte d'une carte : son Écriture (qui fixe la police) et son texte. */
+interface LigneCarte {
+  ecriture: EcritureFiche;
+  texte: string;
+}
+
 /**
- * Carte d'une Fiche de cartes (story 4.1, UX-DR-34) : l'Image grande et seule, le Mot dessous, rien d'autre. Sans Image
- * (`a_illustrer`, `image_supprimee`) ou si son fichier ne se charge pas, un cadre vide au trait fin ; seule l'Image
- * supprimée est légendée. Une Image retirée de la Banque s'affiche normalement, sans badge. Le bouton « Retirer « loup »
- * de la fiche », discret, paraît au survol et au focus ; un second clic avant la nouvelle carte n'émet rien.
+ * Carte d'une Fiche de cartes (story 4.1, UX-DR-34) : l'Image grande et seule, le Mot dessous, rien d'autre. Une ligne
+ * par Écriture cochée (story 4.2), dans l'ordre capitales, script, cursive, Arial, l'article devant si demandé ; aucune
+ * ligne avec « Sans texte ». Sans Image (`a_illustrer`, `image_supprimee`) ou si son fichier ne se charge pas, un
+ * cadre vide au trait fin ; seule l'Image supprimée est légendée. Une Image retirée de la Banque s'affiche normalement,
+ * sans badge. Le bouton « Retirer « loup » de la fiche », discret, paraît au survol et au focus ; un second clic avant
+ * la nouvelle carte n'émet rien.
  */
 @Component({
   selector: 'app-carte-fiche',
@@ -50,7 +59,16 @@ export const LEGENDE_IMAGE_SUPPRIMEE = 'image supprimée';
           </span>
         }
       </div>
-      <figcaption class="carte-fiche__mot">{{ carte().forme }}</figcaption>
+      @if (lignes().length > 0) {
+        <figcaption class="carte-fiche__mot">
+          @for (ligne of lignes(); track ligne.ecriture) {
+            <span class="carte-fiche__ligne" [class]="'carte-fiche__ligne--' + ligne.ecriture">{{
+              ligne.texte
+            }}</span
+            >&ngsp;
+          }
+        </figcaption>
+      }
       <button
         matIconButton
         class="carte-fiche__retirer"
@@ -69,10 +87,24 @@ export class CarteFiche {
   readonly carte = input.required<CarteFicheDto>();
   /** Vrai si le Mot est déjà retiré de la Fiche (la carte reste affichée jusqu'au nouvel Aperçu). */
   readonly retire = input(false);
+  /** Écritures cochées, dans l'ordre fixe ; `[]` pour « Sans texte ». */
+  readonly ecritures = input<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
+  /** « Afficher l'article » : l'article connu du Mot précède la forme. */
+  readonly afficherArticle = input(false);
   /** Le Mot de la carte est à retirer de la Fiche. */
   readonly retirer = output<CarteFicheDto>();
 
   protected readonly legendeImageSupprimee = LEGENDE_IMAGE_SUPPRIMEE;
+
+  /** Lignes sous l'Image : une par Écriture cochée. */
+  protected readonly lignes = computed<LigneCarte[]>(() => {
+    const { forme, article } = this.carte();
+    const afficherArticle = this.afficherArticle();
+    return this.ecritures().map((ecriture) => ({
+      ecriture,
+      texte: texteEcriture(forme, article, ecriture, afficherArticle),
+    }));
+  });
 
   /** Image de la carte, par son seul identifiant : l'image ne se recharge que si elle change. */
   private readonly imageId = computed(() => this.carte().image?.id ?? null);

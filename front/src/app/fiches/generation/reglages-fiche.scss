@@ -1,6 +1,6 @@
 // Réglages de Fiche (UX-DR-33) : colonne de gauche. Puces de choix unique recopiées des Puces de filtre de la Banque
 // (banque/barre-filtres.scss, DESIGN.md › Puce de filtre) : 32 px, `surface` bordée `outline-variant` ; choisie,
-// `secondary-container` avec coche.
+// `secondary-container` avec coche. Une puce d'Écriture bloquée par « Sans texte » est `disabled`.
 .reglages {
   display: flex;
   flex-direction: column;
@@ -29,6 +29,10 @@
   gap: var(--cm-espace-2);
 }
 
+.reglages__article {
+  margin-top: var(--cm-espace-2);
+}
+
 .reglages__mots {
   display: flex;
   flex-direction: column;
@@ -47,6 +51,10 @@
   color: var(--mat-sys-on-surface);
   font: var(--cm-typo-body-sm);
   white-space: nowrap;
+}
+
+.puce:has(.puce__bouton:disabled) {
+  border-color: var(--cm-contour-desactive);
 }
 
 .puce--choisie {
@@ -70,6 +78,12 @@
   font: inherit;
   cursor: pointer;
 
+  // Indisponible (Material 3) : texte `on-surface` à 38 % ; le contour s'estompe (`.puce:has(...)`).
+  &:disabled {
+    cursor: default;
+    color: var(--cm-contenu-desactive);
+  }
+
   // Couche d'état (survol, focus) en couleur du texte aux opacités Material ; anneau de focus `primary` (UX-DR-36).
   &::before {
     content: '';
@@ -81,7 +95,7 @@
     pointer-events: none;
   }
 
-  &:hover::before {
+  &:hover:not(:disabled)::before {
     opacity: var(--mat-sys-hover-state-layer-opacity);
   }
 

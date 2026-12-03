@@ -10,9 +10,13 @@
 
 $police-interface: ('Nunito Variable', Nunito, ui-rounded, 'Segoe UI', system-ui, sans-serif);
 $police-cursive: ('Segoe Script', 'Playwrite FR Moderne', cursive);
-// Police script des Fiches (Andika, OFL, styles/_police-fiche.scss) : décision provisoire 1b de Paul (story 4.1), à
-// remplacer quand Q-5 sera tranchée. Jamais pour l'interface.
-$police-fiche-script: ('Andika', sans-serif);
+// Polices des Fiches (Q-5 tranchée par Paul, choix 1a, story 4.2) : Script et Capitales en Andika (OFL,
+// styles/_police-fiche.scss), Cursive en Playwrite FR Moderne (OFL, chargée par styles.scss), Arial police du système.
+// Aucune police générique ni de repli : l'Aperçu ne doit jamais rendre une autre police que l'export. Jamais pour
+// l'interface (sa cursive est `$police-cursive`).
+$police-fiche-script: ('Andika');
+$police-fiche-cursive: ('Playwrite FR Moderne');
+$police-fiche-arial: (Arial);
 
 // --- Rôles Material 3, clair (direction « Cahier Material », variante « Repères ») ---
 $roles-clairs: (
@@ -182,6 +186,9 @@ $typographie-material: (
   --cm-opacite-pulsation-squelette: 0.45;
   // Vignette grisée d'une Image « image retirée de la banque » (DESIGN.md › badge-etat `retiree`).
   --cm-opacite-image-retiree: 0.4;
+  // État désactivé Material 3 (puce indisponible) : contenu `on-surface` à 38 %, contour `on-surface` à 12 %.
+  --cm-contenu-desactive: color-mix(in srgb, var(--mat-sys-on-surface) 38%, transparent);
+  --cm-contour-desactive: color-mix(in srgb, var(--mat-sys-on-surface) 12%, transparent);
 
   // Repère de Section (forme ● ▲ ■ + couleur + libellé, `.sb` de key-accueil.html), Dialogue « Nouvelle préparation »,
   // Cartes de Préparation de l'accueil et couverture de l'En-tête de Préparation (key-preparation.html, `.hero`).
@@ -289,8 +296,17 @@ $typographie-material: (
   --cm-epaisseur-cadre-fiche: max(1px, 0.15cqi);
   --cm-police-fiche-script: #{meta.inspect($police-fiche-script)};
   --cm-typo-fiche-titre: 400 4cqi / 1.2 var(--cm-police-fiche-script);
-  --cm-typo-fiche-mot: 400 3.4cqi / 1.2 var(--cm-police-fiche-script);
+  --cm-taille-fiche-mot: 3.4cqi;
+  --cm-typo-fiche-mot: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-script);
   --cm-typo-fiche-legende: 400 1.7cqi / 1.2 var(--cm-police-fiche-script);
+  // Écritures (story 4.2) : une ligne par Écriture sous l'Image, toutes de la taille du Mot (20 pt). Les capitales sont
+  // en Andika, le texte étant mis en majuscules par le code (texteEcriture), pas par CSS.
+  --cm-police-fiche-cursive: #{meta.inspect($police-fiche-cursive)};
+  --cm-police-fiche-arial: #{meta.inspect($police-fiche-arial)};
+  --cm-typo-fiche-mot-capitales: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-script);
+  --cm-typo-fiche-mot-script: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-script);
+  --cm-typo-fiche-mot-cursive: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-cursive);
+  --cm-typo-fiche-mot-arial: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-arial);
 }
 
 /// Thème clair, le seul appliqué : à inclure sur `html`.

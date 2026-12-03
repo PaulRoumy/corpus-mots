@@ -137,7 +137,7 @@ typography:
     fontSize: 20px
     fontWeight: '400'
     lineHeight: '1.3'
-    note: 'Provisoire — police cursive scolaire reportée avec PRD Q-5, à trancher par Paul avant le développement des exports ; repli Playwrite FR Moderne (OFL) auto-hébergée, hors Windows'
+    note: 'Cursive de l’interface ; les Fiches ont leurs propres polices (PRD Q-5 tranchée le 2026-12-03 : cursive des Fiches en Playwrite FR Moderne, OFL) ; repli Playwrite FR Moderne (OFL) auto-hébergée, hors Windows'
   word-cursive-lg:
     fontFamily: "'Segoe Script', 'Playwrite FR Moderne', cursive"
     fontSize: 24px
@@ -249,7 +249,7 @@ Seul support vu par les enfants (3 à 6 ans) et par l'ATSEM, qui n'a pas de comp
 | Progression PS → GS | Du concret à l'abstrait : en PS, une image concrète et contextualisée (souvent celle de l'album) ; en GS, des planches variées, plusieurs représentations d'un même mot pour catégoriser. |
 | Couleur | Autorisée : impression principalement en couleur. Les jetons de l'interface ne s'appliquent pas ; page blanche `{colors.page-export}`. |
 | Mentions | Crédits des licences et référence d'Album (titre, auteur) automatiques : pied de page en Word, diapositive finale de crédits en PowerPoint (FR-29). |
-| Écritures | Capitales, script, cursive, Arial, sans texte (FR-28). Polices de la cursive scolaire, du script et des capitales **reportées avec Q-5 du PRD** : Segoe Script provisoire, à trancher par Paul avant le développement des exports. |
+| Écritures | Capitales, script, cursive, Arial, sans texte (FR-28). Polices des Fiches (Q-5 du PRD, tranchée par Paul le 2026-12-03) : Script = Andika, Capitales = Andika en majuscules, Cursive = Playwrite FR Moderne, Arial = Arial (police du système), sans police de repli. |
 
 ## Colors
 
@@ -303,7 +303,7 @@ Rôles Material 3 dérivés de la palette du brainstorm. Chaque rôle a une vale
 
 - **Nunito partout dans l'interface**, auto-hébergée (aucun CDN tiers, PRD §6.3) : `{typography.headline}` (titre de Préparation, de rubrique), `{typography.title}` (titres de panneau et de carte), `{typography.body}`, `{typography.body-sm}` (métadonnées), `{typography.label}` (boutons), `{typography.label-sm}` (étiquettes de champ, badges), `{typography.input}` (champ de saisie rapide).
 - **Cursive uniquement pour les mots de vocabulaire** (`{typography.word-cursive}`, `{typography.word-cursive-lg}`) : cartes de Mot, panneau de détection, aperçus. Jamais pour un bouton, un titre ou un message.
-- La police cursive (Segoe Script) est **provisoire** : la cursive scolaire, comme les polices script et capitales des Fiches, est reportée avec Q-5 du PRD, à trancher par Paul avant le développement des exports. Hors Windows, pile de repli : Playwrite FR Moderne (OFL, auto-hébergée), puis `cursive`. L'Aperçu de Fiche utilise toujours la police de l'export.
+- La police cursive de l'interface (Segoe Script) n'est pas celle des Fiches. Q-5 du PRD est tranchée (Paul, 2026-12-03) : Script = Andika, Capitales = Andika en majuscules, Cursive = Playwrite FR Moderne, Arial = Arial (police du système), sans police de repli. Hors Windows, pile de repli : Playwrite FR Moderne (OFL, auto-hébergée), puis `cursive`. L'Aperçu de Fiche utilise toujours la police de l'export.
 - Pas de police manuscrite (Segoe Print) dans l'interface.
 
 ## Layout & Spacing

@@ -400,7 +400,7 @@ Les critères sont mesurés lors d'un bilan de fin d'année scolaire et à l'aid
 2. **Q-2 : licences.** Confirmer le texte exact d'attribution d'ARASAAC et la portée de sa clause de partage à l'identique (SA) sur les Fiches exportées. Confirmer la licence Sclera (CC BY-NC) et la licence Mulberry (CC BY-SA). Vérifier si Pixabay interdit vraiment une banque partagée interne, et si ses images antérieures au 9 janvier 2019 (CC0) peuvent être versées.
 3. **Q-3 : RGPD.** Le DASEN étant responsable de traitement, faut-il une analyse ou un avis du DPD académique avant le pilote, et quelle durée de conservation des comptes retenir ?
 4. **Q-4 : hébergement et exploitation.** Position par défaut retenue pour le pilote : celle du §6.3, pour quelques euros par mois. Reste ouvert : une prise en charge par une structure (coopérative scolaire, mairie, circonscription, DRANE) après le pilote.
-5. **Q-5 : police cursive.** Quelle police cursive scolaire utiliser, et sa licence permet-elle de l'intégrer aux exports ?
+5. **Q-5 : police cursive.** Quelle police cursive scolaire utiliser, et sa licence permet-elle de l'intégrer aux exports ? **Tranchée par Paul le 2026-12-03 (story 4.2, choix 1a)** : Script = Andika, Capitales = Andika en majuscules, Cursive = Playwrite FR Moderne, Arial = Arial (police du système), sans police de repli.
 6. **Q-6 : programme 2026.** Le nouveau programme du cycle 1 annoncé pour la rentrée 2026 modifie-t-il les repères de vocabulaire utiles en V2 ?
 
 ## 11. Index des hypothèses

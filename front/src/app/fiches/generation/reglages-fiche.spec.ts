@@ -92,4 +92,103 @@ describe('ReglagesFiche', () => {
       { motPreparationId: LOUP, selectionne: false },
     ]);
   });
+
+  const interrupteur = () => racine.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  const pressee = (libelle: string) => bouton(libelle).getAttribute('aria-pressed');
+
+  it('Écritures : puces de choix multiple, Script et Cursive pressées, interrupteur désactivé', () => {
+    expect(
+      [...groupe('Écritures').querySelectorAll('button:not([role="switch"])')].map((element) =>
+        texte(element),
+      ),
+    ).toEqual(['Capitales', 'Script', 'Cursive', 'Arial', 'Sans texte']);
+    expect(fixture.componentInstance.ecritures()).toEqual(['script', 'cursive']);
+    expect(pressee('Script')).toBe('true');
+    expect(pressee('Cursive')).toBe('true');
+    expect(pressee('Capitales')).toBe('false');
+    expect(pressee('Sans texte')).toBe('false');
+    expect(interrupteur().getAttribute('aria-checked')).toBe('false');
+    expect(interrupteur().disabled).toBe(false);
+    expect(texte(groupe('Écritures').querySelector('mat-slide-toggle'))).toBe("Afficher l'article");
+  });
+
+  it('Ordre : Arial puis Capitales donnent capitales, script, cursive, Arial', async () => {
+    bouton('Arial').click();
+    bouton('Capitales').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.ecritures()).toEqual([
+      'capitales',
+      'script',
+      'cursive',
+      'arial',
+    ]);
+    expect(pressee('Capitales')).toBe('true');
+    expect(pressee('Arial')).toBe('true');
+  });
+
+  it('Sans texte : autres puces non pressées et disabled, interrupteur disabled ; le décocher remet Script et Cursive', async () => {
+    interrupteur().click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.afficherArticle()).toBe(true);
+
+    bouton('Sans texte').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.ecritures()).toEqual([]);
+    expect(pressee('Sans texte')).toBe('true');
+    for (const libelle of ['Capitales', 'Script', 'Cursive', 'Arial']) {
+      expect(pressee(libelle)).toBe('false');
+      expect(bouton(libelle).disabled).toBe(true);
+    }
+    expect(interrupteur().disabled).toBe(true);
+
+    bouton('Sans texte').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.ecritures()).toEqual(['script', 'cursive']);
+    expect(bouton('Script').disabled).toBe(false);
+    expect(interrupteur().disabled).toBe(false);
+  });
+
+  it('Dernière décochée : retour à « Sans texte »', async () => {
+    bouton('Cursive').click();
+    await fixture.whenStable();
+    bouton('Script').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.ecritures()).toEqual([]);
+    expect(pressee('Sans texte')).toBe('true');
+  });
+
+  it('Geste concurrent : un double clic sur « Capitales » la coche puis la décoche', async () => {
+    bouton('Capitales').click();
+    bouton('Capitales').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.ecritures()).toEqual(['script', 'cursive']);
+    expect(pressee('Capitales')).toBe('false');
+  });
+
+  it('Clavier : décocher la dernière Écriture met le focus sur « Sans texte », pas sur la page', async () => {
+    document.body.appendChild(racine);
+    bouton('Cursive').click();
+    await fixture.whenStable();
+    bouton('Script').focus();
+    bouton('Script').click();
+    await fixture.whenStable();
+    expect(bouton('Script').disabled).toBe(true);
+    expect(document.activeElement).toBe(bouton('Sans texte'));
+    expect(interrupteur().getAttribute('role')).toBe('switch');
+    racine.remove();
+  });
+
+  it('Afficher l’article garde sa valeur à travers « Sans texte »', async () => {
+    interrupteur().click();
+    await fixture.whenStable();
+    bouton('Sans texte').click();
+    await fixture.whenStable();
+    expect(interrupteur().disabled).toBe(true);
+
+    bouton('Sans texte').click();
+    await fixture.whenStable();
+    expect(interrupteur().disabled).toBe(false);
+    expect(interrupteur().getAttribute('aria-checked')).toBe('true');
+    expect(fixture.componentInstance.afficherArticle()).toBe(true);
+  });
 });

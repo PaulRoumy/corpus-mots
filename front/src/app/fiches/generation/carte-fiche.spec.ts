@@ -42,9 +42,12 @@ describe('CarteFiche', () => {
     await tour();
   }
 
-  async function monter(carte: CarteFicheDto) {
+  async function monter(carte: CarteFicheDto, entrees: Record<string, unknown> = {}) {
     fixture = TestBed.createComponent(CarteFiche);
     fixture.componentRef.setInput('carte', carte);
+    for (const [nom, valeur] of Object.entries(entrees)) {
+      fixture.componentRef.setInput(nom, valeur);
+    }
     retraits = [];
     fixture.componentInstance.retirer.subscribe((retiree) => retraits.push(retiree));
     racine = fixture.nativeElement as HTMLElement;
@@ -75,14 +78,14 @@ describe('CarteFiche', () => {
     racine.querySelector(selecteur)?.textContent?.replace(/\s+/g, ' ').trim();
   const boutonRetirer = () => racine.querySelector<HTMLButtonElement>('.carte-fiche__retirer')!;
 
-  it('montre la grande Image, d’alternative le Mot, et le Mot dessous', async () => {
+  it('montre la grande Image, d’alternative le Mot, et le Mot dessous en script et en cursive', async () => {
     await monter(ILLUSTREE);
     serveur.expectOne(URL_FICHIER).flush(new Blob(['png'], { type: 'image/png' }));
     await stabiliser();
     const image = racine.querySelector<HTMLImageElement>('img')!;
     expect(image.getAttribute('src')).toBe('blob:http://localhost/grande');
     expect(image.alt).toBe('four');
-    expect(texte('.carte-fiche__mot')).toBe('four');
+    expect(texte('.carte-fiche__mot')).toBe('four four');
     expect(racine.querySelector('.carte-fiche__cadre')).toBeNull();
   });
 
@@ -96,7 +99,7 @@ describe('CarteFiche', () => {
     expect(
       racine.querySelector('app-badge-etat, .carte-fiche__legende, .carte-fiche__cadre'),
     ).toBeNull();
-    expect(texte('figure')).toBe('four');
+    expect(texte('figure')).toBe('four four');
   });
 
   it('Cadres vides : « à illustrer » sans légende, Image supprimée légendée, Mot dessous', async () => {
@@ -104,12 +107,12 @@ describe('CarteFiche', () => {
     expect(racine.querySelector('img')).toBeNull();
     expect(racine.querySelector('.carte-fiche__cadre')).not.toBeNull();
     expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
-    expect(texte('.carte-fiche__mot')).toBe('four');
+    expect(texte('.carte-fiche__mot')).toBe('four four');
 
     fixture.componentRef.setInput('carte', SUPPRIMEE);
     await stabiliser();
     expect(texte('.carte-fiche__legende')).toBe('image supprimée');
-    expect(texte('.carte-fiche__mot')).toBe('four');
+    expect(texte('.carte-fiche__mot')).toBe('four four');
   });
 
   it('Fichier illisible : cadre vide sans légende', async () => {
@@ -121,7 +124,7 @@ describe('CarteFiche', () => {
     expect(racine.querySelector('img')).toBeNull();
     expect(racine.querySelector('.carte-fiche__cadre')).not.toBeNull();
     expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
-    expect(texte('.carte-fiche__mot')).toBe('four');
+    expect(texte('.carte-fiche__mot')).toBe('four four');
   });
 
   it('Retrait : le bouton nommé « Retirer « four » de la fiche » émet la carte', async () => {
@@ -146,5 +149,72 @@ describe('CarteFiche', () => {
     await stabiliser();
     boutonRetirer().click();
     expect(retraits).toHaveLength(2);
+  });
+
+  const lignes = () =>
+    [...racine.querySelectorAll('.carte-fiche__ligne')].map(
+      (ligne) =>
+        `${[...ligne.classList].find((nom) => nom.startsWith('carte-fiche__ligne--'))} ${ligne.textContent?.trim()}`,
+    );
+
+  it('Défaut : deux lignes, script puis cursive', async () => {
+    await monter(A_ILLUSTRER);
+    expect(lignes()).toEqual([
+      'carte-fiche__ligne--script four',
+      'carte-fiche__ligne--cursive four',
+    ]);
+  });
+
+  it('Ordre : une ligne par Écriture, dans l’ordre reçu (capitales, script, cursive, Arial)', async () => {
+    await monter(A_ILLUSTRER, { ecritures: ['capitales', 'script', 'cursive', 'arial'] });
+    expect(lignes()).toEqual([
+      'carte-fiche__ligne--capitales FOUR',
+      'carte-fiche__ligne--script four',
+      'carte-fiche__ligne--cursive four',
+      'carte-fiche__ligne--arial four',
+    ]);
+  });
+
+  it('Article : « le loup », « l’arbre », « L’ARBRE » en capitales, « four » sans article', async () => {
+    await monter({ ...A_ILLUSTRER, forme: 'loup', article: 'le' });
+    fixture.componentRef.setInput('afficherArticle', true);
+    await stabiliser();
+    expect(lignes()).toEqual([
+      'carte-fiche__ligne--script le loup',
+      'carte-fiche__ligne--cursive le loup',
+    ]);
+
+    fixture.componentRef.setInput('carte', { ...A_ILLUSTRER, forme: 'arbre', article: "l'" });
+    fixture.componentRef.setInput('ecritures', ['capitales', 'script']);
+    await stabiliser();
+    expect(lignes()).toEqual([
+      "carte-fiche__ligne--capitales L'ARBRE",
+      "carte-fiche__ligne--script l'arbre",
+    ]);
+
+    fixture.componentRef.setInput('carte', { ...A_ILLUSTRER, article: null });
+    await stabiliser();
+    expect(lignes()).toEqual([
+      'carte-fiche__ligne--capitales FOUR',
+      'carte-fiche__ligne--script four',
+    ]);
+  });
+
+  it('Sans texte : aucune ligne ni légende de Mot, la légende « image supprimée » reste ; alt et « Retirer » inchangés', async () => {
+    await monter({ ...SUPPRIMEE, article: 'le' });
+    fixture.componentRef.setInput('ecritures', []);
+    fixture.componentRef.setInput('afficherArticle', true);
+    await stabiliser();
+    expect(racine.querySelector('figcaption')).toBeNull();
+    expect(texte('.carte-fiche__legende')).toBe('image supprimée');
+    expect(boutonRetirer().getAttribute('aria-label')).toBe('Retirer « four » de la fiche');
+  });
+
+  it('Article : l’alternative de l’Image reste la forme seule', async () => {
+    await monter({ ...ILLUSTREE, article: 'le' }, { afficherArticle: true });
+    serveur.expectOne(URL_FICHIER).flush(new Blob(['png'], { type: 'image/png' }));
+    await stabiliser();
+    expect(racine.querySelector<HTMLImageElement>('img')!.alt).toBe('four');
+    expect(texte('.carte-fiche__mot')).toBe('le four le four');
   });
 });

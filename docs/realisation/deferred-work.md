@@ -321,3 +321,6 @@
 - source_spec: `docs/realisation/spec-4-2-1-article-du-mot-cote-back.md`
   summary: Article porté par le Mot, partagé par toute l'école : un Mot dont le genre dépend du Sens (le/la moule, tour, livre, voile, poêle) reçoit l'article de la première saisie qui en porte un, pour tous les Sens. Un article erroné (« la loup ») ou un pluriel non voulu ne peut être corrigé par personne. À traiter avec l'Epic 6 (outils de l'administrateur) : correction de l'article par l'administrateur, voire article par Sens.
   evidence: Revue de la story 4.2 partie 1 (Blind Hunter), constats différés le 2026-12-03 ; règle « jamais remplacé » de la décision 2a de Paul.
+- source_spec: `docs/realisation/spec-4-2-2-ecritures-cote-front.md`
+  summary: Fidélité des polices pendant leur chargement : Andika et Playwrite FR Moderne sont en `font-display: swap`, si bien que l'Aperçu peut afficher brièvement la police par défaut du navigateur avant la bonne ; à régler avec l'export (4.3), par exemple en attendant `document.fonts.load` ou en passant les faces de Fiche en `font-display: block`.
+  evidence: Revue de la story 4.2 partie 2 (Blind Hunter), 2026-12-03 ; effet transitoire, non vérifié dans un vrai navigateur (medium, non vérifié : à confirmer en ouvrant l'Aperçu sur un cache vide).

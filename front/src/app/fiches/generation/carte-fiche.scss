@@ -47,9 +47,31 @@
 }
 
 .carte-fiche__mot {
-  font: var(--cm-typo-fiche-mot);
+  display: flex;
+  flex-direction: column;
   text-align: center;
   overflow-wrap: anywhere;
+  // Trop de lignes pour la carte : le texte est coupé dans sa carte (jamais sur la voisine) ; le bouton « Retirer »,
+  // hors de ce bloc, garde son anneau de focus.
+  min-height: 0;
+  overflow: hidden;
+}
+
+// Une ligne par Écriture, chacune dans sa police, toutes de la taille du Mot : l'Image se réduit, jamais le texte.
+.carte-fiche__ligne--capitales {
+  font: var(--cm-typo-fiche-mot-capitales);
+}
+
+.carte-fiche__ligne--script {
+  font: var(--cm-typo-fiche-mot-script);
+}
+
+.carte-fiche__ligne--cursive {
+  font: var(--cm-typo-fiche-mot-cursive);
+}
+
+.carte-fiche__ligne--arial {
+  font: var(--cm-typo-fiche-mot-arial);
 }
 
 // Discret : invisible tant que la carte n'est ni survolée ni focalisée au clavier.

@@ -1,10 +1,29 @@
-import { ChangeDetectionStrategy, Component, model, output, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  input,
+  model,
+  output,
+  viewChild,
+} from '@angular/core';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApercuFicheDto } from '../../api/models/apercu-fiche-dto';
 import { MotFicheDto } from '../../api/models/mot-fiche-dto';
+import {
+  basculerEcriture,
+  basculerSansTexte,
+  ECRITURES_PAR_DEFAUT,
+  EcritureFiche,
+  LIBELLE_SANS_TEXTE,
+  LIBELLES_ECRITURES,
+  ORDRE_ECRITURES,
+} from './ecritures-fiche';
 
 export type TriFiche = ApercuFicheDto['tri'];
 
@@ -25,12 +44,20 @@ export interface SelectionMotFiche {
 }
 
 /**
- * Réglages de Fiche (story 4.1, UX-DR-33), à gauche de la Génération de Fiche : titre, tri et cartes par page en puces
- * de choix unique, une case par Mot. Entrées et sorties seulement, sans appel HTTP : la page relance l'Aperçu.
+ * Réglages de Fiche (story 4.1, UX-DR-33), à gauche de la Génération de Fiche : titre, Écritures en puces de choix
+ * multiple avec « Sans texte » et l'interrupteur « Afficher l'article » (story 4.2), tri et cartes par page en puces
+ * de choix unique, une case par Mot. « Sans texte » rend les autres Écritures et l'interrupteur indisponibles.
+ * Entrées et sorties seulement, sans appel HTTP : la page relance l'Aperçu.
  */
 @Component({
   selector: 'app-reglages-fiche',
-  imports: [MatCheckboxModule, MatFormFieldModule, MatIconModule, MatInputModule],
+  imports: [
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatSlideToggleModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './reglages-fiche.scss',
   template: `
@@ -46,6 +73,49 @@ export interface SelectionMotFiche {
           (input)="titre.set($any($event.target).value)"
         />
       </mat-form-field>
+
+      <div class="reglages__groupe" role="group" aria-labelledby="reglages-ecritures">
+        <p id="reglages-ecritures" class="reglages__intitule">Écritures</p>
+        <div class="reglages__puces">
+          @for (ecriture of ordreEcritures; track ecriture) {
+            <span class="puce" [class.puce--choisie]="ecritures().includes(ecriture)">
+              <button
+                class="puce__bouton"
+                type="button"
+                [attr.aria-pressed]="ecritures().includes(ecriture)"
+                [disabled]="sansTexte()"
+                (click)="choisirEcriture(ecriture)"
+              >
+                @if (ecritures().includes(ecriture)) {
+                  <mat-icon class="puce__coche" svgIcon="coche" aria-hidden="true" />
+                }
+                {{ libellesEcritures[ecriture] }}
+              </button>
+            </span>
+          }
+          <span class="puce" [class.puce--choisie]="sansTexte()">
+            <button
+              #boutonSansTexte
+              class="puce__bouton"
+              type="button"
+              [attr.aria-pressed]="sansTexte()"
+              (click)="ecritures.set(basculerSansTexte())"
+            >
+              @if (sansTexte()) {
+                <mat-icon class="puce__coche" svgIcon="coche" aria-hidden="true" />
+              }
+              {{ libelleSansTexte }}
+            </button>
+          </span>
+        </div>
+        <mat-slide-toggle
+          class="reglages__article"
+          [checked]="afficherArticle()"
+          [disabled]="sansTexte()"
+          (change)="afficherArticle.set($event.checked)"
+          >Afficher l'article</mat-slide-toggle
+        >
+      </div>
 
       <div class="reglages__groupe" role="group" aria-labelledby="reglages-tri">
         <p id="reglages-tri" class="reglages__intitule">Tri</p>
@@ -115,10 +185,37 @@ export class ReglagesFiche {
   readonly titre = model('');
   readonly tri = model<TriFiche>('saisie');
   readonly cartesParPage = model(4);
+  /** Écritures cochées, dans l'ordre fixe ; `[]` pour « Sans texte ». */
+  readonly ecritures = model<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
+  readonly afficherArticle = model(false);
   /** Tous les Mots de la Préparation, dans l'ordre de saisie ; `selectionne` coche la case. */
   readonly mots = input<readonly MotFicheDto[]>([]);
   readonly selectionChange = output<SelectionMotFiche>();
 
   protected readonly choixTri = CHOIX_TRI;
   protected readonly choixCartesParPage = CHOIX_CARTES_PAR_PAGE;
+  protected readonly ordreEcritures = ORDRE_ECRITURES;
+  protected readonly libellesEcritures = LIBELLES_ECRITURES;
+  protected readonly libelleSansTexte = LIBELLE_SANS_TEXTE;
+
+  protected readonly sansTexte = computed(() => this.ecritures().length === 0);
+
+  private readonly boutonSansTexte =
+    viewChild.required<ElementRef<HTMLButtonElement>>('boutonSansTexte');
+
+  /**
+   * Clic sur une puce d'Écriture, lu au moment du clic (un double clic coche puis décoche). Décocher la dernière passe
+   * à « Sans texte » et bloque la puce : le focus va sur « Sans texte » plutôt que de tomber sur la page.
+   */
+  protected choisirEcriture(ecriture: EcritureFiche): void {
+    const ecritures = basculerEcriture(this.ecritures(), ecriture);
+    this.ecritures.set(ecritures);
+    if (ecritures.length === 0) {
+      this.boutonSansTexte().nativeElement.focus();
+    }
+  }
+
+  protected basculerSansTexte(): EcritureFiche[] {
+    return basculerSansTexte(this.ecritures());
+  }
 }

@@ -31,7 +31,12 @@ function resultat(corps: ApercuFicheDto, ordre: string[] = FORMES): ApercuFicheR
   const exclus = new Set(corps.motsExclus ?? []);
   const cartes: CarteFicheDto[] = ordre
     .filter((forme) => !exclus.has(idMot(forme)))
-    .map((forme) => ({ motPreparationId: idMot(forme), forme, cadreVide: 'a_illustrer' }));
+    .map((forme) => ({
+      motPreparationId: idMot(forme),
+      forme,
+      article: forme === 'loup' ? 'le' : null,
+      cadreVide: 'a_illustrer',
+    }));
   const pages = [];
   for (let debut = 0; debut < cartes.length; debut += corps.cartesParPage) {
     pages.push({
@@ -335,5 +340,113 @@ describe('GenerationFiche', () => {
     expect(bandeau()).toBeUndefined();
     expect(pages()).toHaveLength(3);
     expect(bouton('2').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  /** Lignes de la carte d'un Mot : classe d'Écriture et texte. */
+  const lignes = (forme: string) =>
+    [
+      ...racine
+        .querySelector(`[aria-label="Retirer « ${forme} » de la fiche"]`)!
+        .closest('figure')!
+        .querySelectorAll('.carte-fiche__ligne'),
+    ].map(
+      (ligne) =>
+        `${[...ligne.classList].find((nom) => nom.startsWith('carte-fiche__ligne--'))} ${texte(ligne)}`,
+    );
+  const interrupteur = () => racine.querySelector<HTMLButtonElement>('[role="switch"]')!;
+
+  it('Écritures : Script et Cursive par défaut, changées sans requête ni article au back', async () => {
+    await ouvrir();
+    expect(lignes('loup')).toEqual([
+      'carte-fiche__ligne--script loup',
+      'carte-fiche__ligne--cursive loup',
+    ]);
+    expect(interrupteur().getAttribute('aria-checked')).toBe('false');
+
+    await cliquer(bouton('Arial'));
+    await cliquer(bouton('Capitales'));
+    await cliquer(interrupteur());
+    serveur.expectNone(URL_APERCU);
+    expect(lignes('loup')).toEqual([
+      'carte-fiche__ligne--capitales LE LOUP',
+      'carte-fiche__ligne--script le loup',
+      'carte-fiche__ligne--cursive le loup',
+      'carte-fiche__ligne--arial le loup',
+    ]);
+    expect(lignes('four')).toEqual([
+      'carte-fiche__ligne--capitales FOUR',
+      'carte-fiche__ligne--script four',
+      'carte-fiche__ligne--cursive four',
+      'carte-fiche__ligne--arial four',
+    ]);
+  });
+
+  it('Réglage pendant une requête : une Écriture changée n’ajoute aucune requête et s’applique à l’Aperçu affiché', async () => {
+    await ouvrir();
+    await cliquer(bouton('Ordre alphabétique'));
+    const alphabetique = requete();
+
+    await cliquer(bouton('Cursive'));
+    serveur.expectNone(URL_APERCU);
+    expect(lignes('loup')).toEqual(['carte-fiche__ligne--script loup']);
+
+    await repondre(alphabetique);
+    serveur.expectNone(URL_APERCU);
+    expect(lignes('loup')).toEqual(['carte-fiche__ligne--script loup']);
+  });
+
+  it('Geste concurrent : un double clic sur « Capitales » la coche puis la décoche, sans requête', async () => {
+    await ouvrir();
+    const capitales = bouton('Capitales');
+    capitales.click();
+    capitales.click();
+    await stabiliser();
+    serveur.expectNone(URL_APERCU);
+    expect(capitales.getAttribute('aria-pressed')).toBe('false');
+    expect(lignes('loup')).toEqual([
+      'carte-fiche__ligne--script loup',
+      'carte-fiche__ligne--cursive loup',
+    ]);
+  });
+
+  it('Sans texte : aucune ligne, puis Script et Cursive remises, sans requête', async () => {
+    await ouvrir();
+    await cliquer(bouton('Sans texte'));
+    serveur.expectNone(URL_APERCU);
+    expect(lignes('loup')).toEqual([]);
+    expect(racine.querySelector('figcaption')).toBeNull();
+    expect(bouton('Script').disabled).toBe(true);
+
+    await cliquer(bouton('Sans texte'));
+    expect(lignes('loup')).toEqual([
+      'carte-fiche__ligne--script loup',
+      'carte-fiche__ligne--cursive loup',
+    ]);
+  });
+
+  it('Échec puis Réessayer : Écritures et article conservés, la requête ne porte que tri, cartes et exclus', async () => {
+    await ouvrir();
+    await cliquer(bouton('Capitales'));
+    await cliquer(interrupteur());
+    await cliquer(bouton('Ordre alphabétique'));
+    requete().flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await stabiliser();
+
+    await cliquer(bouton('Réessayer'));
+    const rejouee = requete();
+    expect(Object.keys(corps(rejouee)).sort()).toEqual([
+      'cartesParPage',
+      'motsExclus',
+      'preparationId',
+      'tri',
+    ]);
+    await repondre(rejouee);
+    expect(bouton('Capitales').getAttribute('aria-pressed')).toBe('true');
+    expect(interrupteur().getAttribute('aria-checked')).toBe('true');
+    expect(lignes('loup')).toEqual([
+      'carte-fiche__ligne--capitales LE LOUP',
+      'carte-fiche__ligne--script le loup',
+      'carte-fiche__ligne--cursive le loup',
+    ]);
   });
 });

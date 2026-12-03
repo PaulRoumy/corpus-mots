@@ -20,6 +20,7 @@ import { BandeauErreur } from '../../commun/bandeau-erreur/bandeau-erreur';
 import { erreurPassagere, messageErreur } from '../../commun/erreurs/message-erreur';
 import { Squelette } from '../../commun/squelette/squelette';
 import { ApercuFiche } from './apercu-fiche';
+import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
 import { ReglagesFiche, SelectionMotFiche, TriFiche } from './reglages-fiche';
 
 /** Page ouverte sans Préparation (paramètre `preparation` absent). */
@@ -52,8 +53,9 @@ interface ErreurAffichee {
  * Génération de Fiche (story 4.1, FR-26, FR-27, UX-DR-33) : ouverte depuis une Préparation
  * (`/fiches/generer?preparation=<id>`), Réglages à gauche et Aperçu à droite. Chaque changement de tri, de cartes par
  * page ou de sélection relance `apercuFiche` ; l'Aperçu précédent reste affiché pendant la requête (`aria-busy`), un
- * squelette au premier chargement. Retraits et rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien n'est enregistré. Le compteur
- * `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce plus rien.
+ * squelette au premier chargement. Écritures et article changent les lignes des cartes sans requête. Retraits et
+ * rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien n'est enregistré. Le
+ * compteur `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce plus rien.
  */
 @Component({
   selector: 'app-generation-fiche',
@@ -88,6 +90,8 @@ interface ErreurAffichee {
             [(titre)]="titre"
             [(tri)]="tri"
             [(cartesParPage)]="cartesParPage"
+            [(ecritures)]="ecritures"
+            [(afficherArticle)]="afficherArticle"
             [mots]="mots()"
             (selectionChange)="choisirMot($event)"
           />
@@ -97,6 +101,8 @@ interface ErreurAffichee {
             [pages]="affiche.resultat.pages"
             [cartesParPage]="affiche.cartesParPage"
             [motsExclus]="motsExclus()"
+            [ecritures]="ecritures()"
+            [afficherArticle]="afficherArticle()"
             [occupe]="chargement()"
             (retirer)="retirer($event)"
           />
@@ -117,6 +123,12 @@ export class GenerationFiche {
   protected readonly titre = signal('');
   protected readonly tri = signal<TriFiche>('saisie');
   protected readonly cartesParPage = signal(4);
+  /**
+   * Écritures et article (story 4.2) : appliqués à l'Aperçu affiché, sans le relancer ni partir au back (4.3 les
+   * ajoutera au contrat). Ni l'`effect` ni `charger()` ne les lisent ; « Réessayer » les conserve.
+   */
+  protected readonly ecritures = signal<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
+  protected readonly afficherArticle = signal(false);
   /** Mots retirés de la Fiche, dans l'ordre des retraits. */
   protected readonly motsExclus = signal<readonly string[]>([]);
 
