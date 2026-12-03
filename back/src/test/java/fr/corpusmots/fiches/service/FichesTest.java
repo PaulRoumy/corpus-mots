@@ -96,6 +96,26 @@ class FichesTest {
     }
 
     @Test
+    void chaqueCarteGardeLArticleDuMotQuelQueSoitSonCadre() {
+        List<MotPreparationVue> mots = List.of(
+                mot("loup", "le", 1, image()),
+                mot("arbre", "l'", 2, image("supprimee")),
+                mot("galette", "une", 3, null),
+                mot("four", null, 4, image()));
+
+        List<CarteFicheVue> cartes = Fiches.composer("t", mots, TriFiche.SAISIE, 4, List.of()).pages().get(0)
+                .cartes();
+
+        assertNull(cartes.get(0).cadreVide());
+        assertEquals("le", cartes.get(0).article());
+        assertEquals(CadreVideFiche.IMAGE_SUPPRIMEE, cartes.get(1).cadreVide());
+        assertEquals("l'", cartes.get(1).article());
+        assertEquals(CadreVideFiche.A_ILLUSTRER, cartes.get(2).cadreVide());
+        assertEquals("une", cartes.get(2).article());
+        assertNull(cartes.get(3).article());
+    }
+
+    @Test
     void lesMotsExclusQuittentLesPagesMaisRestentDansLaListe() {
         MotPreparationVue four = mot("four", 1, "nom", image());
         MotPreparationVue loup = mot("loup", 2, "nom", image());
@@ -116,7 +136,16 @@ class FichesTest {
     }
 
     private static MotPreparationVue mot(String forme, int ordre, String categorie, ImageVue image) {
-        return new MotPreparationVue(UUID.randomUUID(), UUID.randomUUID(), forme, ordre, UUID.randomUUID(),
+        return mot(forme, null, ordre, categorie, image);
+    }
+
+    private static MotPreparationVue mot(String forme, String article, int ordre, ImageVue image) {
+        return mot(forme, article, ordre, "nom", image);
+    }
+
+    private static MotPreparationVue mot(String forme, String article, int ordre, String categorie,
+            ImageVue image) {
+        return new MotPreparationVue(UUID.randomUUID(), UUID.randomUUID(), forme, article, ordre, UUID.randomUUID(),
                 categorie == null ? "à compléter" : forme, categorie, null, image);
     }
 

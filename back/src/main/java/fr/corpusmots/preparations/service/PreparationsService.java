@@ -336,6 +336,10 @@ public class PreparationsService {
         if (preparationMots.contient(preparation.id(), mot.id())) {
             throw new ErreurMetier(409, CODE_MOT_DEJA_PRESENT, "Ce mot figure déjà dans la préparation");
         }
+        if (commande.sensId() != null || commande.motId() != null && commande.nouveauSens() != null) {
+            // Mot détecté, choisi par son identifiant : la saisie tapée peut porter son article (story 4.2).
+            mot = lexique.completerArticle(mot.id(), commande.saisie());
+        }
         UUID sensId = commande.nouveauSens() == null ? commande.sensId()
                 : lexique.obtenirOuCreerSensSaisi(mot.id(), commande.nouveauSens().libelle(),
                         commande.nouveauSens().categorie()).id();
@@ -928,8 +932,8 @@ public class PreparationsService {
         if (sens == null) {
             throw new IllegalStateException("Sens retenu du mot de préparation " + ligne.id() + " introuvable");
         }
-        return new MotPreparationVue(ligne.id(), mot.id(), mot.forme(), ligne.ordre(), sens.id(), sens.libelle(),
-                sens.categorie(), ligne.themeId(), image);
+        return new MotPreparationVue(ligne.id(), mot.id(), mot.forme(), mot.article(), ligne.ordre(), sens.id(),
+                sens.libelle(), sens.categorie(), ligne.themeId(), image);
     }
 
     /** Un Album n'est jamais supprimé (sa fusion, Epic 6, réécrira les Préparations) : son absence est une anomalie. */

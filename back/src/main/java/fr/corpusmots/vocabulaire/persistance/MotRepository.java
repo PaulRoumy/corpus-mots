@@ -13,15 +13,41 @@ public class MotRepository implements PanacheRepositoryBase<Mot, UUID> {
     /**
      * Insère le Mot de clé {@code formeCle} s'il n'existe pas encore ({@code ON CONFLICT DO NOTHING}) : jamais d'erreur
      * de doublon, même face à une insertion concurrente, qui fait attendre cette requête jusqu'à sa fin.
-     * {@code forme_recherche} vaut {@code unaccent(forme_cle)} (AD-10).
+     * {@code forme_recherche} vaut {@code unaccent(forme_cle)} (AD-10). Un {@code article} non nul est enregistré à
+     * l'insertion, ou complète celui d'un Mot existant qui n'en a pas ; il ne remplace jamais un article enregistré.
+     *
+     * @return vrai si l'article d'un Mot existant vient d'être complété
      */
-    public void insererSiAbsent(String forme, String formeCle) {
-        getEntityManager().createNativeQuery(
-                "insert into mot (forme, forme_cle, forme_recherche) values (:forme, :cle, unaccent(:cle))"
+    public boolean insererSiAbsent(String forme, String formeCle, String article) {
+        int inseres = getEntityManager().createNativeQuery(
+                "insert into mot (forme, forme_cle, forme_recherche, article)"
+                        + " values (:forme, :cle, unaccent(:cle), cast(:article as text))"
                         + " on conflict (forme_cle) do nothing")
                 .setParameter("forme", forme)
                 .setParameter("cle", formeCle)
+                .setParameter("article", article)
                 .executeUpdate();
+        if (article == null || inseres > 0) {
+            return false;
+        }
+        return getEntityManager().createNativeQuery(
+                "update mot set article = :article where forme_cle = :cle and article is null")
+                .setParameter("article", article)
+                .setParameter("cle", formeCle)
+                .executeUpdate() > 0;
+    }
+
+    /**
+     * Complète l'article du Mot {@code id} s'il n'en a pas ; ne remplace jamais un article enregistré.
+     *
+     * @return vrai si l'article vient d'être complété
+     */
+    public boolean completerArticle(UUID id, String article) {
+        return getEntityManager()
+                .createNativeQuery("update mot set article = :article where id = :id and article is null")
+                .setParameter("article", article)
+                .setParameter("id", id)
+                .executeUpdate() > 0;
     }
 
     public Optional<Mot> parCle(String formeCle) {
@@ -37,7 +63,7 @@ public class MotRepository implements PanacheRepositoryBase<Mot, UUID> {
     @SuppressWarnings("unchecked")
     public List<Mot> parFormeRecherche(String formeCle) {
         return getEntityManager().createNativeQuery(
-                "select m.id, m.forme, m.forme_cle, m.cree_le from mot m"
+                "select m.id, m.forme, m.forme_cle, m.article, m.cree_le from mot m"
                         + " where m.forme_recherche = unaccent(:cle)", Mot.class)
                 .setParameter("cle", formeCle)
                 .getResultList();

@@ -15,8 +15,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -27,6 +29,12 @@ import java.util.stream.Collectors;
  * {@code ’} unifiée en {@code '}, forme NFC, article initial ({@code le|la|les|un|une|des} suivi d'une espace, ou
  * {@code l'}) retiré, sans tenir compte de la casse ; un article seul est gardé. La clé d'un Mot est sa forme normalisée
  * en minuscules, accents gardés : « côte » et « côté » sont deux Mots, « Lapin » et « lapin » un seul.
+ *
+ * <p>L'article retiré n'est pas perdu : {@link #article} le donne, en minuscules ({@code le}, {@code l'}…), et le Mot
+ * le garde ({@code mot.article}, story 4.2). Il est enregistré à la création du Mot, ou par la première saisie qui en
+ * porte un si le Mot n'en avait pas ({@code update … where article is null}, puis relecture de l'entité, qui a pu être
+ * lue plus tôt dans la transaction ou complétée par une transaction concurrente) ; il n'est jamais remplacé.
+ * {@link #completerArticle} fait de même pour un Mot choisi par son identifiant (Mot détecté).
  *
  * <p>{@link #obtenirOuCreerMot} et {@link #obtenirOuCreerSens} sont idempotentes ({@code INSERT … ON CONFLICT DO
  * NOTHING} puis relecture) : elles ne lèvent jamais d'erreur de doublon, même appelées en parallèle. Elles rejoignent la
@@ -44,8 +52,14 @@ public class Lexique {
     static final String CODE_LIBELLE_SENS_INVALIDE = "sens.libelle_invalide";
 
     private static final Pattern ESPACES = Pattern.compile("[\\s\\p{Z}\\x{FEFF}]+");
+    /** Article initial, seule règle de {@link #normaliser} et de {@link #article}. */
     private static final Pattern ARTICLE_INITIAL = Pattern.compile("^(?:(?:le|la|les|un|une|des) |l')",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /**
+     * Articles que garde un Mot ({@code mot_article_valide}) : {@link #ARTICLE_INITIAL}, sans tenir compte de la casse
+     * Unicode, reconnaît aussi « leſ » (s long), retiré par {@link #normaliser} mais jamais enregistré.
+     */
+    private static final Set<String> ARTICLES = Set.of("le", "la", "l'", "les", "un", "une", "des");
 
     @Inject
     MotRepository mots;
@@ -58,9 +72,36 @@ public class Lexique {
 
     /** Forme normalisée de {@code saisie} (voir la classe) ; chaîne vide pour {@code null} ou une saisie blanche. */
     public static String normaliser(String saisie) {
-        String texte = nettoyer(saisie);
-        String sansArticle = ARTICLE_INITIAL.matcher(texte).replaceFirst("").strip();
-        return sansArticle.isEmpty() ? texte : sansArticle;
+        return decouper(nettoyer(saisie)).forme();
+    }
+
+    /**
+     * Article initial de {@code saisie}, celui que {@link #normaliser} retire, en minuscules ({@code le}, {@code l'}…) ;
+     * vide si {@code normaliser} n'en retire aucun (pas d'article, ou article seul).
+     */
+    static Optional<String> article(String saisie) {
+        return Optional.ofNullable(decouper(nettoyer(saisie)).article());
+    }
+
+    /**
+     * Forme et article retiré d'un texte déjà nettoyé ; un article seul est gardé comme forme, sans article. Un article
+     * retiré qui n'est pas l'un des {@link #ARTICLES} une fois en minuscules donne un article nul, la forme inchangée.
+     */
+    private static Decoupe decouper(String texte) {
+        Matcher matcher = ARTICLE_INITIAL.matcher(texte);
+        if (!matcher.find()) {
+            return new Decoupe(texte, null);
+        }
+        String sansArticle = texte.substring(matcher.end()).strip();
+        if (sansArticle.isEmpty()) {
+            return new Decoupe(texte, null);
+        }
+        String article = matcher.group().strip().toLowerCase(Locale.ROOT);
+        return new Decoupe(sansArticle, ARTICLES.contains(article) ? article : null);
+    }
+
+    /** Résultat de {@link #decouper} : {@code article} nul si aucun n'a été retiré. */
+    private record Decoupe(String forme, String article) {
     }
 
     /**
@@ -99,7 +140,8 @@ public class Lexique {
 
     /**
      * Mot de forme {@code normaliser(saisie)}, créé s'il n'existe pas encore. Un Mot existant garde sa première forme :
-     * « Lapin » saisi après « lapin » renvoie le Mot « lapin ».
+     * « Lapin » saisi après « lapin » renvoie le Mot « lapin ». L'article retiré de la saisie ({@link #article}) est
+     * enregistré à la création, ou complète un Mot qui n'en avait pas ; il ne remplace jamais un article enregistré.
      *
      * @throws IllegalArgumentException si la forme normalisée est vide ou dépasse {@link #LONGUEUR_MAX_FORME}
      *         caractères : l'appelant vérifie la saisie avant
@@ -111,9 +153,37 @@ public class Lexique {
             throw new IllegalArgumentException("Forme de Mot vide ou de plus de " + LONGUEUR_MAX_FORME + " caractères");
         }
         String cle = cle(forme);
-        mots.insererSiAbsent(forme, cle);
-        return vue(mots.parCle(cle)
-                .orElseThrow(() -> new IllegalStateException("Mot « " + cle + " » introuvable après son insertion")));
+        String article = article(saisie).orElse(null);
+        mots.insererSiAbsent(forme, cle, article);
+        Mot mot = mots.parCle(cle)
+                .orElseThrow(() -> new IllegalStateException("Mot « " + cle + " » introuvable après son insertion"));
+        if (article != null && mot.article() == null) {
+            // Entité lue plus tôt dans cette transaction, avant que son article soit complété par cette transaction
+            // ou par une transaction concurrente validée entre-temps : la base fait foi.
+            mots.getEntityManager().refresh(mot);
+        }
+        return vue(mot);
+    }
+
+    /**
+     * Mot {@code motId}, dont l'article nul est complété par celui de {@code saisie} quand cette saisie désigne bien ce
+     * Mot (même clé une fois normalisée) et porte un article : cas d'un Mot détecté, choisi par son identifiant, dont
+     * l'enseignant a tapé la saisie (« le four » pour le Mot « four »). Sinon le Mot est rendu tel quel ; un article
+     * enregistré n'est jamais remplacé. Rejoint la transaction de l'appelant.
+     *
+     * @throws IllegalArgumentException si le Mot n'existe pas : l'appelant l'a vérifié avant
+     */
+    @Transactional
+    public MotVue completerArticle(UUID motId, String saisie) {
+        Mot mot = mots.findByIdOptional(motId)
+                .orElseThrow(() -> new IllegalArgumentException("Mot " + motId + " introuvable"));
+        Decoupe decoupe = decouper(nettoyer(saisie));
+        if (mot.article() != null || decoupe.article() == null || !cle(decoupe.forme()).equals(mot.formeCle())) {
+            return vue(mot);
+        }
+        mots.completerArticle(motId, decoupe.article());
+        mots.getEntityManager().refresh(mot);
+        return vue(mot);
     }
 
     /**
@@ -201,7 +271,7 @@ public class Lexique {
     }
 
     private static MotVue vue(Mot mot) {
-        return new MotVue(mot.id(), mot.forme());
+        return new MotVue(mot.id(), mot.forme(), mot.article());
     }
 
     static SensVue vue(Sens sens) {

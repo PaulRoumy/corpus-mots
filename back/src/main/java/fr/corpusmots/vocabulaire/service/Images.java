@@ -652,7 +652,7 @@ public class Images {
                                 .orElseThrow(() -> new IllegalStateException("Section inconnue : " + valeur)))
                         .sorted()
                         .toList();
-        return new ImageBanqueVue(image, sections, new MotVue(ligne.motId(), ligne.forme()),
+        return new ImageBanqueVue(image, sections, new MotVue(ligne.motId(), ligne.forme(), ligne.article()),
                 new SensVue(ligne.sensId(), ligne.motId(), ligne.sensLibelle(), ligne.categorie()));
     }
 

@@ -108,6 +108,24 @@ class FichesResourceTest {
     }
 
     @Test
+    void chaqueCarteDonneLArticleDuMotNulSIlNEnAPas() {
+        ajouter("le loup");
+        ajouter("four");
+        ajouter("L’arbre");
+        UUID renard = illustrer("le renard", CLAIRE, "privee").imageId();
+
+        apercu(preparation, "saisie", 4, List.of())
+                .statusCode(200)
+                .body("pages[0].cartes.forme", contains("loup", "four", "arbre", "renard"))
+                .body("pages[0].cartes[0].article", equalTo("le"))
+                .body("pages[0].cartes[0].cadreVide", equalTo("a_illustrer"))
+                .body("pages[0].cartes[1].article", nullValue())
+                .body("pages[0].cartes[2].article", equalTo("l'"))
+                .body("pages[0].cartes[3].image.id", equalTo(renard.toString()))
+                .body("pages[0].cartes[3].article", equalTo("le"));
+    }
+
+    @Test
     void leTriAlphabetiqueSuitLOrdreFrancais() {
         ajouter("loup");
         ajouter("âne");

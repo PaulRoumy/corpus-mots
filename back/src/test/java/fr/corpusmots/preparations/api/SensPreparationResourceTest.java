@@ -437,6 +437,52 @@ class SensPreparationResourceTest {
     }
 
     @Test
+    void ajouterUnMotDetecteAvecUnNouveauSensCompleteSonArticle() {
+        MotVue four = mot("four");
+
+        ajouterAvec(Map.of("saisie", "le four", "motId", four.id().toString(),
+                "nouveauSens", Map.of("libelle", "cuisine", "categorie", "nom")))
+                .statusCode(201)
+                .body("motId", equalTo(four.id().toString()));
+
+        assertEquals("le", articleEnBase(four.id()));
+    }
+
+    @Test
+    void ajouterUnMotDetecteAvecUnSensVisibleCompleteSonArticle() {
+        MotVue loup = mot("loup");
+        UUID animal = sens(loup, "animal", "nom");
+        image(PAUL, animal, "privee");
+        MotVue ours = mot("ours");
+        UUID peluche = sens(ours, "peluche", "nom");
+        image(PAUL, peluche, "privee");
+
+        ajouterAvec(Map.of("saisie", "le loup", "sensId", animal.toString())).statusCode(201);
+        ajouterAvec(Map.of("saisie", "L’ours", "motId", ours.id().toString(), "sensId", peluche.toString()))
+                .statusCode(201);
+
+        assertEquals("le", articleEnBase(loup.id()));
+        assertEquals("l'", articleEnBase(ours.id()));
+    }
+
+    @Test
+    void uneSaisieDUnAutreMotNeCompletePasLArticleDuMotDetecte() {
+        MotVue four = mot("four");
+        UUID cuisine = sens(four, "cuisine", "nom");
+        image(PAUL, cuisine, "privee");
+        MotVue galette = mot("la galette");
+        UUID gateau = sens(galette, "gâteau", "nom");
+        image(PAUL, gateau, "privee");
+
+        ajouterAvec(Map.of("saisie", "le loup", "motId", four.id().toString(), "sensId", cuisine.toString()))
+                .statusCode(201);
+        ajouterAvec(Map.of("saisie", "une galette", "sensId", gateau.toString())).statusCode(201);
+
+        assertNull(articleEnBase(four.id()));
+        assertEquals("la", articleEnBase(galette.id()), "un article enregistré n'est jamais remplacé");
+    }
+
+    @Test
     void ajouterAvecLeSensDUnAutreMotEstRefuse() {
         MotVue cote = mot("côte");
         image(PAUL, sens(cote, "corps", "nom"), "privee");
@@ -666,12 +712,19 @@ class SensPreparationResourceTest {
         return QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerMot(forme));
     }
 
+    private String articleEnBase(UUID motId) {
+        return QuarkusTransaction.requiringNew().call(() -> (String) entityManager
+                .createNativeQuery("select article from mot where id = :id")
+                .setParameter("id", motId)
+                .getSingleResult());
+    }
+
     private MotVue motDe(UUID preparationMotId) {
         UUID motId = QuarkusTransaction.requiringNew().call(() -> (UUID) entityManager
                 .createNativeQuery("select mot_id from preparation_mot where id = :id")
                 .setParameter("id", preparationMotId)
                 .getSingleResult());
-        return new MotVue(motId, null);
+        return new MotVue(motId, null, null);
     }
 
     private UUID sens(MotVue mot, String libelle, String categorie) {

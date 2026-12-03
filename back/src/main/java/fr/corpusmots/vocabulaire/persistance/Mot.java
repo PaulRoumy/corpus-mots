@@ -27,6 +27,8 @@ public class Mot {
     @Column(name = "forme_cle", nullable = false)
     private String formeCle;
 
+    private String article;
+
     @Generated
     @Column(name = "cree_le", insertable = false, updatable = false)
     private OffsetDateTime creeLe;
@@ -41,6 +43,14 @@ public class Mot {
     /** Première forme saisie dans l'école, normalisée par {@code Lexique.normaliser}. */
     public String forme() {
         return forme;
+    }
+
+    /**
+     * Article initial ({@code le}, {@code la}, {@code l'}, {@code les}, {@code un}, {@code une}, {@code des}) retiré
+     * de la saisie par {@code Lexique.normaliser}, {@code null} si aucune saisie du Mot n'en portait.
+     */
+    public String article() {
+        return article;
     }
 
     public String formeCle() {

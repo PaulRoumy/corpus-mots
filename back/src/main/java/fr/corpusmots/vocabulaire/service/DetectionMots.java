@@ -120,7 +120,8 @@ public class DetectionMots {
         }
         if (enseignant == null) {
             Mot mot = trouves.get(0);
-            return new MotDetecteVue(new MotVue(mot.id(), mot.forme()), true, List.of(), List.of(), List.of());
+            return new MotDetecteVue(new MotVue(mot.id(), mot.forme(), mot.article()), true, List.of(), List.of(),
+                    List.of());
         }
         return detectes(trouves, albumId, section, enseignant, true, sensId, null).get(0);
     }
@@ -212,7 +213,7 @@ public class DetectionMots {
                     .filter(image -> sensFiltre == null || sensFiltre.equals(image.sensId()))
                     .map(image -> imageDetectee(image, enseignant, albums, sensParId, dejaUtilisees))
                     .toList();
-            detectes.add(new MotDetecteVue(new MotVue(mot.id(), mot.forme()),
+            detectes.add(new MotDetecteVue(new MotVue(mot.id(), mot.forme(), mot.article()),
                     cleSaisie == null || cleSaisie.equals(mot.formeCle()), sensDuMot, albumsMontres, imagesMontrees));
         }
         return detectes;
@@ -264,7 +265,7 @@ public class DetectionMots {
                 .sorted(Comparator.comparing(Mot::forme, collation).thenComparing(Mot::id))
                 .map(mot -> {
                     Image image = proposeeParMot.get(mot.id());
-                    return new MotDejaIllustreVue(new MotVue(mot.id(), mot.forme()),
+                    return new MotDejaIllustreVue(new MotVue(mot.id(), mot.forme(), mot.article()),
                             Lexique.vue(sensParId.get(image.sensId())),
                             imageDetectee(image, enseignant, albums, sensParId, dejaUtilisees));
                 })

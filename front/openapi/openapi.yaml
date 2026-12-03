@@ -142,6 +142,13 @@ components:
         forme:
           type: string
           description: Mot affiché sous l'Image ou sous le cadre vide
+        article:
+          type:
+          - string
+          - "null"
+          description: "Article du Mot, toujours en minuscules (le, la, l', les, un,\
+            \ une, des), null s'il n'est pas connu. Affiché devant la forme : l' accolé\
+            \ sans espace, les autres suivis d'une espace"
         image:
           description: "Image de la carte, null pour un cadre vide"
           type:
@@ -1126,8 +1133,9 @@ components:
       properties:
         saisie:
           type: string
-          description: "De 1 à 100 caractères une fois normalisé ; ignorée quand motId\
-            \ est donné, ou quand sensId est donné (le Mot est alors celui du Sens)"
+          description: "De 1 à 100 caractères une fois normalisé ; quand motId ou\
+            \ sensId est donné (le Mot est alors celui du Sens), elle ne sert qu'à\
+            \ compléter l'article du Mot s'il n'en a pas et qu'elle désigne ce Mot"
         motId:
           description: "Mot détecté auquel s'applique sensId ou nouveauSens, jamais\
             \ seul ; sans lui, le Mot du Sens choisi, ou celui de la saisie pour un\

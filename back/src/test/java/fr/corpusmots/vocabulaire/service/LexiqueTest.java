@@ -2,12 +2,17 @@ package fr.corpusmots.vocabulaire.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -68,9 +73,38 @@ class LexiqueTest {
             "lesquels|lesquels",
             "aujourd’hui|aujourd'hui",
             "\"pomme de\tterre \"|pomme de terre",
+            // « ſ » (s long) égale « s » sans casse Unicode : l'article est retiré, mais il ne sera pas gardé
+            "leſ ours|ours",
     })
     void normaliserRetireArticleEspacesEtApostrophes(String saisie, String forme) {
         assertEquals(forme, Lexique.normaliser(saisie));
+    }
+
+    @ParameterizedTest(name = "« {0} » → article « {1} »")
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "Le loup|le",
+            "L’arbre|l'",
+            "l'arbre|l'",
+            "l' âne|l'",
+            "une galette|une",
+            "les ours|les",
+            "LES enfants|les",
+            "un ours|un",
+            "\" La  citrouille \"|la",
+            "des   galettes|des",
+            "le l'ours|le",
+            "four|",
+            "la|",
+            "l'|",
+            "laine|",
+            "lesquels|",
+            "aujourd’hui|",
+            "leſ ours|",
+            "LEſ ours|",
+            "|",
+    })
+    void lArticleEstCeluiQueNormaliserRetire(String saisie, String article) {
+        assertEquals(Optional.ofNullable(article), Lexique.article(saisie));
     }
 
     @Test
@@ -103,6 +137,113 @@ class LexiqueTest {
         assertEquals("cote", formeRecherche("côte"));
         assertEquals("cote", formeRecherche("côté"));
         assertEquals(1L, nombre("select count(*) from mot where forme_cle = 'lapin'"));
+    }
+
+    @Test
+    void lArticleSaisiEstEnregistreALaCreation() {
+        MotVue loup = enTransaction("Le loup");
+        MotVue arbre = enTransaction("L’arbre");
+        MotVue galette = enTransaction("une galette");
+        MotVue ours = enTransaction("les ours");
+        MotVue four = enTransaction("four");
+        MotVue la = enTransaction("la");
+
+        assertEquals("loup", loup.forme());
+        assertEquals("le", loup.article());
+        assertEquals("arbre", arbre.forme());
+        assertEquals("l'", arbre.article());
+        assertEquals("une", galette.article());
+        assertEquals("les", ours.article());
+        assertNull(four.article());
+        assertEquals("la", la.forme());
+        assertNull(la.article(), "un article seul est un Mot sans article");
+        assertEquals("le", motsEnBase().get(loup.id()).article(), "l'article est relu depuis la base");
+        assertEquals("l'", articleEnBase("arbre"));
+        assertNull(articleEnBase("four"));
+    }
+
+    @Test
+    void unMotSansArticleEstCompleteParLaPremiereSaisieQuiEnPorteUn() {
+        MotVue four = enTransaction("four");
+        MotVue leFour = enTransaction("le four");
+        MotVue unFour = enTransaction("un four");
+
+        assertNull(four.article());
+        assertEquals(four.id(), leFour.id());
+        assertEquals("four", leFour.forme());
+        assertEquals("le", leFour.article());
+        assertEquals("le", unFour.article(), "l'article complété n'est plus remplacé");
+        assertEquals("le", articleEnBase("four"));
+    }
+
+    @Test
+    void lArticleCompleteEstVuDansLaMemeTransaction() {
+        MotVue leFour = QuarkusTransaction.requiringNew().call(() -> {
+            // « four » est lu, donc gardé dans le contexte de persistance, avant que son article soit complété.
+            lexique.obtenirOuCreerMot("four");
+            return lexique.obtenirOuCreerMot("le four");
+        });
+
+        assertEquals("le", leFour.article());
+    }
+
+    @Test
+    void lArticleEnregistreNEstJamaisRemplace() {
+        MotVue laGalette = enTransaction("la galette");
+        MotVue uneGalette = enTransaction("une galette");
+        MotVue galette = enTransaction("galette");
+
+        assertEquals(laGalette.id(), uneGalette.id());
+        assertEquals("la", uneGalette.article());
+        assertEquals("la", galette.article());
+        assertEquals("la", articleEnBase("galette"));
+    }
+
+    @Test
+    void unMotCreeAvantLaMigrationCommenceSansArticlePuisEstComplete() {
+        UUID ancien = QuarkusTransaction.requiringNew().call(() -> (UUID) entityManager.createNativeQuery(
+                "insert into mot (forme, forme_cle, forme_recherche) values ('renard', 'renard', 'renard')"
+                        + " returning id")
+                .getSingleResult());
+
+        assertNull(motsEnBase().get(ancien).article());
+        assertNull(enTransaction("renard").article(), "une saisie sans article ne lui en donne pas");
+        assertNull(articleEnBase("renard"));
+        MotVue leRenard = enTransaction("le renard");
+        assertEquals(ancien, leRenard.id());
+        assertEquals("le", leRenard.article());
+        assertEquals("le", articleEnBase("renard"));
+    }
+
+    @Test
+    void unArticleHorsDesSeptValeursNEstPasGarde() {
+        MotVue ours = enTransaction("leſ ours");
+
+        assertEquals("ours", ours.forme());
+        assertNull(ours.article());
+        assertNull(articleEnBase("ours"));
+    }
+
+    @Test
+    void completerArticleNeRemplitQueLArticleNulDuMemeMot() {
+        MotVue four = enTransaction("four");
+        MotVue arbre = enTransaction("arbre");
+        MotVue galette = enTransaction("la galette");
+
+        assertNull(QuarkusTransaction.requiringNew().call(() -> lexique.completerArticle(four.id(), "le loup"))
+                .article(), "saisie d'un autre Mot");
+        assertNull(QuarkusTransaction.requiringNew().call(() -> lexique.completerArticle(four.id(), "four"))
+                .article(), "saisie sans article");
+        assertNull(QuarkusTransaction.requiringNew().call(() -> lexique.completerArticle(four.id(), null))
+                .article(), "sans saisie");
+        assertEquals("le", QuarkusTransaction.requiringNew()
+                .call(() -> lexique.completerArticle(four.id(), "Le Four")).article());
+        assertEquals("le", articleEnBase("four"));
+        assertEquals("l'", QuarkusTransaction.requiringNew()
+                .call(() -> lexique.completerArticle(arbre.id(), "l’Arbre")).article());
+        assertEquals("la", QuarkusTransaction.requiringNew()
+                .call(() -> lexique.completerArticle(galette.id(), "une galette")).article(), "jamais remplacé");
+        assertEquals("la", articleEnBase("galette"));
     }
 
     @Test
@@ -158,6 +299,50 @@ class LexiqueTest {
         assertEquals("citrouille", motSecond.forme());
         assertEquals(1L, nombre("select count(*) from mot where forme_cle = 'citrouille'"));
         assertEquals(1L, nombre("select count(*) from sens"));
+    }
+
+    @Test
+    void deuxCreationsSimultaneesAvecArticleNEnFontQuUnSansErreur() throws Exception {
+        CountDownLatch premierInsere = new CountDownLatch(1);
+        CountDownLatch secondLance = new CountDownLatch(1);
+
+        CompletableFuture<MotVue> premier = CompletableFuture.supplyAsync(() -> QuarkusTransaction.requiringNew()
+                .call(() -> {
+                    MotVue mot = lexique.obtenirOuCreerMot("le loup");
+                    premierInsere.countDown();
+                    attendre(secondLance);
+                    Thread.sleep(500);
+                    return mot;
+                }));
+        CompletableFuture<MotVue> second = CompletableFuture.supplyAsync(() -> {
+            attendre(premierInsere);
+            return QuarkusTransaction.requiringNew().call(() -> {
+                secondLance.countDown();
+                return lexique.obtenirOuCreerMot("le loup");
+            });
+        });
+
+        MotVue motPremier = premier.get(30, TimeUnit.SECONDS);
+        MotVue motSecond = second.get(30, TimeUnit.SECONDS);
+
+        assertEquals(motPremier.id(), motSecond.id());
+        assertEquals("le", motPremier.article());
+        assertEquals("le", motSecond.article());
+        assertEquals(1L, nombre("select count(*) from mot where forme_cle = 'loup'"));
+        assertEquals("le", articleEnBase("loup"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<UUID, MotVue> motsEnBase() {
+        return QuarkusTransaction.requiringNew().call(() -> lexique.mots(
+                (List<UUID>) entityManager.createNativeQuery("select id from mot", UUID.class).getResultList()));
+    }
+
+    private String articleEnBase(String formeCle) {
+        return QuarkusTransaction.requiringNew().call(() -> (String) entityManager
+                .createNativeQuery("select article from mot where forme_cle = :cle")
+                .setParameter("cle", formeCle)
+                .getSingleResult());
     }
 
     private MotVue enTransaction(String saisie) {

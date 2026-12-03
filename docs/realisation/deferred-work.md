@@ -315,3 +315,9 @@
 - source_spec: `docs/realisation/spec-4-1-1-apercu-de-fiche-cote-back.md`
   summary: Critère de la story 4.1 « sélection vide : l'export est désactivé » à reprendre avec le premier bouton d'export (story 4.3), en plus d'« Aucune image » de la partie 2.
   evidence: Revue de la story 4.1 partie 1 (BH-10) : le report n'était consigné que dans le journal des changements de la spec, et les critères de 4.3 ne le mentionnent pas.
+- source_spec: `docs/realisation/spec-4-2-1-article-du-mot-cote-back.md`
+  summary: Story 4.2 partie 2, front des Écritures : puces Capitales, Script, Cursive, Arial et Sans texte (Script et Cursive par défaut), interrupteur « Afficher l'article », lignes ordonnées sous chaque Image, jetons de police de Fiche sans repli (Andika, Playwrite FR Moderne, Arial ; décision 1a de Paul sur Q-5).
+  evidence: Découpage back/front de la story 4.2 (choix de Paul, 2026-12-03) ; décisions front consignées dans les Design Notes de la partie 1.
+- source_spec: `docs/realisation/spec-4-2-1-article-du-mot-cote-back.md`
+  summary: Article porté par le Mot, partagé par toute l'école : un Mot dont le genre dépend du Sens (le/la moule, tour, livre, voile, poêle) reçoit l'article de la première saisie qui en porte un, pour tous les Sens. Un article erroné (« la loup ») ou un pluriel non voulu ne peut être corrigé par personne. À traiter avec l'Epic 6 (outils de l'administrateur) : correction de l'article par l'administrateur, voire article par Sens.
+  evidence: Revue de la story 4.2 partie 1 (Blind Hunter), constats différés le 2026-12-03 ; règle « jamais remplacé » de la décision 2a de Paul.

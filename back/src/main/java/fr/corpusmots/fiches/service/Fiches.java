@@ -100,12 +100,12 @@ public class Fiches {
     private static CarteFicheVue carte(MotPreparationVue mot) {
         ImageVue image = mot.image();
         if (image == null) {
-            return new CarteFicheVue(mot.id(), mot.forme(), null, CadreVideFiche.A_ILLUSTRER);
+            return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), null, CadreVideFiche.A_ILLUSTRER);
         }
         if (SUPPRIMEE.equals(image.aRemplacer())) {
-            return new CarteFicheVue(mot.id(), mot.forme(), null, CadreVideFiche.IMAGE_SUPPRIMEE);
+            return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), null, CadreVideFiche.IMAGE_SUPPRIMEE);
         }
-        return new CarteFicheVue(mot.id(), mot.forme(), image, null);
+        return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), image, null);
     }
 
     private static Comparator<MotPreparationVue> comparateur(TriFiche tri) {

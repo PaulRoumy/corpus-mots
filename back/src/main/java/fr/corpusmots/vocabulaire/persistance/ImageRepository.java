@@ -153,7 +153,7 @@ public class ImageRepository implements PanacheRepositoryBase<Image, UUID> {
         var requete = getEntityManager().createNativeQuery(
                 "select i.id, i.proprietaire_id, i.etat, i.type_image, i.licence, i.source,"
                         + " (select string_agg(se.section, ',') from image_section se where se.image_id = i.id),"
-                        + " m.id, m.forme, s.id, s.libelle, s.categorie, i.retrait_admin_motif is not null"
+                        + " m.id, m.forme, s.id, s.libelle, s.categorie, i.retrait_admin_motif is not null, m.article"
                         + " from image i join sens s on s.id = i.sens_id join mot m on m.id = s.mot_id"
                         + " where " + condition
                         + " order by m.forme_recherche collate \"C\", m.forme_cle collate \"C\", m.id,"
@@ -167,8 +167,8 @@ public class ImageRepository implements PanacheRepositoryBase<Image, UUID> {
         return lignes.stream()
                 .map(ligne -> new ImageBanqueLigne((UUID) ligne[0], (UUID) ligne[1], (String) ligne[2],
                         (String) ligne[3], (String) ligne[4], (String) ligne[5], (String) ligne[6], (UUID) ligne[7],
-                        (String) ligne[8], (UUID) ligne[9], (String) ligne[10], (String) ligne[11],
-                        (Boolean) ligne[12]))
+                        (String) ligne[8], (String) ligne[13], (UUID) ligne[9], (String) ligne[10],
+                        (String) ligne[11], (Boolean) ligne[12]))
                 .toList();
     }
 
