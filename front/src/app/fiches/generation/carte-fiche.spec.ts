@@ -1,0 +1,150 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
+import { provideIcones } from '../../commun/icones';
+import { CarteFiche } from './carte-fiche';
+
+const IMAGE = '0190f0a0-0000-7000-8000-000000001001';
+const MOI = '0190f0a0-0000-7000-8000-00000000e001';
+const MOT = '0190f0a0-0000-7000-8000-0000000f0001';
+const URL_FICHIER = `/api/images/${IMAGE}/fichier?taille=grande`;
+
+const ILLUSTREE: CarteFicheDto = {
+  motPreparationId: MOT,
+  forme: 'four',
+  image: { id: IMAGE, proprietaireId: MOI, etat: 'versee', reutilisable: true },
+};
+const A_ILLUSTRER: CarteFicheDto = {
+  motPreparationId: MOT,
+  forme: 'four',
+  cadreVide: 'a_illustrer',
+};
+const SUPPRIMEE: CarteFicheDto = {
+  motPreparationId: MOT,
+  forme: 'four',
+  cadreVide: 'image_supprimee',
+};
+
+describe('CarteFiche', () => {
+  let fixture: ComponentFixture<CarteFiche>;
+  let racine: HTMLElement;
+  let serveur: HttpTestingController;
+  let retraits: CarteFicheDto[];
+  const original = { creer: URL.createObjectURL, revoquer: URL.revokeObjectURL };
+
+  const tour = () => new Promise((fin) => setTimeout(fin));
+
+  async function stabiliser() {
+    await tour();
+    await fixture.whenStable();
+    await tour();
+  }
+
+  async function monter(carte: CarteFicheDto) {
+    fixture = TestBed.createComponent(CarteFiche);
+    fixture.componentRef.setInput('carte', carte);
+    retraits = [];
+    fixture.componentInstance.retirer.subscribe((retiree) => retraits.push(retiree));
+    racine = fixture.nativeElement as HTMLElement;
+    await stabiliser();
+  }
+
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:http://localhost/grande');
+    URL.revokeObjectURL = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideIcones(),
+        { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
+      ],
+    });
+    serveur = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    serveur.verify();
+    URL.createObjectURL = original.creer;
+    URL.revokeObjectURL = original.revoquer;
+  });
+
+  const texte = (selecteur: string) =>
+    racine.querySelector(selecteur)?.textContent?.replace(/\s+/g, ' ').trim();
+  const boutonRetirer = () => racine.querySelector<HTMLButtonElement>('.carte-fiche__retirer')!;
+
+  it('montre la grande Image, d’alternative le Mot, et le Mot dessous', async () => {
+    await monter(ILLUSTREE);
+    serveur.expectOne(URL_FICHIER).flush(new Blob(['png'], { type: 'image/png' }));
+    await stabiliser();
+    const image = racine.querySelector<HTMLImageElement>('img')!;
+    expect(image.getAttribute('src')).toBe('blob:http://localhost/grande');
+    expect(image.alt).toBe('four');
+    expect(texte('.carte-fiche__mot')).toBe('four');
+    expect(racine.querySelector('.carte-fiche__cadre')).toBeNull();
+  });
+
+  it('Image retirée de la Banque : affichée normalement, sans badge ni légende', async () => {
+    await monter({ ...ILLUSTREE, image: { ...ILLUSTREE.image!, aRemplacer: 'retiree' } });
+    serveur.expectOne(URL_FICHIER).flush(new Blob(['png'], { type: 'image/png' }));
+    await stabiliser();
+    const image = racine.querySelector<HTMLImageElement>('img')!;
+    expect(image.getAttribute('src')).toBe('blob:http://localhost/grande');
+    expect(image.alt).toBe('four');
+    expect(
+      racine.querySelector('app-badge-etat, .carte-fiche__legende, .carte-fiche__cadre'),
+    ).toBeNull();
+    expect(texte('figure')).toBe('four');
+  });
+
+  it('Cadres vides : « à illustrer » sans légende, Image supprimée légendée, Mot dessous', async () => {
+    await monter(A_ILLUSTRER);
+    expect(racine.querySelector('img')).toBeNull();
+    expect(racine.querySelector('.carte-fiche__cadre')).not.toBeNull();
+    expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
+    expect(texte('.carte-fiche__mot')).toBe('four');
+
+    fixture.componentRef.setInput('carte', SUPPRIMEE);
+    await stabiliser();
+    expect(texte('.carte-fiche__legende')).toBe('image supprimée');
+    expect(texte('.carte-fiche__mot')).toBe('four');
+  });
+
+  it('Fichier illisible : cadre vide sans légende', async () => {
+    await monter(ILLUSTREE);
+    serveur
+      .expectOne(URL_FICHIER)
+      .flush(new Blob(), { status: 503, statusText: 'Service Unavailable' });
+    await stabiliser();
+    expect(racine.querySelector('img')).toBeNull();
+    expect(racine.querySelector('.carte-fiche__cadre')).not.toBeNull();
+    expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
+    expect(texte('.carte-fiche__mot')).toBe('four');
+  });
+
+  it('Retrait : le bouton nommé « Retirer « four » de la fiche » émet la carte', async () => {
+    await monter(A_ILLUSTRER);
+    expect(boutonRetirer().getAttribute('aria-label')).toBe('Retirer « four » de la fiche');
+    boutonRetirer().click();
+    expect(retraits).toEqual([A_ILLUSTRER]);
+  });
+
+  it('Geste concurrent : un double clic n’émet qu’un retrait ; rétabli, le Mot redevient retirable', async () => {
+    await monter(A_ILLUSTRER);
+    boutonRetirer().click();
+    boutonRetirer().click();
+    expect(retraits).toHaveLength(1);
+
+    fixture.componentRef.setInput('retire', true);
+    await stabiliser();
+    boutonRetirer().click();
+    expect(retraits).toHaveLength(1);
+
+    fixture.componentRef.setInput('retire', false);
+    await stabiliser();
+    boutonRetirer().click();
+    expect(retraits).toHaveLength(2);
+  });
+});

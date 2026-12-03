@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { Title } from '@angular/platform-browser';
 import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
 import { App } from './app';
 import { appConfig } from './app.config';
@@ -22,6 +23,7 @@ const precharger = () =>
     import('./preparations/preparation'),
     import('./banque/banque'),
     import('./fiches/fiches'),
+    import('./fiches/generation/generation-fiche'),
     import('./compte/mon-compte'),
     import('./compte/donnees-personnelles'),
   ]);
@@ -134,6 +136,24 @@ describe('App', () => {
       expect(page.querySelector('app-etat-vide a, app-etat-vide button')).toBeNull();
     },
   );
+
+  it('/fiches/generer : Génération de Fiche sur la Préparation, rubrique Fiches active', async () => {
+    const id = '0190f0a0-0000-7000-8000-00000000d001';
+    const page = await ouvrir(`/fiches/generer?preparation=${id}`);
+    const apercu = TestBed.inject(HttpTestingController).expectOne({
+      method: 'POST',
+      url: '/api/fiches/apercu',
+    });
+    expect(apercu.request.body).toMatchObject({ preparationId: id });
+    apercu.flush({ titre: 'La Roule Galette', nombreImagesSupprimees: 0, mots: [], pages: [] });
+    await tour();
+    await tour();
+
+    expect(page.querySelector('h1')?.textContent?.trim()).toBe('Générer une fiche');
+    expect(TestBed.inject(Title).getTitle()).toBe('Générer une fiche · corpus-mots');
+    const actives = [...page.querySelectorAll('.coquille__rubrique--active')];
+    expect(actives.map((lien) => lien.textContent?.trim())).toEqual(['Fiches']);
+  });
 
   it('/mon-compte : nom affiché modifiable, e-mail et rôle', async () => {
     const page = await ouvrir('/mon-compte');

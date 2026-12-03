@@ -127,6 +127,12 @@
   flex-basis: 100%;
 }
 
+// Bouton plein « Générer une fiche », à droite de l'En-tête (DESIGN.md › En-tête de Préparation, story 4.1).
+.entete__generer {
+  flex: none;
+  margin-left: auto;
+}
+
 // Titre de l'Album et menu « Actions de l'album » (story 2.2, partie 4).
 .entete__ligne-titre {
   display: flex;

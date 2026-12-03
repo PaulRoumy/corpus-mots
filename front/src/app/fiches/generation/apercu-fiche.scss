@@ -1,0 +1,46 @@
+// Aperçu de Fiche (DESIGN.md › apercu-fiche, UX-DR-34) : pages blanches au rapport A4 portrait, ombre légère, une sous
+// l'autre. Chaque page est un conteneur : marges et textes en `cqi` (jetons `--cm-*-fiche`), proportionnels à sa largeur.
+.apercu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-5);
+  max-width: var(--cm-largeur-apercu-fiche-max);
+}
+
+.apercu__titre {
+  margin: 0;
+  font: var(--cm-typo-title);
+  color: var(--mat-sys-on-surface);
+}
+
+.page-export {
+  container-type: inline-size;
+  aspect-ratio: var(--cm-rapport-page-fiche);
+  background: var(--cm-page-export);
+  box-shadow: var(--cm-ombre-page-fiche);
+  color: var(--cm-fiche-encre);
+}
+
+.page-export__contenu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-ecart-cartes-fiche);
+  height: 100%;
+  padding: var(--cm-marge-page-fiche);
+  // Dans le conteneur : la police de Fiche pour tout le contenu de la page, jamais celle de l'interface.
+  font-family: var(--cm-police-fiche-script);
+}
+
+.page-export__titre {
+  margin: 0;
+  font: var(--cm-typo-fiche-titre);
+  text-align: center;
+}
+
+.page-export__cartes {
+  display: grid;
+  flex: 1;
+  gap: var(--cm-ecart-cartes-fiche);
+  min-height: 0;
+}

@@ -9,7 +9,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Title } from '@angular/platform-browser';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { AlbumDto } from '../api/models/album-dto';
 import { DetectionImageDto } from '../api/models/detection-image-dto';
@@ -135,6 +135,7 @@ describe('Preparation (En-tête)', () => {
     TestBed.configureTestingModule({
       imports: [Preparation],
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideIcones(),
@@ -6315,6 +6316,7 @@ describe('Preparation (Carte d’identité sous 600 px)', () => {
     TestBed.configureTestingModule({
       imports: [Preparation],
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         provideIcones(),

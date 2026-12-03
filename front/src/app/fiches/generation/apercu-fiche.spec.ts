@@ -1,0 +1,118 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MATERIAL_ANIMATIONS } from '@angular/material/core';
+import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
+import { PageFicheDto } from '../../api/models/page-fiche-dto';
+import { provideIcones } from '../../commun/icones';
+import { ApercuFiche, grilleCartes } from './apercu-fiche';
+
+function carte(forme: string, rang: number): CarteFicheDto {
+  return {
+    motPreparationId: `0190f0a0-0000-7000-8000-0000000f${String(rang).padStart(4, '0')}`,
+    forme,
+    cadreVide: 'a_illustrer',
+  };
+}
+
+const PAGES: PageFicheDto[] = [
+  {
+    numero: 1,
+    cartes: [carte('galette', 1), carte('four', 2), carte('lapin', 3), carte('loup', 4)],
+  },
+  { numero: 2, cartes: [carte('ours', 5), carte('renard', 6)] },
+];
+
+describe('grilleCartes', () => {
+  it('dispose 1 en 1×1, 2 en 1×2, 4 en 2×2, 6 en 2×3, 8 en 2×4', () => {
+    expect([1, 2, 4, 6, 8].map(grilleCartes)).toEqual([
+      { colonnes: 1, rangees: 1 },
+      { colonnes: 1, rangees: 2 },
+      { colonnes: 2, rangees: 2 },
+      { colonnes: 2, rangees: 3 },
+      { colonnes: 2, rangees: 4 },
+    ]);
+  });
+});
+
+describe('ApercuFiche', () => {
+  let fixture: ComponentFixture<ApercuFiche>;
+  let racine: HTMLElement;
+  let serveur: HttpTestingController;
+
+  const tour = () => new Promise((fin) => setTimeout(fin));
+
+  async function monter(pages: PageFicheDto[], cartesParPage = 4) {
+    fixture = TestBed.createComponent(ApercuFiche);
+    fixture.componentRef.setInput('titre', 'Roule galette');
+    fixture.componentRef.setInput('pages', pages);
+    fixture.componentRef.setInput('cartesParPage', cartesParPage);
+    racine = fixture.nativeElement as HTMLElement;
+    await tour();
+    await fixture.whenStable();
+  }
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideIcones(),
+        { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
+      ],
+    });
+    serveur = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => serveur.verify());
+
+  const texte = (element: Element | null | undefined) =>
+    element?.textContent?.replace(/\s+/g, ' ').trim();
+  const pages = () => [...racine.querySelectorAll<HTMLElement>('.page-export')];
+
+  it('montre les pages une sous l’autre, le titre en tête de la première seulement', async () => {
+    await monter(PAGES);
+    const region = racine.querySelector('section')!;
+    expect(texte(racine.querySelector(`#${region.getAttribute('aria-labelledby')}`))).toBe(
+      'Aperçu',
+    );
+    expect(pages()).toHaveLength(2);
+    expect(texte(pages()[0].querySelector('.page-export__titre'))).toBe('Roule galette');
+    expect(pages()[1].querySelector('.page-export__titre')).toBeNull();
+    expect([...pages()[0].querySelectorAll('.carte-fiche__mot')].map((mot) => texte(mot))).toEqual([
+      'galette',
+      'four',
+      'lapin',
+      'loup',
+    ]);
+  });
+
+  it('dispose les cartes en grille selon le nombre de cartes par page', async () => {
+    await monter(PAGES, 6);
+    const grille = pages()[0].querySelector<HTMLElement>('.page-export__cartes')!;
+    expect(grille.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+    expect(grille.style.gridTemplateRows).toBe('repeat(3, minmax(0, 1fr))');
+  });
+
+  it('marque la région occupée pendant un nouvel Aperçu', async () => {
+    await monter(PAGES);
+    fixture.componentRef.setInput('occupe', true);
+    await fixture.whenStable();
+    expect(racine.querySelector('section')!.getAttribute('aria-busy')).toBe('true');
+    expect(pages()).toHaveLength(2);
+  });
+
+  it('Sélection vide : « Aucune image » à la place des pages', async () => {
+    await monter([]);
+    expect(pages()).toHaveLength(0);
+    expect(texte(racine.querySelector('app-etat-vide'))).toBe('Aucune image');
+  });
+
+  it('relaie le retrait d’une carte', async () => {
+    await monter(PAGES);
+    const retraits: CarteFicheDto[] = [];
+    fixture.componentInstance.retirer.subscribe((retiree) => retraits.push(retiree));
+    racine.querySelector<HTMLButtonElement>('[aria-label="Retirer « four » de la fiche"]')!.click();
+    expect(retraits.map((retiree) => retiree.forme)).toEqual(['four']);
+  });
+});

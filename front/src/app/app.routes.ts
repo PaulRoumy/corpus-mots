@@ -43,6 +43,14 @@ export const routes: Routes = [
         title: 'Banque · corpus-mots',
       },
       {
+        // Génération de Fiche, ouverte depuis une Préparation (`?preparation=<id>`, lu en `input()`) ; chargée à la
+        // demande. Avant `fiches` ; le lien « Fiches » de la barre latérale reste actif (correspondance non exacte).
+        path: 'fiches/generer',
+        loadComponent: () =>
+          import('./fiches/generation/generation-fiche').then((m) => m.GenerationFiche),
+        title: 'Générer une fiche · corpus-mots',
+      },
+      {
         path: 'fiches',
         loadComponent: () => import('./fiches/fiches').then((m) => m.Fiches),
         title: 'Fiches · corpus-mots',

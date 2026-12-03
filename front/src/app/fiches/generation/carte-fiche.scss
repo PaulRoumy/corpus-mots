@@ -1,0 +1,82 @@
+// Carte d'une Fiche (UX-DR-34) : c'est un document, pas l'interface. Encre et trait de Fiche, police de Fiche, tailles
+// en unités de la page (conteneur) ; seul le bouton « Retirer », hors du document, suit l'interface.
+:host {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+}
+
+.carte-fiche {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-ecart-cartes-fiche);
+  height: 100%;
+  margin: 0;
+  color: var(--cm-fiche-encre);
+}
+
+.carte-fiche__zone {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.carte-fiche__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.carte-fiche__cadre {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border: var(--cm-epaisseur-cadre-fiche) solid var(--cm-fiche-trait);
+}
+
+.carte-fiche__legende {
+  font: var(--cm-typo-fiche-legende);
+  color: var(--cm-fiche-trait);
+}
+
+.carte-fiche__mot {
+  font: var(--cm-typo-fiche-mot);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+// Discret : invisible tant que la carte n'est ni survolée ni focalisée au clavier.
+.carte-fiche__retirer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  box-shadow: var(--cm-elevation-1);
+  opacity: 0;
+
+  mat-icon {
+    width: var(--cm-taille-icone);
+    height: var(--cm-taille-icone);
+  }
+}
+
+.carte-fiche:hover .carte-fiche__retirer,
+.carte-fiche__retirer:focus-visible,
+.carte-fiche__retirer:focus {
+  opacity: 1;
+}
+
+// Écran tactile, sans survol : le bouton reste visible, puisqu'il reste touchable.
+@media (hover: none) {
+  .carte-fiche__retirer {
+    opacity: 1;
+  }
+}

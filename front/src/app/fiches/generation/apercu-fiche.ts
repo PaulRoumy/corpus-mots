@@ -1,0 +1,68 @@
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
+import { PageFicheDto } from '../../api/models/page-fiche-dto';
+import { EtatVide } from '../../commun/etat-vide/etat-vide';
+import { CarteFiche } from './carte-fiche';
+
+/** Colonnes et rangées de la grille de cartes d'une page : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4. */
+export function grilleCartes(cartesParPage: number): { colonnes: number; rangees: number } {
+  const colonnes = cartesParPage <= 2 ? 1 : 2;
+  return { colonnes, rangees: Math.max(1, Math.ceil(cartesParPage / colonnes)) };
+}
+
+/**
+ * Aperçu d'une Fiche de cartes (story 4.1, UX-DR-34) : pages A4 portrait blanches, une sous l'autre, le titre en tête de
+ * la première, les cartes en grille selon `cartesParPage`. Sans page (aucun Mot retenu), l'État vide « Aucune image ».
+ * Entrées et sorties seulement : la page de Génération de Fiche lit l'Aperçu et applique les retraits.
+ */
+@Component({
+  selector: 'app-apercu-fiche',
+  imports: [CarteFiche, EtatVide],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: './apercu-fiche.scss',
+  template: `
+    <section class="apercu" aria-labelledby="apercu-titre" [attr.aria-busy]="occupe()">
+      <h2 id="apercu-titre" class="apercu__titre">Aperçu</h2>
+      @if (pages().length === 0) {
+        <app-etat-vide icone="image" phrase="Aucune image" />
+      } @else {
+        @for (page of pages(); track page.numero; let premiere = $first) {
+          <div class="page-export" [attr.aria-label]="'Page ' + page.numero" role="group">
+            <div class="page-export__contenu">
+              @if (premiere && titre()) {
+                <p class="page-export__titre">{{ titre() }}</p>
+              }
+              <div
+                class="page-export__cartes"
+                [style.grid-template-columns]="'repeat(' + grille().colonnes + ', minmax(0, 1fr))'"
+                [style.grid-template-rows]="'repeat(' + grille().rangees + ', minmax(0, 1fr))'"
+              >
+                @for (carte of page.cartes; track carte.motPreparationId) {
+                  <app-carte-fiche
+                    [carte]="carte"
+                    [retire]="exclus().has(carte.motPreparationId)"
+                    (retirer)="retirer.emit($event)"
+                  />
+                }
+              </div>
+            </div>
+          </div>
+        }
+      }
+    </section>
+  `,
+})
+export class ApercuFiche {
+  readonly titre = input('');
+  readonly pages = input.required<readonly PageFicheDto[]>();
+  /** Réglage avec lequel les pages ont été calculées : il fixe la grille. */
+  readonly cartesParPage = input.required<number>();
+  /** Mots déjà retirés de la Fiche, dont la carte reste affichée jusqu'au nouvel Aperçu. */
+  readonly motsExclus = input<readonly string[]>([]);
+  /** Un nouvel Aperçu est demandé : les pages affichées restent, la région est marquée occupée. */
+  readonly occupe = input(false);
+  readonly retirer = output<CarteFicheDto>();
+
+  protected readonly grille = computed(() => grilleCartes(this.cartesParPage()));
+  protected readonly exclus = computed(() => new Set(this.motsExclus()));
+}

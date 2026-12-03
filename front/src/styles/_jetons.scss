@@ -10,6 +10,9 @@
 
 $police-interface: ('Nunito Variable', Nunito, ui-rounded, 'Segoe UI', system-ui, sans-serif);
 $police-cursive: ('Segoe Script', 'Playwrite FR Moderne', cursive);
+// Police script des Fiches (Andika, OFL, styles/_police-fiche.scss) : décision provisoire 1b de Paul (story 4.1), à
+// remplacer quand Q-5 sera tranchée. Jamais pour l'interface.
+$police-fiche-script: ('Andika', sans-serif);
 
 // --- Rôles Material 3, clair (direction « Cahier Material », variante « Repères ») ---
 $roles-clairs: (
@@ -101,6 +104,9 @@ $typographie-material: (
   --cm-etat-versee-fond: #dcf0e2;
   --cm-etat-versee-texte: #1d5f37;
   --cm-page-export: #ffffff;
+  // Encre et trait des pages de Fiche (UX-DR-34) : un document, pas l'interface, donc identiques dans les deux modes.
+  --cm-fiche-encre: #000000;
+  --cm-fiche-trait: #707070;
   --cm-elevation-1: 0 1px 2px rgba(70, 50, 20, 0.14), 0 1px 3px 1px rgba(70, 50, 20, 0.08);
   --cm-elevation-2: 0 1px 2px rgba(70, 50, 20, 0.16), 0 3px 8px 2px rgba(70, 50, 20, 0.1);
 }
@@ -121,6 +127,9 @@ $typographie-material: (
   --cm-etat-versee-fond: #1f3d2e;
   --cm-etat-versee-texte: #a5e3bd;
   --cm-page-export: #ffffff;
+  // Encre et trait des pages de Fiche (UX-DR-34) : un document, pas l'interface, donc identiques dans les deux modes.
+  --cm-fiche-encre: #000000;
+  --cm-fiche-trait: #707070;
   // En sombre, la profondeur vient des surfaces : pas d'ombre visible requise (DESIGN.md › Elevation).
   --cm-elevation-1: none;
   --cm-elevation-2: none;
@@ -265,6 +274,23 @@ $typographie-material: (
   --cm-typo-marque: 900 19px / 1.2 var(--cm-police-interface);
   --cm-typo-word-cursive: 400 20px / 1.3 var(--cm-police-cursive);
   --cm-typo-word-cursive-lg: 400 24px / 1.3 var(--cm-police-cursive);
+
+  // Génération de Fiche (story 4.1, UX-DR-33, UX-DR-34) : Réglages de 320 px à gauche, Aperçu à droite (720 px au
+  // plus). Une page de Fiche est un conteneur (`container-type: inline-size`) au rapport A4 portrait : ses marges, ses
+  // écarts et ses textes sont en unités de conteneur (`cqi`), calibrés sur 210 mm de large (1 cqi = 2,1 mm), pour un
+  // rendu proportionnel à toute largeur. Marges de 12 mm, écart de 5 mm entre cartes, titre de 24 pt, Mot de 20 pt,
+  // légende de 10 pt ; trait du cadre vide de 0,3 mm, jamais sous 1 px.
+  --cm-largeur-reglages-fiche: 320px;
+  --cm-largeur-apercu-fiche-max: 720px;
+  --cm-rapport-page-fiche: 210 / 297;
+  --cm-ombre-page-fiche: var(--cm-elevation-1);
+  --cm-marge-page-fiche: 5.7cqi;
+  --cm-ecart-cartes-fiche: 2.4cqi;
+  --cm-epaisseur-cadre-fiche: max(1px, 0.15cqi);
+  --cm-police-fiche-script: #{meta.inspect($police-fiche-script)};
+  --cm-typo-fiche-titre: 400 4cqi / 1.2 var(--cm-police-fiche-script);
+  --cm-typo-fiche-mot: 400 3.4cqi / 1.2 var(--cm-police-fiche-script);
+  --cm-typo-fiche-legende: 400 1.7cqi / 1.2 var(--cm-police-fiche-script);
 }
 
 /// Thème clair, le seul appliqué : à inclure sur `html`.

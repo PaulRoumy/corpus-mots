@@ -1,0 +1,101 @@
+// Réglages de Fiche (UX-DR-33) : colonne de gauche. Puces de choix unique recopiées des Puces de filtre de la Banque
+// (banque/barre-filtres.scss, DESIGN.md › Puce de filtre) : 32 px, `surface` bordée `outline-variant` ; choisie,
+// `secondary-container` avec coche.
+.reglages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-5);
+}
+
+.reglages__titre {
+  width: 100%;
+}
+
+.reglages__groupe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+}
+
+.reglages__intitule {
+  margin: 0;
+  font: var(--cm-typo-label);
+  color: var(--mat-sys-on-surface);
+}
+
+.reglages__puces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-espace-2);
+}
+
+.reglages__mots {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.puce {
+  display: inline-flex;
+  align-items: center;
+  height: var(--cm-hauteur-puce);
+  border: var(--cm-epaisseur-bordure-puce) solid var(--mat-sys-outline-variant);
+  border-radius: var(--cm-arrondi-sm);
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font: var(--cm-typo-body-sm);
+  white-space: nowrap;
+}
+
+.puce--choisie {
+  border-color: transparent;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+  font: var(--cm-typo-label-sm);
+}
+
+.puce__bouton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  height: 100%;
+  padding: 0 var(--cm-espace-3);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  // Couche d'état (survol, focus) en couleur du texte aux opacités Material ; anneau de focus `primary` (UX-DR-36).
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  &:hover::before {
+    opacity: var(--mat-sys-hover-state-layer-opacity);
+  }
+
+  &:focus-visible {
+    outline: var(--cm-anneau-focus-epaisseur) solid var(--mat-sys-primary);
+    outline-offset: var(--cm-anneau-focus-decalage);
+  }
+
+  &:focus-visible::before {
+    opacity: var(--mat-sys-focus-state-layer-opacity);
+  }
+}
+
+.puce__coche {
+  width: var(--cm-taille-icone-badge);
+  height: var(--cm-taille-icone-badge);
+}

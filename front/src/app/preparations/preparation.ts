@@ -33,6 +33,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { Title } from '@angular/platform-browser';
+import { RouterLink } from '@angular/router';
 import { Api } from '../api/api';
 import { creerModule } from '../api/fn/albums-resource/creer-module';
 import { lireAlbum } from '../api/fn/albums-resource/lire-album';
@@ -409,6 +410,7 @@ type Source = 'module' | 'theme';
     ReactiveFormsModule,
     RecapitulatifVersementLot,
     RepereSection,
+    RouterLink,
     PanneauDetection,
     SaisieRapide,
     Squelette,
@@ -650,6 +652,14 @@ type Source = 'module' | 'theme';
                 </mat-form-field>
               </div>
             </div>
+            <a
+              matButton="filled"
+              class="entete__generer"
+              routerLink="/fiches/generer"
+              [queryParams]="{ preparation: courante.id }"
+            >
+              Générer une fiche
+            </a>
           </section>
           @if (mots(); as motsCharges) {
             <app-saisie-rapide
