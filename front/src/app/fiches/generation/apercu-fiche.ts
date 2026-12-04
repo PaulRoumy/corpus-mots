@@ -5,6 +5,15 @@ import { EtatVide } from '../../commun/etat-vide/etat-vide';
 import { CarteFiche } from './carte-fiche';
 import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
 
+/** Nom accessible de la vignette de la diapositive de crédits. */
+export const LIBELLE_DIAPOSITIVE_CREDITS = 'Diapositive de crédits (PowerPoint)';
+
+/** Titre de la vignette, celui de la diapositive finale du .pptx. */
+export const TITRE_DIAPOSITIVE_CREDITS = 'Crédits';
+
+/** Vignette de la diapositive de crédits sans mention, comme la diapositive finale du .pptx. */
+export const AUCUNE_MENTION = 'Aucune mention.';
+
 /** Colonnes et rangées de la grille de cartes d'une page : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4. */
 export function grilleCartes(cartesParPage: number): { colonnes: number; rangees: number } {
   const colonnes = cartesParPage <= 2 ? 1 : 2;
@@ -14,7 +23,10 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
 /**
  * Aperçu d'une Fiche de cartes (story 4.1, UX-DR-34) : pages A4 portrait blanches, une sous l'autre, le titre en tête de
  * la première, les cartes en grille selon `cartesParPage`, les crédits en pied de chaque page (story 4.3), comme le pied
- * de page du .docx : la grille rapetisse d'autant. Sans page (aucun Mot retenu), l'État vide « Aucune image ».
+ * de page du .docx : la grille rapetisse d'autant. Sous la dernière page, la vignette 16:9 de la diapositive finale du
+ * .pptx (story 4.4) : « Crédits », puis les mentions, ou « Aucune mention. ». Contrairement à la diapositive, qui reste
+ * en 16:9 et réduit ses mentions (de 18 à 8 pt), la vignette garde 18 pt et s'allonge. Sans page, l'État vide
+ * « Aucune image », sans vignette.
  * Entrées et sorties seulement : la page de Génération de Fiche lit l'Aperçu et applique les retraits.
  */
 @Component({
@@ -59,6 +71,20 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
             </div>
           </div>
         }
+        <div class="diapositive-credits" role="group" [attr.aria-label]="libelleDiapositive">
+          <div class="diapositive-credits__contenu">
+            <p class="diapositive-credits__titre">{{ titreDiapositive }}</p>
+            @if (credits().length > 0) {
+              <ul class="diapositive-credits__mentions">
+                @for (mention of credits(); track $index) {
+                  <li>{{ mention }}</li>
+                }
+              </ul>
+            } @else {
+              <p class="diapositive-credits__mentions">{{ aucuneMention }}</p>
+            }
+          </div>
+        </div>
       }
     </section>
   `,
@@ -80,6 +106,9 @@ export class ApercuFiche {
   readonly occupe = input(false);
   readonly retirer = output<CarteFicheDto>();
 
+  protected readonly libelleDiapositive = LIBELLE_DIAPOSITIVE_CREDITS;
+  protected readonly titreDiapositive = TITRE_DIAPOSITIVE_CREDITS;
+  protected readonly aucuneMention = AUCUNE_MENTION;
   protected readonly grille = computed(() => grilleCartes(this.cartesParPage()));
   protected readonly exclus = computed(() => new Set(this.motsExclus()));
 }

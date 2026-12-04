@@ -13,18 +13,20 @@ import {
   untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Api } from '../../api/api';
+import { Api, ApiFnRequired } from '../../api/api';
 import { apercuFiche } from '../../api/fn/fiches-resource/apercu-fiche';
+import { exporterFichePowerPoint } from '../../api/fn/fiches-resource/exporter-fiche-power-point';
 import { exporterFicheWord } from '../../api/fn/fiches-resource/exporter-fiche-word';
 import { ApercuFicheResultatDto } from '../../api/models/apercu-fiche-resultat-dto';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
+import { ExportFicheDto } from '../../api/models/export-fiche-dto';
 import { BandeauErreur } from '../../commun/bandeau-erreur/bandeau-erreur';
 import { erreurAvecCorpsLu } from '../../commun/erreurs/erreur-blob';
 import { erreurPassagere, messageErreur } from '../../commun/erreurs/message-erreur';
 import { Squelette } from '../../commun/squelette/squelette';
 import { ApercuFiche } from './apercu-fiche';
 import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
-import { ReglagesFiche, SelectionMotFiche, TriFiche } from './reglages-fiche';
+import { FormatExport, ReglagesFiche, SelectionMotFiche, TriFiche } from './reglages-fiche';
 
 /** Page ouverte sans Préparation (paramètre `preparation` absent). */
 export const MESSAGE_PREPARATION_ABSENTE =
@@ -46,8 +48,33 @@ export const ANNONCE_EXPORT_WORD = 'Fiche Word téléchargée.';
 /** Délai avant de révoquer l'URL du fichier téléchargé : la révoquer aussitôt peut annuler le téléchargement. */
 export const DELAI_REVOCATION_URL_EXPORT_MS = 10_000;
 
-/** Nom du fichier exporté quand l'en-tête `Content-Disposition` n'en donne pas. */
+/** Nom du fichier Word exporté quand l'en-tête `Content-Disposition` n'en donne pas. */
 export const NOM_FICHIER_EXPORT_PAR_DEFAUT = 'fiche.docx';
+
+/** Annonce polie d'un export PowerPoint réussi. */
+export const ANNONCE_EXPORT_POWERPOINT = 'Fiche PowerPoint téléchargée.';
+
+/** Nom du fichier PowerPoint exporté quand l'en-tête `Content-Disposition` n'en donne pas. */
+export const NOM_FICHIER_POWERPOINT_PAR_DEFAUT = 'fiche.pptx';
+
+/** Fonction générée d'un export, quel qu'en soit le format : les réglages en corps, le fichier en `Blob`. */
+type FonctionExport = ApiFnRequired<{ body: ExportFicheDto }, Blob>;
+
+/** Ce qui distingue un format d'export : la fonction générée, le nom de fichier par défaut et l'annonce du succès. */
+const EXPORTS: Readonly<
+  Record<FormatExport, { fonction: FonctionExport; nomParDefaut: string; annonce: string }>
+> = {
+  word: {
+    fonction: exporterFicheWord,
+    nomParDefaut: NOM_FICHIER_EXPORT_PAR_DEFAUT,
+    annonce: ANNONCE_EXPORT_WORD,
+  },
+  powerpoint: {
+    fonction: exporterFichePowerPoint,
+    nomParDefaut: NOM_FICHIER_POWERPOINT_PAR_DEFAUT,
+    annonce: ANNONCE_EXPORT_POWERPOINT,
+  },
+};
 
 /**
  * Nom de fichier d'un en-tête `Content-Disposition` (RFC 6266) : `filename*=UTF-8''…` décodé (accents compris), sinon
@@ -87,6 +114,11 @@ interface ErreurAffichee {
   reessayable: boolean;
 }
 
+/** Échec d'un export : son format, que « Réessayer » relance. */
+interface ErreurExport extends ErreurAffichee {
+  format: FormatExport;
+}
+
 /**
  * Génération de Fiche (story 4.1, FR-26, FR-27, UX-DR-33) : ouverte depuis une Préparation
  * (`/fiches/generer?preparation=<id>`), Réglages à gauche et Aperçu à droite. Chaque changement de tri, de cartes par
@@ -95,9 +127,10 @@ interface ErreurAffichee {
  * rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien n'est enregistré. Le
  * compteur `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce plus rien.
  *
- * « Exporter en Word » (story 4.3, FR-29) envoie les réglages du clic et télécharge le .docx sous le nom du
- * `Content-Disposition`. Un seul export à la fois ; un échec ouvre un second Bandeau, celui d'export, dont « Réessayer »
- * relit les réglages du moment. Export et Aperçu ne se relancent jamais l'un l'autre. Page quittée ou Préparation
+ * « Exporter en Word » (story 4.3, FR-29) et « Exporter en PowerPoint » (story 4.4) envoient les réglages du clic et
+ * téléchargent le .docx ou le .pptx sous le nom du `Content-Disposition`. Un seul export à la fois, tous formats
+ * confondus ; un échec ouvre un second Bandeau, celui d'export, dont « Réessayer » relance le format qui a échoué avec
+ * les réglages du moment. Export et Aperçu ne se relancent jamais l'un l'autre. Page quittée ou Préparation
  * changée pendant l'export : ni téléchargement, ni annonce, ni Bandeau.
  */
 @Component({
@@ -127,7 +160,7 @@ interface ErreurAffichee {
         <app-bandeau-erreur
           [message]="affichee.message"
           [reessayable]="affichee.reessayable && exportable()"
-          (reessayer)="exporter()"
+          (reessayer)="exporter(affichee.format)"
           (fermer)="erreurExport.set(null)"
         />
       }
@@ -147,7 +180,7 @@ interface ErreurAffichee {
             [exportable]="exportable()"
             [exportEnCours]="exportEnCours()"
             (selectionChange)="choisirMot($event)"
-            (exporter)="exporter()"
+            (exporter)="exporter($event)"
           />
           <app-apercu-fiche
             class="generation__apercu"
@@ -180,8 +213,8 @@ export class GenerationFiche {
   protected readonly tri = signal<TriFiche>('saisie');
   protected readonly cartesParPage = signal(4);
   /**
-   * Écritures et article (story 4.2) : appliqués à l'Aperçu affiché, sans le relancer ; seul l'export Word les
-   * envoie au back (story 4.3). Ni l'`effect` ni `charger()` ne les lisent ; « Réessayer » les conserve.
+   * Écritures et article (story 4.2) : appliqués à l'Aperçu affiché, sans le relancer ; seuls les exports les
+   * envoient au back (stories 4.3 et 4.4). Ni l'`effect` ni `charger()` ne les lisent ; « Réessayer » les conserve.
    */
   protected readonly ecritures = signal<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
   protected readonly afficherArticle = signal(false);
@@ -196,10 +229,10 @@ export class GenerationFiche {
    * préparation ». Fermer le Bandeau n'y change rien ; seul un Aperçu reçu l'efface.
    */
   protected readonly introuvable = signal(false);
-  /** Export Word demandé, réponse en attente : bouton indisponible, progression affichée. */
-  protected readonly exportEnCours = signal(false);
-  /** Échec du dernier export : Bandeau d'export, indépendant de celui de l'Aperçu. */
-  protected readonly erreurExport = signal<ErreurAffichee | null>(null);
+  /** Format de l'export demandé, réponse en attente : boutons indisponibles, progression affichée ; `null` sinon. */
+  protected readonly exportEnCours = signal<FormatExport | null>(null);
+  /** Échec du dernier export, avec son format : Bandeau d'export, indépendant de celui de l'Aperçu. */
+  protected readonly erreurExport = signal<ErreurExport | null>(null);
 
   /** Préparation du lien « Retour à la préparation » : aucune si elle est absente ou introuvable. */
   protected readonly lienPreparation = computed(() =>
@@ -247,7 +280,7 @@ export class GenerationFiche {
       this.preparation();
       untracked(() => {
         this.dernierExport++;
-        this.exportEnCours.set(false);
+        this.exportEnCours.set(null);
         this.erreurExport.set(null);
       });
     });
@@ -301,20 +334,22 @@ export class GenerationFiche {
   }
 
   /**
-   * « Exporter en Word » (aussi « Réessayer » du Bandeau d'export) : réglages lus au moment du clic, un seul export à la
-   * fois. Le fichier reçu est téléchargé même si un réglage a changé depuis le clic ; il ne l'est pas si la page a été
-   * quittée ou la Préparation changée.
+   * « Exporter en Word » ou « Exporter en PowerPoint » (aussi « Réessayer » du Bandeau d'export, avec le format qui a
+   * échoué) : réglages lus au moment du clic, un seul export à la fois, tous formats confondus. Le fichier reçu est
+   * téléchargé même si un réglage a changé depuis le clic ; il ne l'est pas si la page a été quittée ou la Préparation
+   * changée.
    */
-  async exporter(): Promise<void> {
+  async exporter(format: FormatExport): Promise<void> {
     const preparationId = this.preparation();
-    if (this.exportEnCours() || !preparationId || !this.exportable()) {
+    if (this.exportEnCours() !== null || !preparationId || !this.exportable()) {
       return;
     }
+    const { fonction, nomParDefaut, annonce } = EXPORTS[format];
     const numero = ++this.dernierExport;
-    this.exportEnCours.set(true);
+    this.exportEnCours.set(format);
     this.erreurExport.set(null);
     try {
-      const reponse = await this.api.invoke$Response(exporterFicheWord, {
+      const reponse = await this.api.invoke$Response(fonction, {
         body: {
           preparationId,
           tri: this.tri(),
@@ -328,18 +363,25 @@ export class GenerationFiche {
       if (!this.exportToujoursAttendu(numero, preparationId)) {
         return;
       }
-      this.telecharger(reponse.body, nomFichierExport(reponse.headers.get('Content-Disposition')));
+      this.telecharger(
+        reponse.body,
+        nomFichierExport(reponse.headers.get('Content-Disposition'), nomParDefaut),
+      );
       this.erreurExport.set(null);
-      void this.annonceur.announce(ANNONCE_EXPORT_WORD, 'polite');
+      void this.annonceur.announce(annonce, 'polite');
     } catch (erreur) {
       const lue = await erreurAvecCorpsLu(erreur);
       if (!this.exportToujoursAttendu(numero, preparationId)) {
         return;
       }
-      this.erreurExport.set({ message: messageErreur(lue), reessayable: erreurPassagere(lue) });
+      this.erreurExport.set({
+        message: messageErreur(lue),
+        reessayable: erreurPassagere(lue),
+        format,
+      });
     } finally {
       if (numero === this.dernierExport) {
-        this.exportEnCours.set(false);
+        this.exportEnCours.set(null);
       }
     }
   }

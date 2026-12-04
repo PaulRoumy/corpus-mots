@@ -53,3 +53,43 @@
   list-style: none;
   font: var(--cm-typo-fiche-credits);
 }
+
+// Vignette de la diapositive de crédits (story 4.4, UX-DR-34) : la diapositive finale du .pptx, 16:9, sous la dernière
+// page et large de la moitié d'une page ; conteneur, textes en `cqi` calibrés sur ses 960 pt. Écart connu : la
+// diapositive garde son 16:9 et réduit ses mentions (de 18 pt jusqu'à 8 pt) ; la vignette les garde à 18 pt et s'allonge
+// (`min-height`) plutôt que de les couper ou de les laisser déborder.
+.diapositive-credits {
+  container-type: inline-size;
+  align-self: flex-start;
+  width: var(--cm-largeur-diapositive-fiche);
+  aspect-ratio: var(--cm-rapport-diapositive-fiche);
+  background: var(--cm-page-export);
+  box-shadow: var(--cm-ombre-page-fiche);
+  color: var(--cm-fiche-encre);
+}
+
+.diapositive-credits__contenu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-ecart-titre-diapositive-fiche);
+  min-height: 100%;
+  padding: var(--cm-marge-diapositive-fiche);
+  font-family: var(--cm-police-fiche-script);
+}
+
+.diapositive-credits__titre {
+  margin: 0;
+  font: var(--cm-typo-diapositive-fiche-titre);
+}
+
+.diapositive-credits__mentions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--cm-typo-diapositive-fiche-credits);
+}
+
+ul.diapositive-credits__mentions li {
+  margin-bottom: var(--cm-espace-mention-diapositive-fiche);
+}

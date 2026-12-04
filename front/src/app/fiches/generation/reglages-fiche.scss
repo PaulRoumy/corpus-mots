@@ -14,6 +14,12 @@
   gap: var(--cm-espace-2);
 }
 
+.reglages__boutons-export {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-espace-2);
+}
+
 .reglages__export mat-progress-bar {
   width: 100%;
 }

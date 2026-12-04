@@ -5,7 +5,13 @@ import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { PageFicheDto } from '../../api/models/page-fiche-dto';
 import { provideIcones } from '../../commun/icones';
-import { ApercuFiche, grilleCartes } from './apercu-fiche';
+import {
+  ApercuFiche,
+  AUCUNE_MENTION,
+  grilleCartes,
+  LIBELLE_DIAPOSITIVE_CREDITS,
+  TITRE_DIAPOSITIVE_CREDITS,
+} from './apercu-fiche';
 
 function carte(forme: string, rang: number): CarteFicheDto {
   return {
@@ -122,8 +128,35 @@ describe('ApercuFiche', () => {
     expect(racine.querySelector('.page-export__credits')).toBeNull();
   });
 
+  it('Vignette : sous la dernière page, la diapositive de crédits 16:9, « Crédits » puis les mentions dans l’ordre', async () => {
+    await monter(PAGES);
+    fixture.componentRef.setInput('credits', ['Pictogramme : ARASAAC', 'Image : Roule galette']);
+    await fixture.whenStable();
+    const vignette = racine.querySelector<HTMLElement>('.diapositive-credits')!;
+    expect(vignette.getAttribute('role')).toBe('group');
+    expect(vignette.getAttribute('aria-label')).toBe(LIBELLE_DIAPOSITIVE_CREDITS);
+    expect(LIBELLE_DIAPOSITIVE_CREDITS).toBe('Diapositive de crédits (PowerPoint)');
+    expect(pages().at(-1)!.nextElementSibling).toBe(vignette);
+    expect(texte(vignette.querySelector('.diapositive-credits__titre'))).toBe(
+      TITRE_DIAPOSITIVE_CREDITS,
+    );
+    expect(TITRE_DIAPOSITIVE_CREDITS).toBe('Crédits');
+    expect([...vignette.querySelectorAll('li')].map((mention) => texte(mention))).toEqual([
+      'Pictogramme : ARASAAC',
+      'Image : Roule galette',
+    ]);
+    expect(vignette.querySelector('input, button, textarea, [contenteditable]')).toBeNull();
+
+    fixture.componentRef.setInput('credits', []);
+    await fixture.whenStable();
+    expect(texte(racine.querySelector('.diapositive-credits__mentions'))).toBe(AUCUNE_MENTION);
+    expect(AUCUNE_MENTION).toBe('Aucune mention.');
+    expect(racine.querySelectorAll('.diapositive-credits li')).toHaveLength(0);
+  });
+
   it('Sélection vide : « Aucune image » à la place des pages', async () => {
     await monter([]);
+    expect(racine.querySelector('.diapositive-credits')).toBeNull();
     expect(pages()).toHaveLength(0);
     expect(texte(racine.querySelector('app-etat-vide'))).toBe('Aucune image');
   });

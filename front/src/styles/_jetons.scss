@@ -301,6 +301,17 @@ $typographie-material: (
   --cm-typo-fiche-legende: 400 1.7cqi / 1.2 var(--cm-police-fiche-script);
   // Crédits (story 4.3) : en pied de chaque page, à 8 pt comme le pied de page du .docx.
   --cm-typo-fiche-credits: 400 1.34cqi / 1.2 var(--cm-police-fiche-script);
+  // Vignette de la diapositive de crédits (story 4.4) : 16:9 comme le .pptx (960 × 540 pt), large de la moitié d'une
+  // page. Conteneur elle aussi, calibrée sur 960 pt de large : marge de 0,6 cm (17 pt, 1,8 cqi), titre « Crédits » de
+  // 32 pt (3,3 cqi), 0,3 cm (0,9 cqi) entre le titre et les mentions, mentions de 18 pt (1,9 cqi) suivies chacune de
+  // 0,4 fois leur taille (0,75 cqi), comme la diapositive finale à sa taille de mentions la plus grande.
+  --cm-rapport-diapositive-fiche: 16 / 9;
+  --cm-largeur-diapositive-fiche: 50%;
+  --cm-marge-diapositive-fiche: 1.8cqi;
+  --cm-ecart-titre-diapositive-fiche: 0.9cqi;
+  --cm-espace-mention-diapositive-fiche: 0.75cqi;
+  --cm-typo-diapositive-fiche-titre: 400 3.3cqi / 1.2 var(--cm-police-fiche-script);
+  --cm-typo-diapositive-fiche-credits: 400 1.9cqi / 1.2 var(--cm-police-fiche-script);
   // Écritures (story 4.2) : une ligne par Écriture sous l'Image, toutes de la taille du Mot (20 pt). Les capitales sont
   // en Andika, le texte étant mis en majuscules par le code (texteEcriture), pas par CSS.
   --cm-police-fiche-cursive: #{meta.inspect($police-fiche-cursive)};

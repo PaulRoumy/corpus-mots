@@ -15,12 +15,19 @@ import { MESSAGE_RESEAU, MESSAGES_PAR_CODE } from '../../commun/erreurs/message-
 import { provideIcones } from '../../commun/icones';
 import { ExportFicheDto } from '../../api/models/export-fiche-dto';
 import {
+  AUCUNE_MENTION,
+  LIBELLE_DIAPOSITIVE_CREDITS,
+  TITRE_DIAPOSITIVE_CREDITS,
+} from './apercu-fiche';
+import {
+  ANNONCE_EXPORT_POWERPOINT,
   ANNONCE_EXPORT_WORD,
   annonceRetablissement,
   DELAI_REVOCATION_URL_EXPORT_MS,
   annonceRetrait,
   GenerationFiche,
   MESSAGE_PREPARATION_ABSENTE,
+  NOM_FICHIER_POWERPOINT_PAR_DEFAUT,
   nomFichierExport,
 } from './generation-fiche';
 
@@ -455,7 +462,7 @@ describe('GenerationFiche', () => {
     ]);
   });
 
-  describe('Export Word', () => {
+  describe('Export Word et PowerPoint', () => {
     const URL_EXPORT = '/api/fiches/export-word';
     const DISPOSITION =
       'attachment; filename="Les_animaux_de_l_ecole.docx"; filename*=UTF-8\'\'Les%20animaux%20de%20l%E2%80%99%C3%A9cole.docx';
@@ -779,7 +786,7 @@ describe('GenerationFiche', () => {
       }
       expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
       expect(bouton('Réessayer')).toBeUndefined();
-      await fixture.componentInstance.exporter();
+      await fixture.componentInstance.exporter('word');
       await stabiliser();
       serveur.expectNone(URL_EXPORT);
     });
@@ -798,6 +805,251 @@ describe('GenerationFiche', () => {
       await repondre(alphabetique);
       expect(bouton('Ordre alphabétique').getAttribute('aria-pressed')).toBe('true');
       serveur.expectNone(URL_EXPORT);
+    });
+
+    const URL_POWERPOINT = '/api/fiches/export-powerpoint';
+    const DISPOSITION_POWERPOINT =
+      'attachment; filename="Les_animaux.pptx"; filename*=UTF-8\'\'Les%20animaux%20de%20l%E2%80%99%C3%A9cole.pptx';
+    const exporterPowerPoint = () => bouton('Exporter en PowerPoint');
+    const requetePowerPoint = () => serveur.expectOne({ method: 'POST', url: URL_POWERPOINT });
+    const indisponibles = () =>
+      [exporter(), exporterPowerPoint()].map(
+        (element) => element.getAttribute('aria-disabled') === 'true',
+      );
+
+    async function reussirPowerPoint(
+      attendue: TestRequest,
+      disposition: string | null = DISPOSITION_POWERPOINT,
+    ) {
+      attendue.flush(new Blob(['pptx'], { type: 'application/octet-stream' }), {
+        headers: disposition === null ? {} : { 'Content-Disposition': disposition },
+      });
+      await stabiliser();
+    }
+
+    it('PowerPoint, export nominal : une requête avec les réglages courants, téléchargement nommé, URL révoquée, annonce', async () => {
+      await ouvrir();
+      champTitre().value = 'Les animaux de l’école';
+      champTitre().dispatchEvent(new Event('input'));
+      await cliquer(bouton('Capitales'));
+      await cliquer(interrupteur());
+      await cliquer(bouton('Retirer « four » de la fiche'));
+      await repondre(requete());
+      announce.mockClear();
+
+      await cliquer(exporterPowerPoint());
+      const attendue = requetePowerPoint();
+      serveur.expectNone(URL_EXPORT);
+      serveur.expectNone(URL_APERCU);
+      expect(attendue.request.responseType).toBe('blob');
+      expect(corpsExport(attendue)).toEqual({
+        preparationId: ID,
+        tri: 'saisie',
+        cartesParPage: 4,
+        motsExclus: [idMot('four')],
+        titre: 'Les animaux de l’école',
+        ecritures: ['capitales', 'script', 'cursive'],
+        afficherArticle: true,
+      });
+      const revocations: (() => void)[] = [];
+      const minuteur = globalThis.setTimeout;
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+        rappel: () => void,
+        delai?: number,
+        ...autres: unknown[]
+      ) => {
+        if (delai === DELAI_REVOCATION_URL_EXPORT_MS) {
+          revocations.push(rappel);
+          return 0;
+        }
+        return minuteur(rappel, delai, ...autres);
+      }) as typeof setTimeout);
+      await reussirPowerPoint(attendue);
+
+      expect(telechargements).toEqual([
+        {
+          href: 'blob:http://localhost/fiche',
+          download: 'Les animaux de l’école.pptx',
+          fichier: expect.any(Blob),
+        },
+      ]);
+      expect(revoquerUrl).not.toHaveBeenCalled();
+      expect(revocations).toHaveLength(1);
+      revocations[0]();
+      expect(revoquerUrl).toHaveBeenCalledExactlyOnceWith('blob:http://localhost/fiche');
+      expect(announce).toHaveBeenCalledExactlyOnceWith(ANNONCE_EXPORT_POWERPOINT, 'polite');
+      expect(ANNONCE_EXPORT_POWERPOINT).toBe('Fiche PowerPoint téléchargée.');
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('PowerPoint, sans `Content-Disposition` : le fichier se nomme fiche.pptx', async () => {
+      await ouvrir();
+      await cliquer(exporterPowerPoint());
+      await reussirPowerPoint(requetePowerPoint(), null);
+      expect(NOM_FICHIER_POWERPOINT_PAR_DEFAUT).toBe('fiche.pptx');
+      expect(telechargements.map((fait) => fait.download)).toEqual(['fiche.pptx']);
+    });
+
+    it('PowerPoint, progression : les deux boutons indisponibles, une seule barre « Export PowerPoint en cours », Réglages occupés', async () => {
+      await ouvrir();
+      expect(indisponibles()).toEqual([false, false]);
+
+      await cliquer(exporterPowerPoint());
+      const attendue = requetePowerPoint();
+      expect(indisponibles()).toEqual([true, true]);
+      expect(racine.querySelectorAll('mat-progress-bar')).toHaveLength(1);
+      expect(progression()?.getAttribute('aria-label')).toBe('Export PowerPoint en cours');
+      expect(reglages().getAttribute('aria-busy')).toBe('true');
+
+      await reussirPowerPoint(attendue);
+      expect(indisponibles()).toEqual([false, false]);
+      expect(progression()).toBeNull();
+      expect(reglages().hasAttribute('aria-busy')).toBe(false);
+    });
+
+    it('PowerPoint, aucune image : les deux boutons indisponibles quand tous les Mots sont décochés', async () => {
+      await ouvrir();
+      for (const forme of FORMES) {
+        await cliquer(caseMot(forme));
+        await repondre(requete());
+      }
+      expect(pages()).toHaveLength(0);
+      expect(indisponibles()).toEqual([true, true]);
+      await cliquer(exporterPowerPoint());
+      serveur.expectNone(URL_POWERPOINT);
+    });
+
+    it('Vignette : la diapositive de crédits sous la dernière page, « Aucune mention. » sans crédits, absente sans page', async () => {
+      await monter();
+      const premiere = requete();
+      premiere.flush({
+        ...resultat(corps(premiere)),
+        credits: ['Pictogramme : ARASAAC', 'Image : Roule galette'],
+      });
+      await stabiliser();
+      const vignette = () => racine.querySelector(`[aria-label="${LIBELLE_DIAPOSITIVE_CREDITS}"]`);
+      expect(pages().at(-1)!.nextElementSibling).toBe(vignette());
+      expect(texte(vignette()?.querySelector('.diapositive-credits__titre'))).toBe(
+        TITRE_DIAPOSITIVE_CREDITS,
+      );
+      expect([...vignette()!.querySelectorAll('li')].map((mention) => texte(mention))).toEqual([
+        'Pictogramme : ARASAAC',
+        'Image : Roule galette',
+      ]);
+
+      await cliquer(bouton('8'));
+      await repondre(requete());
+      expect(texte(vignette()?.querySelector('.diapositive-credits__mentions'))).toBe(
+        AUCUNE_MENTION,
+      );
+
+      for (const forme of FORMES) {
+        await cliquer(caseMot(forme));
+        await repondre(requete());
+      }
+      expect(pages()).toHaveLength(0);
+      expect(vignette()).toBeNull();
+    });
+
+    it('PowerPoint, geste concurrent : un double clic, puis Word et PowerPoint pendant l’export, ne font qu’une requête', async () => {
+      await ouvrir();
+      exporterPowerPoint().click();
+      exporterPowerPoint().click();
+      await stabiliser();
+      const attendue = requetePowerPoint();
+      await cliquer(exporter());
+      await cliquer(exporterPowerPoint());
+      serveur.expectNone(URL_EXPORT);
+      serveur.expectNone(URL_POWERPOINT);
+      await reussirPowerPoint(attendue);
+      expect(telechargements).toHaveLength(1);
+    });
+
+    it('Word puis PowerPoint pendant l’export Word : une seule requête, Word', async () => {
+      await ouvrir();
+      exporter().click();
+      exporterPowerPoint().click();
+      await stabiliser();
+      const attendue = requeteExport();
+      serveur.expectNone(URL_POWERPOINT);
+      expect(progression()?.getAttribute('aria-label')).toBe('Export Word en cours');
+      await reussir(attendue);
+      expect(telechargements.map((fait) => fait.download)).toEqual(['Les animaux de l’école.docx']);
+    });
+
+    it('PowerPoint, échec puis Réessayer : nouvel export PowerPoint avec les Écritures du moment, Bandeau fermé au succès', async () => {
+      await ouvrir();
+      await cliquer(exporterPowerPoint());
+      await echouer(requetePowerPoint());
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
+      expect(telechargements).toEqual([]);
+      expect(announce).not.toHaveBeenCalled();
+
+      await cliquer(bouton('Arial'));
+      await cliquer(bouton('Réessayer'));
+      const rejouee = requetePowerPoint();
+      serveur.expectNone(URL_EXPORT);
+      expect(bandeaux()).toEqual([]);
+      expect(corpsExport(rejouee).ecritures).toEqual(['script', 'cursive', 'arial']);
+      await reussirPowerPoint(rejouee);
+      expect(bandeaux()).toEqual([]);
+      expect(telechargements).toHaveLength(1);
+      expect(announce).toHaveBeenCalledExactlyOnceWith(ANNONCE_EXPORT_POWERPOINT, 'polite');
+    });
+
+    it('Word échoue, puis « Exporter en PowerPoint » : Bandeau fermé, export PowerPoint, nom .pptx et annonce PowerPoint', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      await echouer(requeteExport());
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
+
+      await cliquer(exporterPowerPoint());
+      const attendue = requetePowerPoint();
+      serveur.expectNone(URL_EXPORT);
+      expect(bandeaux()).toEqual([]);
+      await reussirPowerPoint(attendue, null);
+      expect(bandeaux()).toEqual([]);
+      expect(telechargements.map((fait) => fait.download)).toEqual([
+        NOM_FICHIER_POWERPOINT_PAR_DEFAUT,
+      ]);
+      expect(announce).toHaveBeenCalledExactlyOnceWith(ANNONCE_EXPORT_POWERPOINT, 'polite');
+    });
+
+    it('PowerPoint, refus : 404 en Blob, Bandeau sans « Réessayer »', async () => {
+      await ouvrir();
+      await cliquer(exporterPowerPoint());
+      await echouer(requetePowerPoint(), 'ressource.introuvable', 404);
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['ressource.introuvable']]);
+      expect(bouton('Réessayer')).toBeUndefined();
+    });
+
+    it('PowerPoint, page quittée pendant l’export : ni téléchargement, ni annonce, ni Bandeau', async () => {
+      await ouvrir();
+      await cliquer(exporterPowerPoint());
+      const attendue = requetePowerPoint();
+      fixture.destroy();
+      attendue.flush(corpsErreur('erreur.interne'), { status: 500, statusText: 'Erreur' });
+      await tour();
+      await tour();
+      expect(telechargements).toEqual([]);
+      expect(announce).not.toHaveBeenCalled();
+      expect(racine.querySelector('app-bandeau-erreur')).toBeNull();
+    });
+
+    it('PowerPoint, Préparation changée pendant l’export : ni téléchargement, ni annonce, boutons de nouveau disponibles', async () => {
+      await ouvrir();
+      await cliquer(exporterPowerPoint());
+      const succes = requetePowerPoint();
+      fixture.componentRef.setInput('preparation', '0190f0a0-0000-7000-8000-00000000d002');
+      await stabiliser();
+      expect(indisponibles()).toEqual([false, false]);
+      expect(progression()).toBeNull();
+      await repondre(requete());
+      await reussirPowerPoint(succes);
+      expect(telechargements).toEqual([]);
+      expect(announce).not.toHaveBeenCalled();
+      expect(bandeaux()).toEqual([]);
+      expect(indisponibles()).toEqual([false, false]);
     });
   });
 });

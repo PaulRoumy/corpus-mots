@@ -39,6 +39,20 @@ export const CHOIX_TRI: readonly { valeur: TriFiche; libelle: string }[] = [
 /** Nombres de cartes par page proposés. */
 export const CHOIX_CARTES_PAR_PAGE: readonly number[] = [1, 2, 4, 6, 8];
 
+/** Format d'export d'une Fiche : .docx (imprimer) ou .pptx (projeter). */
+export type FormatExport = 'word' | 'powerpoint';
+
+/** Nom du format, dans les libellés des boutons et de la progression. */
+export const LIBELLES_FORMAT_EXPORT: Readonly<Record<FormatExport, string>> = {
+  word: 'Word',
+  powerpoint: 'PowerPoint',
+};
+
+/** Nom de la progression d'un export : « Export PowerPoint en cours ». */
+export function libelleProgressionExport(format: FormatExport): string {
+  return `Export ${LIBELLES_FORMAT_EXPORT[format]} en cours`;
+}
+
 /** Mot coché ou décoché dans la liste des Mots. */
 export interface SelectionMotFiche {
   motPreparationId: string;
@@ -49,9 +63,11 @@ export interface SelectionMotFiche {
  * Réglages de Fiche (story 4.1, UX-DR-33), à gauche de la Génération de Fiche : titre, Écritures en puces de choix
  * multiple avec « Sans texte » et l'interrupteur « Afficher l'article » (story 4.2), tri et cartes par page en puces
  * de choix unique, une case par Mot. « Sans texte » rend les autres Écritures et l'interrupteur indisponibles.
- * En tête, « Exporter en Word » (story 4.3) : indisponible sans carte ou pendant un export, qu'une barre de progression
- * indéterminée accompagne (Réglages `aria-busy`). Le bouton reste focalisable (`disabledInteractive`), son état exposé
- * par `aria-disabled`. Entrées et sorties seulement, sans appel HTTP : la page relance l'Aperçu et exporte.
+ * En tête, « Exporter en Word » (story 4.3, bouton plein) et « Exporter en PowerPoint » (story 4.4, bouton tonal), côte
+ * à côte : tous deux indisponibles sans carte ou pendant un export, quel qu'en soit le format, qu'une barre de
+ * progression indéterminée nommée d'après ce format accompagne (Réglages `aria-busy`). Les boutons restent focalisables
+ * (`disabledInteractive`), leur état exposé par `aria-disabled`. Entrées et sorties seulement, sans appel HTTP : la
+ * page relance l'Aperçu et exporte.
  */
 @Component({
   selector: 'app-reglages-fiche',
@@ -70,21 +86,32 @@ export interface SelectionMotFiche {
     <section
       class="reglages"
       aria-labelledby="reglages-titre"
-      [attr.aria-busy]="exportEnCours() ? 'true' : null"
+      [attr.aria-busy]="exportEnCours() !== null ? 'true' : null"
     >
       <h2 id="reglages-titre" class="cm-visuellement-masque">Réglages</h2>
       <div class="reglages__export">
-        <button
-          matButton="filled"
-          type="button"
-          disabledInteractive
-          [disabled]="exportIndisponible()"
-          (click)="demanderExport()"
-        >
-          Exporter en Word
-        </button>
-        @if (exportEnCours()) {
-          <mat-progress-bar mode="indeterminate" aria-label="Export Word en cours" />
+        <div class="reglages__boutons-export">
+          <button
+            matButton="filled"
+            type="button"
+            disabledInteractive
+            [disabled]="exportIndisponible()"
+            (click)="demanderExport('word')"
+          >
+            Exporter en Word
+          </button>
+          <button
+            matButton="tonal"
+            type="button"
+            disabledInteractive
+            [disabled]="exportIndisponible()"
+            (click)="demanderExport('powerpoint')"
+          >
+            Exporter en PowerPoint
+          </button>
+        </div>
+        @if (exportEnCours(); as format) {
+          <mat-progress-bar mode="indeterminate" [attr.aria-label]="libelleProgression(format)" />
         }
       </div>
       <mat-form-field class="reglages__titre" subscriptSizing="dynamic">
@@ -217,9 +244,10 @@ export class ReglagesFiche {
   readonly selectionChange = output<SelectionMotFiche>();
   /** Faux sans carte à exporter (aucune page, ou tous les Mots décochés). */
   readonly exportable = input(false);
-  readonly exportEnCours = input(false);
-  /** Clic sur « Exporter en Word » disponible. */
-  readonly exporter = output<void>();
+  /** Format de l'export en cours, `null` sans export : il nomme la progression. */
+  readonly exportEnCours = input<FormatExport | null>(null);
+  /** Clic sur un bouton d'export disponible, avec son format. */
+  readonly exporter = output<FormatExport>();
 
   protected readonly choixTri = CHOIX_TRI;
   protected readonly choixCartesParPage = CHOIX_CARTES_PAR_PAGE;
@@ -229,7 +257,7 @@ export class ReglagesFiche {
 
   protected readonly sansTexte = computed(() => this.ecritures().length === 0);
   protected readonly exportIndisponible = computed(
-    () => !this.exportable() || this.exportEnCours(),
+    () => !this.exportable() || this.exportEnCours() !== null,
   );
 
   private readonly boutonSansTexte =
@@ -248,10 +276,14 @@ export class ReglagesFiche {
   }
 
   /** Un bouton `disabledInteractive` reçoit encore les clics : indisponible, il n'émet rien. */
-  protected demanderExport(): void {
+  protected demanderExport(format: FormatExport): void {
     if (!this.exportIndisponible()) {
-      this.exporter.emit();
+      this.exporter.emit(format);
     }
+  }
+
+  protected libelleProgression(format: FormatExport): string {
+    return libelleProgressionExport(format);
   }
 
   protected basculerSansTexte(): EcritureFiche[] {

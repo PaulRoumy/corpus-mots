@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MotFicheDto } from '../../api/models/mot-fiche-dto';
 import { provideIcones } from '../../commun/icones';
-import { ReglagesFiche, SelectionMotFiche } from './reglages-fiche';
+import { FormatExport, ReglagesFiche, SelectionMotFiche } from './reglages-fiche';
 
 const LOUP = '0190f0a0-0000-7000-8000-0000000f0001';
 const FOUR = '0190f0a0-0000-7000-8000-0000000f0002';
@@ -196,11 +196,12 @@ describe('ReglagesFiche', () => {
   });
 
   const exporter = () => bouton('Exporter en Word');
+  const exporterPowerPoint = () => bouton('Exporter en PowerPoint');
   const section = () => racine.querySelector('section')!;
 
   it('Exporter en Word : en tête des Réglages, avant le titre, indisponible sans carte', async () => {
-    const demandes: void[] = [];
-    fixture.componentInstance.exporter.subscribe(() => demandes.push(undefined));
+    const demandes: FormatExport[] = [];
+    fixture.componentInstance.exporter.subscribe((format) => demandes.push(format));
     expect(section().querySelector('button')).toBe(exporter());
     expect(
       exporter().compareDocumentPosition(champTitre()) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -213,17 +214,17 @@ describe('ReglagesFiche', () => {
     await fixture.whenStable();
     expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
     exporter().click();
-    expect(demandes).toHaveLength(1);
+    expect(demandes).toEqual(['word']);
   });
 
   it('Export en cours : bouton indisponible, progression indéterminée nommée, Réglages occupés', async () => {
-    const demandes: void[] = [];
-    fixture.componentInstance.exporter.subscribe(() => demandes.push(undefined));
+    const demandes: FormatExport[] = [];
+    fixture.componentInstance.exporter.subscribe((format) => demandes.push(format));
     fixture.componentRef.setInput('exportable', true);
     expect(section().hasAttribute('aria-busy')).toBe(false);
     expect(racine.querySelector('mat-progress-bar')).toBeNull();
 
-    fixture.componentRef.setInput('exportEnCours', true);
+    fixture.componentRef.setInput('exportEnCours', 'word');
     await fixture.whenStable();
     expect(exporter().getAttribute('aria-disabled')).toBe('true');
     expect(section().getAttribute('aria-busy')).toBe('true');
@@ -234,24 +235,72 @@ describe('ReglagesFiche', () => {
     exporter().click();
     expect(demandes).toHaveLength(0);
 
-    fixture.componentRef.setInput('exportEnCours', false);
+    fixture.componentRef.setInput('exportEnCours', null);
     await fixture.whenStable();
     expect(racine.querySelector('mat-progress-bar')).toBeNull();
     expect(section().hasAttribute('aria-busy')).toBe(false);
   });
 
-  it('Clavier : le bouton reste focalisable, indisponible ou non', async () => {
+  it('Clavier : les deux boutons restent focalisables, indisponibles ou non, leur état exposé', async () => {
     document.body.appendChild(racine);
     try {
-      exporter().focus();
-      expect(document.activeElement).toBe(exporter());
-      expect(exporter().disabled).toBe(false);
+      for (const element of [exporter(), exporterPowerPoint()]) {
+        element.focus();
+        expect(document.activeElement).toBe(element);
+        expect(element.disabled).toBe(false);
+        expect(element.getAttribute('aria-disabled')).toBe('true');
+      }
       fixture.componentRef.setInput('exportable', true);
-      fixture.componentRef.setInput('exportEnCours', true);
       await fixture.whenStable();
-      expect(document.activeElement).toBe(exporter());
+      for (const element of [exporter(), exporterPowerPoint()]) {
+        expect(element.getAttribute('aria-disabled')).not.toBe('true');
+      }
+      for (const format of ['powerpoint', 'word'] as const) {
+        fixture.componentRef.setInput('exportEnCours', format);
+        await fixture.whenStable();
+        for (const element of [exporter(), exporterPowerPoint()]) {
+          element.focus();
+          expect(document.activeElement).toBe(element);
+          expect(element.disabled).toBe(false);
+          expect(element.getAttribute('aria-disabled')).toBe('true');
+        }
+      }
     } finally {
       racine.remove();
     }
+  });
+
+  it('Exporter en PowerPoint : bouton tonal à côté du bouton plein « Exporter en Word », émet son format', async () => {
+    const demandes: FormatExport[] = [];
+    fixture.componentInstance.exporter.subscribe((format) => demandes.push(format));
+    const boutons = [...section().querySelectorAll('.reglages__export button')];
+    expect(boutons).toEqual([exporter(), exporterPowerPoint()]);
+    expect(exporter().getAttribute('matButton')).toBe('filled');
+    expect(exporterPowerPoint().getAttribute('matButton')).toBe('tonal');
+    exporterPowerPoint().click();
+    expect(demandes).toEqual([]);
+
+    fixture.componentRef.setInput('exportable', true);
+    await fixture.whenStable();
+    exporterPowerPoint().click();
+    exporter().click();
+    expect(demandes).toEqual(['powerpoint', 'word']);
+  });
+
+  it('Export PowerPoint en cours : les deux boutons indisponibles, une seule progression « Export PowerPoint en cours »', async () => {
+    const demandes: FormatExport[] = [];
+    fixture.componentInstance.exporter.subscribe((format) => demandes.push(format));
+    fixture.componentRef.setInput('exportable', true);
+    fixture.componentRef.setInput('exportEnCours', 'powerpoint');
+    await fixture.whenStable();
+    expect(exporter().getAttribute('aria-disabled')).toBe('true');
+    expect(exporterPowerPoint().getAttribute('aria-disabled')).toBe('true');
+    expect(section().getAttribute('aria-busy')).toBe('true');
+    const progressions = racine.querySelectorAll('mat-progress-bar');
+    expect(progressions).toHaveLength(1);
+    expect(progressions[0].getAttribute('aria-label')).toBe('Export PowerPoint en cours');
+    exporter().click();
+    exporterPowerPoint().click();
+    expect(demandes).toEqual([]);
   });
 });
