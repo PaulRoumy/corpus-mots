@@ -31,10 +31,10 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Fiches de cartes (story 4.1) : le calcul unique de la composition d'une Fiche, que reprennent l'Aperçu et les
- * exports (AD-12, UX-DR-34). Rien n'est stocké. La Préparation et ses Mots sont lus par {@link PreparationsService}
- * (AD-1), qui répond {@code 404 ressource.introuvable} pour la Préparation d'un collègue ; les Images arrivent telles
- * que {@code vocabulaire} les montre à l'enseignant courant, sans autre filtre ici (AD-2).
+ * Fiches de cartes (story 4.1) et listes illustrées (story 4.5) : le calcul unique de la composition d'une Fiche, que
+ * reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Rien n'est stocké. La Préparation et ses Mots sont lus par
+ * {@link PreparationsService} (AD-1), qui répond {@code 404 ressource.introuvable} pour la Préparation d'un collègue ;
+ * les Images arrivent telles que {@code vocabulaire} les montre à l'enseignant courant, sans autre filtre ici (AD-2).
  */
 @ApplicationScoped
 public class Fiches {
@@ -43,6 +43,9 @@ public class Fiches {
 
     /** Nombres de cartes par page possibles (grilles A4 portrait 1×1, 1×2, 2×2, 2×3, 2×4). */
     static final Set<Integer> CARTES_PAR_PAGE = Set.of(1, 2, 4, 6, 8);
+
+    /** Nombre fixe de lignes (de Mots) par page d'une liste illustrée (décision 2a de Paul, story 4.5). */
+    static final int LIGNES_PAR_PAGE_LISTE = 8;
 
     /** Valeur de {@code ImageVue.aRemplacer} pour une Image supprimée (renvoyée à partir de l'Epic 6). */
     static final String SUPPRIMEE = "supprimee";
@@ -72,7 +75,9 @@ public class Fiches {
     EnseignantCourant enseignantCourant;
 
     /**
-     * Aperçu de la Fiche de cartes de la Préparation {@code commande.preparationId()} de l'enseignant courant.
+     * Aperçu de la Fiche (cartes ou liste illustrée) de la Préparation {@code commande.preparationId()} de l'enseignant
+     * courant. Un Modèle {@code null} vaut {@link ModeleFiche#CARTES} ; une valeur inconnue est refusée en amont par la
+     * ressource ({@code 400 requete.invalide}). Dans une liste illustrée, chaque ligne est une carte de l'Aperçu.
      *
      * @throws ErreurMetier {@code 400 requete.invalide} si la Préparation ou le tri manquent, ou si le nombre de
      *         cartes par page n'est pas 1, 2, 4, 6 ou 8 ; {@code 404 ressource.introuvable} si la Préparation n'existe
@@ -83,40 +88,42 @@ public class Fiches {
         valider(commande);
         PreparationVue preparation = preparations.lire(commande.preparationId());
         List<MotPreparationVue> mots = preparations.motsDe(commande.preparationId());
-        ApercuFicheVue fiche = composer(preparation.titreAlbum(), mots, commande.tri(), commande.cartesParPage(),
-                commande.motsExclus() == null ? List.of() : commande.motsExclus());
+        ApercuFicheVue fiche = composer(preparation.titreAlbum(), mots, commande.tri(), commande.modele(),
+                commande.cartesParPage(), commande.motsExclus() == null ? List.of() : commande.motsExclus());
         return fiche.avecCredits(CreditsFiche.mentions(cartesIdentite(fiche).values()));
     }
 
     /**
-     * Export Word de la Fiche de cartes (story 4.3) : la composition de l'Aperçu ({@link #apercu}, mêmes cartes, même
-     * ordre, mêmes pages et mêmes crédits), écrite en .docx par {@link ExportWord}, en une requête et sans rien stocker
-     * (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx
-     * ne tient aucune connexion. Les fichiers des Images ne sont lus que par {@link FichiersImages#lire} en taille {@code GRANDE} ; un
-     * fichier illisible donne un cadre vide sans légende.
+     * Export Word de la Fiche, cartes (story 4.3) ou liste illustrée (story 4.5) : la composition de l'Aperçu
+     * ({@link #apercu}, mêmes cartes, même ordre, mêmes pages et mêmes crédits), écrite en .docx par {@link ExportWord},
+     * une grille de cartes ou un tableau de liste par page, en une requête et sans rien stocker (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx
+     * ne tient aucune connexion. Les fichiers des Images ne sont lus que par {@link FichiersImages#lire} en taille
+     * {@code GRANDE} ; un fichier illisible donne un cadre vide sans légende.
      *
      * @throws ErreurMetier les refus de {@link #apercu} ; {@code 400 requete.invalide} si les Écritures ou
      *         l'affichage de l'article manquent, ou si le titre dépasse {@value #LONGUEUR_MAX_TITRE} caractères
      */
     public FichierFicheVue exporterWord(ExportFicheCommande commande) {
         Export export = preparerExport(commande);
-        byte[] octets = ExportWord.generer(new ExportWord.Contenu(export.titre(), export.fiche().pages(),
-                commande.reglages().cartesParPage(), export.ecritures(), commande.afficherArticle(),
-                export.fichiers(), export.fiche().credits()));
+        byte[] octets = ExportWord.generer(new ExportWord.Contenu(export.titre(), commande.reglages().modele(),
+                export.fiche().pages(), commande.reglages().cartesParPage(), export.ecritures(),
+                commande.afficherArticle(), export.fichiers(), export.fiche().credits()));
         return new FichierFicheVue(nomFichier(export.titre()) + ".docx", FichierFicheVue.TYPE_DOCX, octets);
     }
 
     /**
-     * Export PowerPoint de la Fiche de cartes (story 4.4) : la composition de l'Aperçu (mêmes cartes, même ordre, mêmes
-     * crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte par diapositive ; mêmes validations, mêmes refus
-     * et même lecture des fichiers que {@link #exporterWord}. Le nombre de cartes par page est validé mais sans effet.
+     * Export PowerPoint de la Fiche (story 4.4, liste illustrée en 4.5) : la composition de l'Aperçu (mêmes cartes, même ordre, mêmes
+     * crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte par diapositive pour le Modèle « cartes », une
+     * page par diapositive pour la liste illustrée (story 4.5) ; mêmes validations, mêmes refus et même lecture des
+     * fichiers que {@link #exporterWord}. Le nombre de cartes par page est validé mais sans effet.
      *
      * @throws ErreurMetier les refus de {@link #exporterWord}
      */
     public FichierFicheVue exporterPowerPoint(ExportFicheCommande commande) {
         Export export = preparerExport(commande);
-        byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(export.titre(), export.fiche().pages(),
-                export.ecritures(), commande.afficherArticle(), export.fichiers(), export.fiche().credits()));
+        byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(export.titre(),
+                commande.reglages().modele(), export.fiche().pages(), export.ecritures(), commande.afficherArticle(),
+                export.fichiers(), export.fiche().credits()));
         return new FichierFicheVue(nomFichier(export.titre()) + ".pptx", FichierFicheVue.TYPE_PPTX, octets);
     }
 
@@ -204,13 +211,15 @@ public class Fiches {
 
     /**
      * Composition de la Fiche : exclut les Mots {@code exclus} (identifiants inconnus ou nuls ignorés), trie les autres,
-     * transforme chacun en carte et découpe en pages de {@code cartesParPage} cartes. Seules les cartes retenues
+     * transforme chacun en carte et découpe en pages de {@code cartesParPage} cartes pour le Modèle « cartes », de
+     * {@value #LIGNES_PAR_PAGE_LISTE} cartes (une par ligne) pour la liste illustrée. Seules les cartes retenues
      * comptent dans {@code nombreImagesSupprimees}.
      *
      * @param mots Mots de la Préparation dans l'ordre de saisie
      */
-    static ApercuFicheVue composer(String titre, List<MotPreparationVue> mots, TriFiche tri, int cartesParPage,
-            Collection<UUID> exclus) {
+    static ApercuFicheVue composer(String titre, List<MotPreparationVue> mots, TriFiche tri, ModeleFiche modele,
+            int cartesParPage, Collection<UUID> exclus) {
+        int parPage = modele == ModeleFiche.LISTE ? LIGNES_PAR_PAGE_LISTE : cartesParPage;
         Set<UUID> exclusion = exclus.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         List<MotFicheVue> motsFiche = mots.stream()
                 .map(mot -> new MotFicheVue(mot.id(), mot.forme(), !exclusion.contains(mot.id())))
@@ -221,9 +230,9 @@ public class Fiches {
                 .map(Fiches::carte)
                 .toList();
         List<PageFicheVue> pages = new ArrayList<>();
-        for (int debut = 0; debut < cartes.size(); debut += cartesParPage) {
+        for (int debut = 0; debut < cartes.size(); debut += parPage) {
             pages.add(new PageFicheVue(pages.size() + 1,
-                    cartes.subList(debut, Math.min(debut + cartesParPage, cartes.size()))));
+                    cartes.subList(debut, Math.min(debut + parPage, cartes.size()))));
         }
         int supprimees = (int) cartes.stream().filter(carte -> carte.cadreVide() == CadreVideFiche.IMAGE_SUPPRIMEE)
                 .count();

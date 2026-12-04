@@ -26,6 +26,11 @@ final class MiseEnFormeFiche {
     /** Légende du cadre vide d'une Image supprimée, comme dans l'Aperçu. */
     static final String LEGENDE_IMAGE_SUPPRIMEE = "image supprimée";
 
+    /** Estimation prudente de la largeur moyenne d'un caractère, en fraction de la taille de police. */
+    static final double CHASSE = 0.6;
+    /** Estimation plus large pour les capitales (Andika en majuscules) et la cursive (Playwrite FR Moderne). */
+    static final double CHASSE_LARGE = 0.75;
+
     /** Caractères de contrôle interdits en XML 1.0. */
     private static final String CONTROLES_INTERDITS = "[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]";
 
@@ -60,6 +65,24 @@ final class MiseEnFormeFiche {
             case CURSIVE -> POLICE_CURSIVE;
             case ARIAL -> POLICE_ARIAL;
         };
+    }
+
+    /**
+     * Largeur estimée de la ligne d'Écriture la plus large de la Fiche, en multiples de la taille de police
+     * ({@value #CHASSE} em par caractère, {@value #CHASSE_LARGE} em en capitales et en cursive) ; 0 sans ligne.
+     */
+    static double plusLongueLigne(List<CarteFicheVue> cartes, List<EcritureFiche> ecritures, boolean afficherArticle) {
+        return cartes.stream()
+                .flatMap(carte -> ecritures.stream().map(ecriture -> largeurEstimee(EcrituresFiche.texte(
+                        carte.forme(), carte.article(), ecriture, afficherArticle), ecriture)))
+                .mapToDouble(Double::doubleValue).max().orElse(0);
+    }
+
+    /** Largeur estimée d'une ligne, en multiples de la taille de police. */
+    private static double largeurEstimee(String texte, EcritureFiche ecriture) {
+        double chasse = ecriture == EcritureFiche.CAPITALES || ecriture == EcritureFiche.CURSIVE ? CHASSE_LARGE
+                : CHASSE;
+        return texte.codePointCount(0, texte.length()) * chasse;
     }
 
     /** Texte sans caractère de contrôle interdit en XML, qu'un fichier Office ne peut pas contenir. */

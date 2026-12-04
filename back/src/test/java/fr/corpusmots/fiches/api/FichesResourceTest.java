@@ -73,7 +73,9 @@ import org.junit.jupiter.api.Test;
  * ne renvoie qu'à partir de l'Epic 6) et le dimensionnement des Images sont couverts sans base par
  * {@code ExportWordTest}. {@code POST /fiches/export-powerpoint} (story 4.4, partie 1) : une ligne de test par ligne de
  * la matrice, avec relecture du .pptx par POI ; la légende « image supprimée », le dimensionnement des Images et l'en-tête
- * EOT des polices sont couverts sans base par {@code ExportPowerPointTest}.
+ * EOT des polices sont couverts sans base par {@code ExportPowerPointTest}. Liste illustrée (story 4.5, partie 1) : une
+ * ligne de test par ligne de la matrice, avec relecture du .docx et du .pptx par POI ; la mise en page fine de la liste
+ * est couverte sans base par {@code ExportWordTest} et {@code ExportPowerPointTest}.
  */
 @QuarkusTest
 @TestSecurity(user = FichesResourceTest.CLAIRE)
@@ -760,6 +762,289 @@ class FichesResourceTest {
         }
     }
 
+    // --- Story 4.5, partie 1 : liste illustrée ---
+
+    private static final String WORD = "/api/fiches/export-word";
+    private static final String POWERPOINT = "/api/fiches/export-powerpoint";
+
+    @Test
+    void sansModeleLApercuEtLesExportsSontCeuxDesCartes() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(40, 30));
+        ajouter("four");
+        ajouter("ours");
+
+        String sans = apercu(null, preparation, "saisie", 2, List.of()).statusCode(200).extract().asString();
+        String cartes = apercu("cartes", preparation, "saisie", 2, List.of()).statusCode(200).extract().asString();
+        assertEquals(sans, cartes);
+        try (XWPFDocument sansModele = docx(exporter(WORD, null, preparation, "saisie", 2, List.of(), "t",
+                List.of("script"), false));
+                XWPFDocument avecCartes = docx(exporter(WORD, "cartes", preparation, "saisie", 2, List.of(), "t",
+                        List.of("script"), false))) {
+            assertEquals(2, avecCartes.getTables().size());
+            assertEquals(sansModele.getTables().size(), avecCartes.getTables().size());
+            assertEquals(lignes(sansModele), lignes(avecCartes));
+            assertEquals(4, avecCartes.getTables().get(0).getRows().size());
+        }
+        try (XMLSlideShow sansModele = pptx(exporter(POWERPOINT, null, preparation, "saisie", 2, List.of(), "t",
+                List.of("script"), false));
+                XMLSlideShow avecCartes = pptx(exporter(POWERPOINT, "cartes", preparation, "saisie", 2, List.of(),
+                        "t", List.of("script"), false))) {
+            assertEquals(5, avecCartes.getSlides().size());
+            assertEquals(sansModele.getSlides().size(), avecCartes.getSlides().size());
+        }
+    }
+
+    @Test
+    void lApercuDeListeDonneDesPagesDeHuitDansLOrdreDuTriEtLesCreditsDesCartes() {
+        illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(40, 30));
+        illustrer("renard", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC", "Sergio Palao", null,
+                FichiersDeTest.png(30, 40));
+        List.of("ane", "four", "ours", "lapin", "galette", "chat", "vache", "biche").forEach(this::ajouter);
+
+        ValidatableResponse liste = apercu("liste", preparation, "alphabetique", 4, List.of()).statusCode(200)
+                .body("pages", hasSize(2))
+                .body("pages.numero", contains(1, 2))
+                .body("pages[0].cartes.forme", contains("ane", "biche", "chat", "four", "galette", "lapin", "loup",
+                        "ours"))
+                .body("pages[1].cartes.forme", contains("renard", "vache"));
+        List<String> credits = apercu("cartes", preparation, "alphabetique", 4, List.of()).statusCode(200)
+                .body("pages", hasSize(3))
+                .extract().jsonPath().getList("credits", String.class);
+        assertEquals(List.of(ARASAAC, "Photos : Claire M.", SA), credits);
+        assertEquals(credits, liste.extract().jsonPath().getList("credits", String.class));
+    }
+
+    @Test
+    void lesCartesParPageSontSansEffetSurLaListe() {
+        for (int numero = 0; numero < 10; numero++) {
+            ajouter("mot" + numero);
+        }
+
+        String parUne = apercu("liste", preparation, "saisie", 1, List.of()).statusCode(200)
+                .body("pages", hasSize(2)).extract().jsonPath().prettify();
+        String parHuit = apercu("liste", preparation, "saisie", 8, List.of()).statusCode(200)
+                .extract().jsonPath().prettify();
+        assertEquals(parUne, parHuit);
+    }
+
+    @Test
+    void laListeEnWordDonneUnTableauDeDeuxColonnesParPageAvecImagesEcrituresEtCredits() throws IOException {
+        for (int numero = 0; numero < 10; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.png(40 + numero, 30));
+        }
+
+        Response reponse = exporter(WORD, "liste", preparation, "saisie", 4, List.of(), "Ma liste",
+                List.of("script", "cursive"), false);
+
+        reponse.then().statusCode(200)
+                .header("Content-Disposition", startsWith("attachment; filename=\"Ma liste.docx\""));
+        try (XWPFDocument docx = docx(reponse)) {
+            assertEquals("Ma liste", docx.getParagraphs().get(0).getText());
+            assertEquals(2, docx.getTables().size());
+            assertEquals(8, docx.getTables().get(0).getRows().size());
+            assertEquals(2, docx.getTables().get(1).getRows().size());
+            List<String> droite = new ArrayList<>();
+            int images = 0;
+            for (XWPFTable tableau : docx.getTables()) {
+                images += images(tableau);
+                for (XWPFTableRow rangee : tableau.getRows()) {
+                    assertEquals(2, rangee.getTableCells().size());
+                    assertEquals("", rangee.getCell(0).getText());
+                    XWPFTableCell texte = rangee.getCell(1);
+                    texte.getParagraphs().forEach(paragraphe -> droite.add(paragraphe.getText()));
+                    assertEquals(List.of("Andika", "Playwrite FR Moderne"), texte.getParagraphs().stream()
+                            .map(paragraphe -> paragraphe.getRuns().get(0).getFontFamily()).toList());
+                }
+            }
+            assertEquals(10, images);
+            assertEquals(List.of("mot0", "mot0", "mot1", "mot1", "mot2", "mot2", "mot3", "mot3", "mot4", "mot4",
+                    "mot5", "mot5", "mot6", "mot6", "mot7", "mot7", "mot8", "mot8", "mot9", "mot9"), droite);
+            assertEquals(List.of("Photos : Claire M."), pied(docx));
+        }
+    }
+
+    @Test
+    void laListeEnPowerPointDonneTitrePagesEtCredits() throws IOException {
+        for (int numero = 0; numero < 10; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.png(40 + numero, 30));
+        }
+
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 4, List.of(), "Ma liste",
+                List.of("script", "cursive"), false))) {
+            List<XSLFSlide> diapositives = pptx.getSlides();
+            assertEquals(4, diapositives.size());
+            assertEquals(List.of("Ma liste"), textesPptx(diapositives.get(0)));
+            assertEquals(8, imagesPptx(diapositives.get(1)));
+            assertEquals(2, imagesPptx(diapositives.get(2)));
+            assertEquals(16, zonesDeTexte(diapositives.get(1)));
+            assertEquals(4, zonesDeTexte(diapositives.get(2)));
+            assertEquals(List.of("mot8", "mot8", "mot9", "mot9"), textesPptx(diapositives.get(2)));
+            assertEquals(List.of("Photos : Claire M."), creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void laListeSansTexteNaQueSesImagesEtLesCapitalesEcriventLArticle() throws IOException {
+        ajouter("l'arbre");
+
+        try (XWPFDocument docx = docx(exporter(WORD, "liste", preparation, "saisie", 4, List.of(), "t", List.of(),
+                true))) {
+            assertEquals(List.of(), lignes(docx));
+            assertEquals(1, docx.getTables().get(0).getRows().size());
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 4, List.of(), "t",
+                List.of(), true))) {
+            assertEquals(0, zonesDeTexte(pptx.getSlides().get(1)));
+        }
+        try (XWPFDocument docx = docx(exporter(WORD, "liste", preparation, "saisie", 4, List.of(), "t",
+                List.of("capitales"), true))) {
+            assertEquals(List.of("L'ARBRE"), lignes(docx));
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 4, List.of(), "t",
+                List.of("capitales"), true))) {
+            assertEquals(List.of("L'ARBRE"), textesPptx(pptx.getSlides().get(1)));
+        }
+    }
+
+    @Test
+    void dansLaListeUnMotAIllustrerEtUnFichierIllisibleDonnentUnCadreVide() throws IOException {
+        ajouter("four");
+        UUID image = illustrer("loup", CLAIRE, "privee", "image_libre", "cc0_domaine_public", "x", "x", null,
+                FichiersDeTest.png(20, 20)).imageId();
+        QuarkusTransaction.requiringNew().run(() -> entityManager
+                .createNativeQuery("delete from image_fichier where image_id = :id")
+                .setParameter("id", image).executeUpdate());
+
+        try (XWPFDocument docx = docx(exporter(WORD, "liste", preparation, "saisie", 4, List.of(), "t",
+                List.of("script"), false))) {
+            XWPFTable tableau = docx.getTables().get(0);
+            for (XWPFTableRow rangee : tableau.getRows()) {
+                assertTrue(borde(rangee.getCell(0)));
+                assertEquals("", rangee.getCell(0).getText());
+            }
+            assertEquals(0, images(tableau));
+            assertEquals(List.of("four", "loup"), lignes(docx));
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 4, List.of(), "t",
+                List.of("script"), false))) {
+            XSLFSlide page = pptx.getSlides().get(1);
+            List<XSLFShape> cadres = page.getShapes().stream()
+                    .filter(forme -> forme instanceof XSLFAutoShape && !(forme instanceof XSLFTextBox)).toList();
+            assertEquals(2, cadres.size());
+            assertTrue(cadres.stream().allMatch(cadre -> ((XSLFAutoShape) cadre).getLineColor() != null));
+            assertEquals(0, imagesPptx(page));
+            assertEquals(List.of("four", "loup"), textesPptx(page));
+        }
+    }
+
+    @Test
+    void dansLaListeUnMotExcluNAniLigneNiMention() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(20, 20));
+        String exclu = illustrer("renard", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC",
+                "Sergio Palao", null, FichiersDeTest.png(30, 20)).motPreparationId();
+
+        apercu("liste", preparation, "saisie", 4, List.of(exclu)).statusCode(200)
+                .body("pages[0].cartes.forme", contains("loup"))
+                .body("credits", equalTo(List.of("Photos : Claire M.")));
+        try (XWPFDocument docx = docx(exporter(WORD, "liste", preparation, "saisie", 4, List.of(exclu), "t",
+                List.of("script"), false))) {
+            assertEquals(1, docx.getTables().get(0).getRows().size());
+            assertEquals(List.of("loup"), lignes(docx));
+            assertEquals(List.of("Photos : Claire M."), pied(docx));
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 4, List.of(exclu), "t",
+                List.of("script"), false))) {
+            assertEquals(List.of("loup"), textesPptx(pptx.getSlides().get(1)));
+            assertEquals(1, pptx.getPictureData().size());
+            assertEquals(List.of("Photos : Claire M."), creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void uneListeDeHuitMotsTientSurUnePageEtSansMotRetenuIlNeResteQueTitreEtCredits() throws IOException {
+        List<String> ids = new ArrayList<>();
+        for (int numero = 0; numero < 8; numero++) {
+            ids.add(ajouter("mot" + numero));
+        }
+
+        apercu("liste", preparation, "saisie", 1, List.of()).statusCode(200)
+                .body("pages", hasSize(1))
+                .body("pages[0].cartes", hasSize(8));
+        try (XWPFDocument docx = docx(exporter(WORD, "liste", preparation, "saisie", 1, List.of(), "t",
+                List.of("script"), false))) {
+            assertEquals(1, docx.getTables().size());
+            assertEquals(8, docx.getTables().get(0).getRows().size());
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 1, List.of(), "t",
+                List.of("script"), false))) {
+            assertEquals(3, pptx.getSlides().size());
+        }
+
+        apercu("liste", preparation, "saisie", 4, ids).statusCode(200).body("pages", empty());
+        try (XWPFDocument docx = docx(exporter(WORD, "liste", preparation, "saisie", 4, ids, "Rien",
+                List.of("script"), false))) {
+            assertEquals(0, docx.getTables().size());
+            assertEquals("Rien", docx.getParagraphs().get(0).getText());
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "liste", preparation, "saisie", 4, ids, "Rien",
+                List.of("script"), false))) {
+            assertEquals(2, pptx.getSlides().size());
+            assertEquals(List.of("Rien"), textesPptx(pptx.getSlides().get(0)));
+            assertEquals(List.of("Crédits", "Aucune mention."), textesPptx(pptx.getSlides().get(1)));
+        }
+    }
+
+    @Test
+    void unModeleInconnuEstRefuse() {
+        ajouter("loup");
+
+        for (String modele : List.of("planche", "fiche", "", "LISTE")) {
+            refus(apercu(modele, preparation, "saisie", 4, List.of()), 400, "requete.invalide");
+            refus(exporter(WORD, modele, preparation, "saisie", 4, List.of(), "t", List.of("script"), false).then(),
+                    400, "requete.invalide");
+            refus(exporter(POWERPOINT, modele, preparation, "saisie", 4, List.of(), "t", List.of("script"), false)
+                    .then(), 400, "requete.invalide");
+        }
+    }
+
+    @Test
+    void trenteMotsIllustresEnListeSExportentEnMoinsDeDixSecondesDansChaqueFormat() throws IOException {
+        for (int numero = 0; numero < 30; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.jpeg(1600 + numero, 1200));
+        }
+
+        long debut = System.nanoTime();
+        Response word = exporter(WORD, "liste", preparation, "saisie", 4, List.of(), "Trente mots",
+                List.of("capitales", "script", "cursive", "arial"), true);
+        long millisWord = (System.nanoTime() - debut) / 1_000_000;
+        debut = System.nanoTime();
+        Response powerPoint = exporter(POWERPOINT, "liste", preparation, "saisie", 4, List.of(), "Trente mots",
+                List.of("capitales", "script", "cursive", "arial"), true);
+        long millisPowerPoint = (System.nanoTime() - debut) / 1_000_000;
+
+        assertTrue(millisWord < 10_000, "Word en " + millisWord + " ms");
+        assertTrue(millisPowerPoint < 10_000, "PowerPoint en " + millisPowerPoint + " ms");
+        try (XWPFDocument docx = docx(word)) {
+            assertEquals(4, docx.getTables().size());
+            assertEquals(120, lignes(docx).size());
+        }
+        try (XMLSlideShow pptx = pptx(powerPoint)) {
+            assertEquals(6, pptx.getSlides().size());
+            assertEquals(30, pptx.getPictureData().size());
+            assertEquals(32, zonesDeTexte(pptx.getSlides().get(1)));
+        }
+    }
+
+    private static long imagesPptx(XSLFSlide diapositive) {
+        return diapositive.getShapes().stream().filter(XSLFPictureShape.class::isInstance).count();
+    }
+
     // --- Outils de l'export ---
 
     private static Response exporter(UUID preparationId, String tri, Integer cartesParPage, List<String> motsExclus,
@@ -776,7 +1061,17 @@ class FichesResourceTest {
 
     private static Response exporter(String route, UUID preparationId, String tri, Integer cartesParPage,
             List<String> motsExclus, String titre, List<String> ecritures, boolean afficherArticle) {
+        return exporter(route, null, preparationId, tri, cartesParPage, motsExclus, titre, ecritures, afficherArticle);
+    }
+
+    /** Export par cette route avec ce Modèle ; {@code null} : sans le champ {@code modele}. */
+    private static Response exporter(String route, String modele, UUID preparationId, String tri,
+            Integer cartesParPage, List<String> motsExclus, String titre, List<String> ecritures,
+            boolean afficherArticle) {
         Map<String, Object> corps = new HashMap<>();
+        if (modele != null) {
+            corps.put("modele", modele);
+        }
         corps.put("preparationId", preparationId == null ? null : preparationId.toString());
         corps.put("tri", tri);
         corps.put("cartesParPage", cartesParPage);
@@ -940,7 +1235,16 @@ class FichesResourceTest {
 
     private static ValidatableResponse apercu(UUID preparationId, String tri, Integer cartesParPage,
             List<String> motsExclus) {
+        return apercu(null, preparationId, tri, cartesParPage, motsExclus);
+    }
+
+    /** Aperçu avec ce Modèle ; {@code null} : sans le champ {@code modele}. */
+    private static ValidatableResponse apercu(String modele, UUID preparationId, String tri, Integer cartesParPage,
+            List<String> motsExclus) {
         Map<String, Object> corps = new HashMap<>();
+        if (modele != null) {
+            corps.put("modele", modele);
+        }
         corps.put("preparationId", preparationId == null ? null : preparationId.toString());
         corps.put("tri", tri);
         corps.put("cartesParPage", cartesParPage);

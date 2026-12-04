@@ -336,3 +336,12 @@
 - source_spec: `docs/realisation/spec-4-4-1-export-powerpoint-cote-back.md`
   summary: Affichage dans PowerPoint de Playwrite FR Moderne intégrée au .pptx : police variable (axe wght) placée derrière un en-tête EOT fait main ; Andika est confirmée (export PDF de PowerPoint), Playwrite non, PowerPoint la remplaçant par Calibri à l'export PDF même installée. Si la ligne cursive s'affiche dans une police de remplacement, intégrer une instance statique Regular (même remède possible pour le .docx).
   evidence: Revue de la story 4.4 partie 1 (Blind Hunter, Verification Gap), 2026-12-04 ; medium non vérifié. Se règle en ouvrant un export dans PowerPoint, à l'écran, sur un poste sans Playwrite FR Moderne.
+- source_spec: none
+  summary: Story 4.5, Modèle « fiche d'activité » : champ « Consigne » dans les Réglages (ce Modèle seulement), page plaçant Images et Mots à côté d'une zone de consigne libre modifiable dans Word, respectée par l'Aperçu, le .docx et le .pptx, crédits compris.
+  evidence: Découpage de la story 4.5 en trois Modèles livrables séparément (choix de Paul, 2026-12-04) ; la liste illustrée passe d'abord, avec le socle Modèle (choix du Modèle dans les Réglages, composition par Modèle).
+- source_spec: none
+  summary: Story 4.5, Modèle « planche de catégorisation » : Images de la sélection réunies sur une page, avec plusieurs Images par Sens quand il en existe plusieurs de proposable ou liées (lecture dans vocabulaire, visibilité par VisibiliteImages, AD-2), respectée par l'Aperçu, le .docx et le .pptx, crédits compris.
+  evidence: Découpage de la story 4.5 en trois Modèles livrables séparément (choix de Paul, 2026-12-04) ; le plus lourd, il demande une nouvelle lecture d'Images dans vocabulaire.
+- source_spec: `docs/realisation/spec-4-5-1-liste-illustree-cote-back.md`
+  summary: Story 4.5 partie 2 (liste illustrée), front : puces « Modèle » (« Cartes », « Liste illustrée ») dans les Réglages avant les Écritures, `modele` envoyé à l'Aperçu (qui se recharge) et aux deux exports, « Cartes par page » masqué pour la liste, Aperçu de la liste (une ligne par Mot, petite Image à gauche, Écritures à droite, 8 par page).
+  evidence: Découpage back/front de la story 4.5 partie 1 (choix 3a de Paul, 2026-12-04) ; décisions front consignées dans les Design Notes de la partie back.

@@ -6,6 +6,7 @@ import fr.corpusmots.fiches.service.EcritureFiche;
 import fr.corpusmots.fiches.service.ExportFicheCommande;
 import fr.corpusmots.fiches.service.FichierFicheVue;
 import fr.corpusmots.fiches.service.Fiches;
+import fr.corpusmots.fiches.service.ModeleFiche;
 import fr.corpusmots.fiches.service.TriFiche;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
@@ -27,7 +28,7 @@ import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * Fiches de l'enseignant connecté (stories 4.1, 4.3 et 4.4). L'Aperçu est calculé à chaque appel et l'export généré à la
+ * Fiches de l'enseignant connecté (stories 4.1, 4.3, 4.4 et 4.5). L'Aperçu est calculé à chaque appel et l'export généré à la
  * demande : rien n'est stocké (AD-12) ; la Préparation d'un collègue répond {@code 404 ressource.introuvable}, comme un
  * identifiant inexistant.
  */
@@ -42,15 +43,15 @@ public class FichesResource {
     @Path("/apercu")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(operationId = "apercuFiche",
-            summary = "Aperçu d'une Fiche de cartes depuis une Préparation de l'enseignant connecté : mêmes cartes,"
-                    + " même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké")
+            summary = "Aperçu d'une Fiche (cartes ou liste illustrée) depuis une Préparation de l'enseignant connecté :"
+                    + " mêmes cartes, même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké")
     public ApercuFicheResultatDto apercu(@RequestBody(required = true) ApercuFicheDto apercu) {
         if (apercu == null) {
             throw new ErreurMetier(400, "requete.invalide", "Le corps de la requête est obligatoire");
         }
         return ApercuFicheResultatDto.de(fiches.apercu(
-                new ApercuFicheCommande(apercu.preparationId(), tri(apercu.tri()), apercu.cartesParPage(),
-                        apercu.motsExclus())));
+                new ApercuFicheCommande(apercu.preparationId(), tri(apercu.tri()), modele(apercu.modele()),
+                        apercu.cartesParPage(), apercu.motsExclus())));
     }
 
     @POST
@@ -58,8 +59,8 @@ public class FichesResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(FichierFicheVue.TYPE_DOCX)
     @Operation(operationId = "exporterFicheWord",
-            summary = "Export Word (.docx éditable) d'une Fiche de cartes depuis une Préparation de l'enseignant"
-                    + " connecté : la composition de l'Aperçu, polices intégrées, crédits en pied de page ; généré à la"
+            summary = "Export Word (.docx éditable) d'une Fiche (cartes ou liste illustrée) depuis une Préparation de"
+                    + " l'enseignant connecté : la composition de l'Aperçu, polices intégrées, crédits en pied de page ; généré à la"
                     + " demande, jamais stocké")
     @APIResponse(responseCode = "200", description = "Fichier .docx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_DOCX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
@@ -72,9 +73,10 @@ public class FichesResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(FichierFicheVue.TYPE_PPTX)
     @Operation(operationId = "exporterFichePowerPoint",
-            summary = "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche de cartes depuis une Préparation de"
-                    + " l'enseignant connecté : une diapositive de titre, une carte par diapositive, une diapositive"
-                    + " finale de crédits, polices intégrées ; généré à la demande, jamais stocké")
+            summary = "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche (cartes ou liste illustrée) depuis une"
+                    + " Préparation de l'enseignant connecté : une diapositive de titre, une carte (ou une page de liste"
+                    + " illustrée) par diapositive, une diapositive finale de crédits, polices intégrées ; généré à la"
+                    + " demande, jamais stocké")
     @APIResponse(responseCode = "200", description = "Fichier .pptx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_PPTX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
     public Response exporterPowerPoint(@RequestBody(required = true) ExportFicheDto export) {
@@ -92,8 +94,8 @@ public class FichesResource {
                         "requete.invalide", "Une écriture doit valoir capitales, script, cursive ou arial")))
                 .toList();
         return new ExportFicheCommande(
-                new ApercuFicheCommande(export.preparationId(), tri(export.tri()), export.cartesParPage(),
-                        export.motsExclus()),
+                new ApercuFicheCommande(export.preparationId(), tri(export.tri()), modele(export.modele()),
+                        export.cartesParPage(), export.motsExclus()),
                 export.titre(), ecritures, export.afficherArticle());
     }
 
@@ -106,6 +108,15 @@ public class FichesResource {
     private static TriFiche tri(String valeur) {
         return TriFiche.deValeur(valeur).orElseThrow(() -> new ErreurMetier(400, "requete.invalide",
                 "Le tri doit valoir saisie, alphabetique ou categorie"));
+    }
+
+    /** Modèle de la Fiche : absent, les cartes ; toute autre valeur que {@code cartes} ou {@code liste} est refusée. */
+    private static ModeleFiche modele(String valeur) {
+        if (valeur == null) {
+            return ModeleFiche.CARTES;
+        }
+        return ModeleFiche.deValeur(valeur).orElseThrow(() -> new ErreurMetier(400, "requete.invalide",
+                "Le modèle doit valoir cartes ou liste"));
     }
 
     /**

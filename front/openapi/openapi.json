@@ -81,10 +81,16 @@
             "description" : "Ordre de saisie, ordre alphabétique, ou catégorie grammaticale puis ordre alphabétique",
             "enum" : [ "saisie", "alphabetique", "categorie" ]
           },
+          "modele" : {
+            "type" : "string",
+            "description" : "Modèle : cartes (une Image grande par carte, le Mot dessous) ou liste illustrée (une ligne par Mot, 8 par page, Image à gauche et Écritures à droite) ; absent : cartes",
+            "default" : "cartes",
+            "enum" : [ "cartes", "liste" ]
+          },
           "cartesParPage" : {
             "type" : "integer",
             "format" : "int32",
-            "description" : "Nombre de cartes par page : 1, 2, 4, 6 ou 8"
+            "description" : "Nombre de cartes par page : 1, 2, 4, 6 ou 8 ; sans effet sur la liste illustrée"
           },
           "motsExclus" : {
             "type" : "array",
@@ -122,14 +128,14 @@
           "nombreImagesSupprimees" : {
             "type" : "integer",
             "format" : "int32",
-            "description" : "Nombre de cartes dont l'Image est supprimée, en cadre vide"
+            "description" : "Nombre de cartes (ou de lignes de liste illustrée) dont l'Image est supprimée, en cadre vide"
           },
           "credits" : {
             "type" : "array",
             "items" : {
               "type" : "string"
             },
-            "description" : "Mentions de crédits des Images des cartes retenues, dans l'ordre d'affichage ; les mêmes que le pied de page de l'export Word"
+            "description" : "Mentions de crédits des Images des cartes (ou lignes) retenues, dans l'ordre d'affichage ; les mêmes que le pied de page de l'export Word"
           }
         }
       },
@@ -720,10 +726,16 @@
             "description" : "Ordre de saisie, ordre alphabétique, ou catégorie grammaticale puis ordre alphabétique",
             "enum" : [ "saisie", "alphabetique", "categorie" ]
           },
+          "modele" : {
+            "type" : "string",
+            "description" : "Modèle : cartes (une Image grande par carte, le Mot dessous) ou liste illustrée (une ligne par Mot, 8 par page, Image à gauche et Écritures à droite) ; absent : cartes",
+            "default" : "cartes",
+            "enum" : [ "cartes", "liste" ]
+          },
           "cartesParPage" : {
             "type" : "integer",
             "format" : "int32",
-            "description" : "Nombre de cartes par page : 1, 2, 4, 6 ou 8"
+            "description" : "Nombre de cartes par page : 1, 2, 4, 6 ou 8 ; sans effet sur la liste illustrée"
           },
           "motsExclus" : {
             "type" : "array",
@@ -1268,7 +1280,8 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/CarteFicheDto"
-            }
+            },
+            "description" : "Cartes de la page dans l'ordre du tri ; liste illustrée : une carte par ligne"
           }
         }
       },
@@ -2222,7 +2235,7 @@
     },
     "/api/fiches/apercu" : {
       "post" : {
-        "summary" : "Aperçu d'une Fiche de cartes depuis une Préparation de l'enseignant connecté : mêmes cartes, même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké",
+        "summary" : "Aperçu d'une Fiche (cartes ou liste illustrée) depuis une Préparation de l'enseignant connecté : mêmes cartes, même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké",
         "operationId" : "apercuFiche",
         "requestBody" : {
           "required" : true,
@@ -2254,7 +2267,7 @@
     },
     "/api/fiches/export-powerpoint" : {
       "post" : {
-        "summary" : "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche de cartes depuis une Préparation de l'enseignant connecté : une diapositive de titre, une carte par diapositive, une diapositive finale de crédits, polices intégrées ; généré à la demande, jamais stocké",
+        "summary" : "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche (cartes ou liste illustrée) depuis une Préparation de l'enseignant connecté : une diapositive de titre, une carte (ou une page de liste illustrée) par diapositive, une diapositive finale de crédits, polices intégrées ; généré à la demande, jamais stocké",
         "operationId" : "exporterFichePowerPoint",
         "requestBody" : {
           "required" : true,
@@ -2287,7 +2300,7 @@
     },
     "/api/fiches/export-word" : {
       "post" : {
-        "summary" : "Export Word (.docx éditable) d'une Fiche de cartes depuis une Préparation de l'enseignant connecté : la composition de l'Aperçu, polices intégrées, crédits en pied de page ; généré à la demande, jamais stocké",
+        "summary" : "Export Word (.docx éditable) d'une Fiche (cartes ou liste illustrée) depuis une Préparation de l'enseignant connecté : la composition de l'Aperçu, polices intégrées, crédits en pied de page ; généré à la demande, jamais stocké",
         "operationId" : "exporterFicheWord",
         "requestBody" : {
           "required" : true,

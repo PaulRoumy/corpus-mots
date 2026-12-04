@@ -51,6 +51,12 @@ import org.apache.poi.xslf.usermodel.XSLFTextShape;
  * Écriture, dans la police et au texte de l'Aperçu ({@link EcrituresFiche}). Le cadre vide est un rectangle bordé,
  * légendé « image supprimée » pour une Image supprimée.
  *
+ * <p>Liste illustrée (story 4.5) : même diapositive de titre et même diapositive de crédits, mais une diapositive par
+ * page de l'Aperçu ({@value Fiches#LIGNES_PAR_PAGE_LISTE} Mots au plus), en 2 colonnes de
+ * {@value #LIGNES_PAR_COLONNE_LISTE} lignes remplies l'une après l'autre. Dans une ligne, l'Image (ou le cadre vide)
+ * occupe un carré de la hauteur de la ligne, suivi d'une zone de texte par Écriture, alignée à gauche. La taille du
+ * texte suit la règle de {@link #tailleLigne}, rapportée à la hauteur et à la largeur de texte d'une ligne.
+ *
  * <p>Polices : Andika et Playwrite FR Moderne (OFL) sont intégrées par {@link XSLFFontInfo#addFontToSlideShow}, qui
  * attend une police au format EOT (Embedded OpenType, soumission W3C de 2008) : chaque TTF y est enveloppé d'un en-tête
  * EOT version 0x00020002, comme ceux qu'écrit PowerPoint, mais sans compression MTX, sans chiffrement ni sous-ensemble
@@ -71,16 +77,23 @@ final class ExportPowerPoint {
     private static final double PART_TEXTE = 0.30;
     private static final double ESPACE_IMAGE_TEXTE = 0.3 * 72 / 2.54;
     private static final double INTERLIGNE = 1.2;
-    /** Estimation prudente de la largeur moyenne d'un caractère, en fraction de la taille de police. */
-    private static final double CHASSE = 0.6;
-    /** Estimation plus large pour les capitales (Andika en majuscules) et la cursive (Playwrite FR Moderne). */
-    private static final double CHASSE_LARGE = 0.75;
+    private static final double CHASSE = MiseEnFormeFiche.CHASSE;
     /** Taille native d'une Image : un pixel à 96 ppp vaut 0,75 point ; une Image n'est jamais agrandie au-delà. */
     private static final double POINTS_PAR_PIXEL = 0.75;
 
     private static final double TAILLE_LIGNE_MAX = 60;
     private static final double TAILLE_LIGNE_MIN = 12;
     private static final double TAILLE_LEGENDE = 24;
+    private static final double TAILLE_LEGENDE_LISTE = 12;
+
+    /** Lignes d'une colonne de liste illustrée : 2 colonnes de 4 font les 8 lignes d'une page. */
+    static final int LIGNES_PAR_COLONNE_LISTE = 4;
+    /** Espace entre deux lignes, entre les deux colonnes, et entre l'Image et ses Écritures dans une liste. */
+    private static final double ESPACE_LISTE = ESPACE_IMAGE_TEXTE;
+    private static final double LARGEUR_COLONNE_LISTE = (LARGEUR_UTILE - ESPACE_LISTE) / 2;
+    static final double HAUTEUR_LIGNE_LISTE = (HAUTEUR_UTILE - (LIGNES_PAR_COLONNE_LISTE - 1) * ESPACE_LISTE)
+            / LIGNES_PAR_COLONNE_LISTE;
+    static final double LARGEUR_TEXTE_LISTE = LARGEUR_COLONNE_LISTE - HAUTEUR_LIGNE_LISTE - ESPACE_LISTE;
     private static final double TAILLE_TITRE = 54;
     private static final double TAILLE_TITRE_CREDITS = 32;
     private static final double TAILLE_CREDITS_MAX = 18;
@@ -96,8 +109,8 @@ final class ExportPowerPoint {
     }
 
     /** Ce que l'export écrit, déjà composé et lu par le service. */
-    record Contenu(String titre, List<PageFicheVue> pages, List<EcritureFiche> ecritures, boolean afficherArticle,
-            Map<UUID, FichierImageVue> fichiers, List<String> credits) {
+    record Contenu(String titre, ModeleFiche modele, List<PageFicheVue> pages, List<EcritureFiche> ecritures,
+            boolean afficherArticle, Map<UUID, FichierImageVue> fichiers, List<String> credits) {
     }
 
     /** Octets du .pptx de cette Fiche. */
@@ -108,9 +121,16 @@ final class ExportPowerPoint {
                 diapositiveTitre(presentation.createSlide(), contenu.titre());
             }
             List<CarteFicheVue> cartes = contenu.pages().stream().flatMap(page -> page.cartes().stream()).toList();
-            double tailleLigne = tailleLigne(cartes, contenu);
-            for (CarteFicheVue carte : cartes) {
-                diapositiveCarte(presentation, carte, contenu, tailleLigne);
+            if (contenu.modele() == ModeleFiche.LISTE) {
+                double tailleLigne = tailleLigne(cartes, contenu, HAUTEUR_LIGNE_LISTE, LARGEUR_TEXTE_LISTE);
+                for (PageFicheVue page : contenu.pages()) {
+                    diapositiveListe(presentation, page, contenu, tailleLigne);
+                }
+            } else {
+                double tailleLigne = tailleLigne(cartes, contenu);
+                for (CarteFicheVue carte : cartes) {
+                    diapositiveCarte(presentation, carte, contenu, tailleLigne);
+                }
             }
             diapositiveCredits(presentation.createSlide(), contenu.credits());
             integrerPolices(presentation, contenu.ecritures());
@@ -136,26 +156,24 @@ final class ExportPowerPoint {
      * sur la largeur (estimation prudente, plus large pour les capitales et la cursive).
      */
     static double tailleLigne(List<CarteFicheVue> cartes, Contenu contenu) {
+        return tailleLigne(cartes, contenu, HAUTEUR * PART_TEXTE, LARGEUR_UTILE);
+    }
+
+    /**
+     * Même règle que {@link #tailleLigne(List, Contenu)}, pour des Écritures qui doivent tenir dans {@code hauteur} et
+     * sur {@code largeur} (une ligne de liste illustrée).
+     */
+    static double tailleLigne(List<CarteFicheVue> cartes, Contenu contenu, double hauteur, double largeur) {
         int lignes = contenu.ecritures().size();
         if (lignes == 0) {
             return TAILLE_LIGNE_MAX;
         }
-        double taille = Math.min(TAILLE_LIGNE_MAX, HAUTEUR * PART_TEXTE / (lignes * INTERLIGNE));
-        double plusLongue = cartes.stream()
-                .flatMap(carte -> contenu.ecritures().stream().map(ecriture -> largeurEstimee(EcrituresFiche.texte(
-                        carte.forme(), carte.article(), ecriture, contenu.afficherArticle()), ecriture)))
-                .mapToDouble(Double::doubleValue).max().orElse(0);
+        double taille = Math.min(TAILLE_LIGNE_MAX, hauteur / (lignes * INTERLIGNE));
+        double plusLongue = MiseEnFormeFiche.plusLongueLigne(cartes, contenu.ecritures(), contenu.afficherArticle());
         if (plusLongue > 0) {
-            taille = Math.min(taille, LARGEUR_UTILE / plusLongue);
+            taille = Math.min(taille, largeur / plusLongue);
         }
         return Math.max(TAILLE_LIGNE_MIN, Math.floor(taille));
-    }
-
-    /** Largeur estimée d'une ligne, en multiples de la taille de police. */
-    private static double largeurEstimee(String texte, EcritureFiche ecriture) {
-        double chasse = ecriture == EcritureFiche.CAPITALES || ecriture == EcritureFiche.CURSIVE ? CHASSE_LARGE
-                : CHASSE;
-        return texte.codePointCount(0, texte.length()) * chasse;
     }
 
     /** Diapositive d'une carte : l'Image (ou le cadre vide) en haut, centrée, puis une zone de texte par Écriture. */
@@ -167,7 +185,7 @@ final class ExportPowerPoint {
         double hauteurTexte = lignes * hauteurLigne;
         Rectangle2D zoneImage = new Rectangle2D.Double(MARGE, MARGE, LARGEUR_UTILE,
                 HAUTEUR_UTILE - (lignes > 0 ? hauteurTexte + ESPACE_IMAGE_TEXTE : 0));
-        image(presentation, diapositive, carte, contenu.fichiers(), zoneImage);
+        image(presentation, diapositive, carte, contenu.fichiers(), zoneImage, TAILLE_LEGENDE);
         double haut = HAUTEUR - MARGE - hauteurTexte;
         for (EcritureFiche ecriture : contenu.ecritures()) {
             XSLFTextBox boite = boite(diapositive,
@@ -180,9 +198,40 @@ final class ExportPowerPoint {
         }
     }
 
-    /** L'Image réduite à la zone, ou un cadre vide bordé, légendé pour une Image supprimée. */
+    /**
+     * Diapositive d'une page de liste illustrée : 2 colonnes de {@value #LIGNES_PAR_COLONNE_LISTE} lignes, la colonne de
+     * gauche d'abord ; dans chaque ligne, l'Image dans un carré de la hauteur de la ligne, puis une zone de texte par
+     * Écriture, centrées ensemble verticalement.
+     */
+    private static void diapositiveListe(XMLSlideShow presentation, PageFicheVue page, Contenu contenu,
+            double tailleLigne) {
+        XSLFSlide diapositive = presentation.createSlide();
+        double hauteurLigneTexte = tailleLigne * INTERLIGNE;
+        double hauteurTexte = contenu.ecritures().size() * hauteurLigneTexte;
+        for (int index = 0; index < page.cartes().size(); index++) {
+            CarteFicheVue carte = page.cartes().get(index);
+            double gauche = MARGE + (index / LIGNES_PAR_COLONNE_LISTE) * (LARGEUR_COLONNE_LISTE + ESPACE_LISTE);
+            double haut = MARGE + (index % LIGNES_PAR_COLONNE_LISTE) * (HAUTEUR_LIGNE_LISTE + ESPACE_LISTE);
+            image(presentation, diapositive, carte, contenu.fichiers(),
+                    new Rectangle2D.Double(gauche, haut, HAUTEUR_LIGNE_LISTE, HAUTEUR_LIGNE_LISTE),
+                    TAILLE_LEGENDE_LISTE);
+            double gaucheTexte = gauche + HAUTEUR_LIGNE_LISTE + ESPACE_LISTE;
+            double hautTexte = haut + (HAUTEUR_LIGNE_LISTE - hauteurTexte) / 2;
+            for (EcritureFiche ecriture : contenu.ecritures()) {
+                XSLFTextBox boite = boite(diapositive,
+                        new Rectangle2D.Double(gaucheTexte, hautTexte, LARGEUR_TEXTE_LISTE, hauteurLigneTexte));
+                boite.setVerticalAlignment(VerticalAlignment.MIDDLE);
+                texte(paragraphe(boite, TextAlign.LEFT),
+                        EcrituresFiche.texte(carte.forme(), carte.article(), ecriture, contenu.afficherArticle()),
+                        police(ecriture), tailleLigne);
+                hautTexte += hauteurLigneTexte;
+            }
+        }
+    }
+
+    /** L'Image réduite à la zone, ou un cadre vide bordé, légendé (à {@code tailleLegende}) pour une Image supprimée. */
     private static void image(XMLSlideShow presentation, XSLFSlide diapositive, CarteFicheVue carte,
-            Map<UUID, FichierImageVue> fichiers, Rectangle2D zone) {
+            Map<UUID, FichierImageVue> fichiers, Rectangle2D zone, double tailleLegende) {
         Optional<FichierImageVue> fichier = carte.image() == null ? Optional.empty()
                 : Optional.ofNullable(fichiers.get(carte.image().id()));
         Optional<int[]> dimensions = fichier.flatMap(lu -> dimensions(lu.octets()));
@@ -202,7 +251,7 @@ final class ExportPowerPoint {
             cadre.clearText();
             cadre.setVerticalAlignment(VerticalAlignment.MIDDLE);
             XSLFTextRun legende = texte(paragraphe(cadre, TextAlign.CENTER), LEGENDE_IMAGE_SUPPRIMEE, POLICE_SCRIPT,
-                    TAILLE_LEGENDE);
+                    tailleLegende);
             legende.setFontColor(TRAIT);
         }
     }

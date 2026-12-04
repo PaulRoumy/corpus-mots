@@ -10,6 +10,7 @@ import fr.corpusmots.vocabulaire.service.ImageVue;
 import fr.corpusmots.vocabulaire.service.TypeImage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,8 @@ class FichesTest {
                 mot("ouf", 6, "autre", image()),
                 mot("âne", 7, "nom", image()));
 
-        ApercuFicheVue fiche = Fiches.composer("Roule galette", mots, TriFiche.CATEGORIE, 8, List.of());
+        ApercuFicheVue fiche = Fiches.composer("Roule galette", mots, TriFiche.CATEGORIE, ModeleFiche.CARTES, 8,
+                List.of());
 
         assertEquals(List.of("âne", "four", "rouler", "chaud", "vite", "ouf", "galette"), formes(fiche));
     }
@@ -43,7 +45,7 @@ class FichesTest {
         MotPreparationVue loupBis = mot("loup", 4, "verbe", image());
 
         ApercuFicheVue fiche = Fiches.composer("Roule galette", List.of(loup, ane, four, loupBis),
-                TriFiche.ALPHABETIQUE, 8, List.of());
+                TriFiche.ALPHABETIQUE, ModeleFiche.CARTES, 8, List.of());
 
         assertEquals(List.of(ane.id(), four.id(), loup.id(), loupBis.id()),
                 fiche.pages().get(0).cartes().stream().map(CarteFicheVue::motPreparationId).toList());
@@ -55,9 +57,10 @@ class FichesTest {
                 .mapToObj(ordre -> mot("mot" + ordre, ordre, "nom", image())).toList();
 
         assertEquals(List.of(7, 4, 2, 2, 1), List.of(1, 2, 4, 6, 8).stream()
-                .map(parPage -> Fiches.composer("t", sept, TriFiche.SAISIE, parPage, List.of()).pages().size())
+                .map(parPage -> Fiches.composer("t", sept, TriFiche.SAISIE, ModeleFiche.CARTES, parPage, List.of())
+                        .pages().size())
                 .toList());
-        ApercuFicheVue parQuatre = Fiches.composer("t", sept, TriFiche.SAISIE, 4, List.of());
+        ApercuFicheVue parQuatre = Fiches.composer("t", sept, TriFiche.SAISIE, ModeleFiche.CARTES, 4, List.of());
         assertEquals(List.of(1, 2), parQuatre.pages().stream().map(PageFicheVue::numero).toList());
         assertEquals(List.of(4, 3), parQuatre.pages().stream().map(page -> page.cartes().size()).toList());
         assertEquals(List.of("mot1", "mot2", "mot3", "mot4", "mot5", "mot6", "mot7"), formes(parQuatre));
@@ -70,7 +73,8 @@ class FichesTest {
         ImageVue retiree = image("retiree");
         MotPreparationVue renard = mot("renard", 3, "nom", retiree);
 
-        ApercuFicheVue fiche = Fiches.composer("t", List.of(four, loup, renard), TriFiche.SAISIE, 4,
+        ApercuFicheVue fiche = Fiches.composer("t", List.of(four, loup, renard), TriFiche.SAISIE,
+                ModeleFiche.CARTES, 4,
                 List.of(loup.id()));
 
         List<CarteFicheVue> cartes = fiche.pages().get(0).cartes();
@@ -85,7 +89,8 @@ class FichesTest {
 
     @Test
     void unMotAIllustrerEstRetenuAvecUnCadreVide() {
-        ApercuFicheVue fiche = Fiches.composer("t", List.of(mot("four", 1, "nom", null)), TriFiche.SAISIE, 4,
+        ApercuFicheVue fiche = Fiches.composer("t", List.of(mot("four", 1, "nom", null)), TriFiche.SAISIE,
+                ModeleFiche.CARTES, 4,
                 List.of());
 
         CarteFicheVue carte = fiche.pages().get(0).cartes().get(0);
@@ -103,7 +108,8 @@ class FichesTest {
                 mot("galette", "une", 3, null),
                 mot("four", null, 4, image()));
 
-        List<CarteFicheVue> cartes = Fiches.composer("t", mots, TriFiche.SAISIE, 4, List.of()).pages().get(0)
+        List<CarteFicheVue> cartes = Fiches.composer("t", mots, TriFiche.SAISIE, ModeleFiche.CARTES, 4, List.of())
+                .pages().get(0)
                 .cartes();
 
         assertNull(cartes.get(0).cadreVide());
@@ -121,12 +127,52 @@ class FichesTest {
         MotPreparationVue loup = mot("loup", 2, "nom", image());
         List<UUID> exclus = new ArrayList<>(List.of(four.id(), UUID.randomUUID()));
 
-        ApercuFicheVue fiche = Fiches.composer("t", List.of(four, loup), TriFiche.SAISIE, 4, exclus);
+        ApercuFicheVue fiche = Fiches.composer("t", List.of(four, loup), TriFiche.SAISIE, ModeleFiche.CARTES, 4, exclus);
 
         assertEquals(List.of("loup"), formes(fiche));
         assertEquals(List.of(new MotFicheVue(four.id(), "four", false), new MotFicheVue(loup.id(), "loup", true)),
                 fiche.mots());
-        assertEquals(List.of(), Fiches.composer("t", List.of(four), TriFiche.SAISIE, 4, List.of(four.id())).pages());
+        assertEquals(List.of(), Fiches.composer("t", List.of(four), TriFiche.SAISIE, ModeleFiche.CARTES, 4,
+                List.of(four.id())).pages());
+    }
+
+    @Test
+    void laListeIllustreeDecoupeEnPagesDeHuitDansLOrdreDuTriQuelQueSoitLeNombreDeCartesParPage() {
+        List<MotPreparationVue> dix = IntStream.rangeClosed(1, 10)
+                .mapToObj(ordre -> mot("mot" + (char) ('a' + 10 - ordre), ordre, "nom", image())).toList();
+
+        for (int parPage : List.of(1, 4, 8)) {
+            ApercuFicheVue liste = Fiches.composer("t", dix, TriFiche.ALPHABETIQUE, ModeleFiche.LISTE, parPage,
+                    List.of());
+            assertEquals(List.of(1, 2), liste.pages().stream().map(PageFicheVue::numero).toList());
+            assertEquals(List.of(8, 2), liste.pages().stream().map(page -> page.cartes().size()).toList());
+            assertEquals(List.of("mota", "motb", "motc", "motd", "mote", "motf", "motg", "moth", "moti", "motj"),
+                    formes(liste));
+        }
+        ApercuFicheVue cartes = Fiches.composer("t", dix, TriFiche.ALPHABETIQUE, ModeleFiche.CARTES, 4, List.of());
+        assertEquals(3, cartes.pages().size());
+        assertEquals(formes(cartes), formes(Fiches.composer("t", dix, TriFiche.ALPHABETIQUE, ModeleFiche.LISTE, 4,
+                List.of())));
+    }
+
+    @Test
+    void uneListeDeHuitMotsTientSurUnePageEtSansMotRetenuNAAucunePage() {
+        List<MotPreparationVue> huit = IntStream.rangeClosed(1, 8)
+                .mapToObj(ordre -> mot("mot" + ordre, ordre, "nom", image())).toList();
+
+        ApercuFicheVue liste = Fiches.composer("t", huit, TriFiche.SAISIE, ModeleFiche.LISTE, 1, List.of());
+        assertEquals(1, liste.pages().size());
+        assertEquals(8, liste.pages().get(0).cartes().size());
+        List<UUID> tous = huit.stream().map(MotPreparationVue::id).toList();
+        assertEquals(List.of(), Fiches.composer("t", huit, TriFiche.SAISIE, ModeleFiche.LISTE, 4, tous).pages());
+    }
+
+    @Test
+    void sansModeleLaCommandeDonneLesCartes() {
+        assertEquals(ModeleFiche.CARTES,
+                new ApercuFicheCommande(UUID.randomUUID(), TriFiche.SAISIE, null, 4, List.of()).modele());
+        assertEquals(Optional.empty(), ModeleFiche.deValeur("planche"));
+        assertEquals(Optional.of(ModeleFiche.LISTE), ModeleFiche.deValeur("liste"));
     }
 
     // --- Outils ---

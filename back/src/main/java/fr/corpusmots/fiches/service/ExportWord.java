@@ -18,6 +18,7 @@ import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,6 +69,12 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.STVerticalJc;
  * ({@link EcrituresFiche}). Le cadre vide est une cellule bordée, légendée « image supprimée » pour une Image supprimée.
  * Les crédits ({@link CreditsFiche}) vont en pied de page.
  *
+ * <p>Liste illustrée (story 4.5) : même page, même titre, mêmes crédits ; pour chaque page de l'Aperçu, un tableau
+ * éditable de {@value Fiches#LIGNES_PAR_PAGE_LISTE} rangées au plus et 2 colonnes : l'Image (réduite pour tenir dans un
+ * carré de la hauteur d'une rangée) dans une colonne d'environ 30 % de la largeur, puis les Écritures, alignées à gauche
+ * et centrées verticalement. Les lignes font {@value #TAILLE_LIGNE} pt, réduites (12 pt au moins) pour que toutes les
+ * Écritures tiennent dans une rangée ; la même taille vaut pour toute la Fiche.
+ *
  * <p>Polices (décision 2a de Paul) : Andika et Playwrite FR Moderne (OFL), lues dans {@code polices/} du classpath, sont
  * intégrées sous forme de polices TrueType masquées (ECMA-376 Partie 1, § 17.8.1 : partie {@code word/fonts/fontN.odttf},
  * 32 premiers octets combinés par XOR à une clé GUID, {@code w:embedRegular} et {@code w:fontKey} dans
@@ -93,6 +100,7 @@ final class ExportWord {
     // Tailles des jetons de l'Aperçu : titre de 24 pt, lignes de 20 pt, légende de 10 pt, crédits de 8 pt, interligne 1,2.
     private static final int TAILLE_TITRE = 24;
     private static final int TAILLE_LIGNE = 20;
+    private static final int TAILLE_LIGNE_MIN = 12;
     private static final int TAILLE_LEGENDE = 10;
     private static final int TAILLE_CREDITS = 8;
     private static final double INTERLIGNE = 1.2;
@@ -113,6 +121,14 @@ final class ExportWord {
     private static final int RESERVE_PARAGRAPHE_IMAGE = 160;
     /** Estimation prudente du nombre de caractères d'une ligne de crédits de 8 pt sur 186 mm. */
     private static final int CARACTERES_PAR_LIGNE_CREDITS = 100;
+    /** Part de la largeur d'une rangée de liste prise par la colonne des Images, en pour cent. */
+    private static final int PART_IMAGE_LISTE = 30;
+    /** Espacements d'une rangée de liste : de part et d'autre de chacune des 2 cellules, soit 3 intervalles doubles. */
+    private static final int ESPACEMENTS_RANGEE_LISTE = 3 * 2 * ESPACEMENT_CELLULES;
+    /** Hauteur minimale d'une rangée de liste (≈ 10,6 mm), même avec des crédits très longs. */
+    private static final int HAUTEUR_MIN_RANGEE_LISTE = 600;
+    /** Marge de sécurité sous les lignes d'Écriture d'une cellule, comme pour la rangée de texte des cartes. */
+    private static final int RESERVE_LIGNES = 40;
 
     private static final String TYPE_POLICE_MASQUEE = "application/vnd.openxmlformats-officedocument.obfuscatedFont";
     private static final String TYPE_TABLE_POLICES =
@@ -124,14 +140,17 @@ final class ExportWord {
     }
 
     /** Ce que l'export écrit, déjà composé et lu par le service. */
-    record Contenu(String titre, List<PageFicheVue> pages, int cartesParPage, List<EcritureFiche> ecritures,
+    record Contenu(String titre, ModeleFiche modele, List<PageFicheVue> pages, int cartesParPage,
+            List<EcritureFiche> ecritures,
             boolean afficherArticle, Map<UUID, FichierImageVue> fichiers, List<String> credits) {
     }
 
     /** Octets du .docx de cette Fiche. */
     static byte[] generer(Contenu contenu) {
         try (XWPFDocument document = new XWPFDocument()) {
-            Mise mise = mise(contenu);
+            boolean liste = contenu.modele() == ModeleFiche.LISTE;
+            Mise mise = liste ? null : mise(contenu);
+            MiseListe miseListe = liste ? miseListe(contenu) : null;
             XWPFFooter pied = document.createFooter(HeaderFooterType.DEFAULT);
             ecrirePied(pied, contenu.credits());
             mettreEnPage(document);
@@ -148,7 +167,11 @@ final class ExportWord {
                 if (index > 0) {
                     separateur(document.createParagraph()).setPageBreak(true);
                 }
-                grille(document, contenu, contenu.pages().get(index), mise);
+                if (liste) {
+                    liste(document, contenu, contenu.pages().get(index), miseListe);
+                } else {
+                    grille(document, contenu, contenu.pages().get(index), mise);
+                }
             }
             // Le corps d'un document Word finit par un paragraphe : minuscule, il ne crée pas de page de plus.
             separateur(document.createParagraph());
@@ -176,6 +199,39 @@ final class ExportWord {
         int hauteurTexte = lignes > 0 ? lignes * HAUTEUR_LIGNE + 2 * MARGE_CELLULE + 40 : 0;
         int hauteurImage = Math.max(400, disponible / rangees - hauteurTexte);
         return new Mise(colonnes, rangees, largeurColonne, hauteurImage, hauteurTexte);
+    }
+
+    /** Dimensions d'un tableau de liste illustrée, communes à toutes les pages de la Fiche. */
+    private record MiseListe(int largeurImage, int largeurTexte, int hauteurRangee, int tailleLigne) {
+    }
+
+    /**
+     * Rangées de même hauteur, {@value Fiches#LIGNES_PAR_PAGE_LISTE} par page sous les réserves du titre et du pied ;
+     * lignes de {@value #TAILLE_LIGNE} pt réduites ({@value #TAILLE_LIGNE_MIN} pt au moins) pour que toutes les
+     * Écritures tiennent dans une rangée et que la plus large tienne sur la colonne de texte, sans passer à la ligne
+     * (même estimation que l'export PowerPoint) : une rangée qui grandit pousserait la dernière sur une page de plus.
+     */
+    private static MiseListe miseListe(Contenu contenu) {
+        int rangees = Fiches.LIGNES_PAR_PAGE_LISTE;
+        int largeurCellules = LARGEUR_UTILE - ESPACEMENTS_RANGEE_LISTE;
+        int largeurImage = largeurCellules * PART_IMAGE_LISTE / 100;
+        int disponible = HAUTEUR_UTILE - reserveTitre(contenu.titre()) - reservePied(contenu.credits())
+                - RESERVE_SECURITE - (rangees + 1) * 2 * ESPACEMENT_CELLULES;
+        int hauteurRangee = Math.max(HAUTEUR_MIN_RANGEE_LISTE, disponible / rangees);
+        int largeurTexte = largeurCellules - largeurImage;
+        int lignes = contenu.ecritures().size();
+        int taille = TAILLE_LIGNE;
+        if (lignes > 0) {
+            double possible = (hauteurRangee - 2 * MARGE_CELLULE - RESERVE_LIGNES) / (lignes * INTERLIGNE * 20);
+            List<CarteFicheVue> cartes = contenu.pages().stream().flatMap(page -> page.cartes().stream()).toList();
+            double plusLongue = MiseEnFormeFiche.plusLongueLigne(cartes, contenu.ecritures(),
+                    contenu.afficherArticle());
+            if (plusLongue > 0) {
+                possible = Math.min(possible, (largeurTexte - 2 * MARGE_CELLULE) / 20.0 / plusLongue);
+            }
+            taille = (int) Math.max(TAILLE_LIGNE_MIN, Math.min(TAILLE_LIGNE, Math.floor(possible)));
+        }
+        return new MiseListe(largeurImage, largeurTexte, hauteurRangee, taille);
     }
 
     /**
@@ -245,7 +301,9 @@ final class ExportWord {
         int rangeesCartes = (cartes.size() + mise.colonnes() - 1) / mise.colonnes();
         boolean avecTexte = !contenu.ecritures().isEmpty();
         XWPFTable tableau = document.createTable(rangeesCartes * (avecTexte ? 2 : 1), mise.colonnes());
-        preparerTableau(tableau, mise);
+        int[] largeurs = new int[mise.colonnes()];
+        Arrays.fill(largeurs, mise.largeurColonne());
+        preparerTableau(tableau, largeurs);
         for (int rangee = 0; rangee < rangeesCartes; rangee++) {
             XWPFTableRow images = tableau.getRow(rangee * (avecTexte ? 2 : 1));
             hauteur(images, mise.hauteurImage(), TableRowHeightRule.EXACT);
@@ -264,16 +322,45 @@ final class ExportWord {
                 int index = rangee * mise.colonnes() + colonne;
                 if (index < cartes.size()) {
                     CarteFicheVue carte = cartes.get(index);
-                    image(celluleImage, carte, contenu.fichiers(), mise);
+                    image(celluleImage, carte, contenu.fichiers(), mise.largeurColonne(), mise.hauteurImage());
                     if (celluleTexte != null) {
-                        lignes(celluleTexte, carte, contenu);
+                        lignes(celluleTexte, carte, contenu, ParagraphAlignment.CENTER, STVerticalJc.TOP,
+                                TAILLE_LIGNE);
                     }
                 }
             }
         }
     }
 
-    private static void preparerTableau(XWPFTable tableau, Mise mise) {
+    /**
+     * Tableau d'une page de liste illustrée : une rangée par Mot, l'Image (ou le cadre vide) à gauche, les Écritures à
+     * droite ; sans Écriture, la colonne de droite reste vide.
+     */
+    private static void liste(XWPFDocument document, Contenu contenu, PageFicheVue page, MiseListe mise) {
+        List<CarteFicheVue> cartes = page.cartes();
+        XWPFTable tableau = document.createTable(cartes.size(), 2);
+        preparerTableau(tableau, mise.largeurImage(), mise.largeurTexte());
+        for (int index = 0; index < cartes.size(); index++) {
+            XWPFTableRow rangee = tableau.getRow(index);
+            // Au moins : une forme longue qui passe à la ligne n'est jamais coupée.
+            hauteur(rangee, mise.hauteurRangee(), TableRowHeightRule.AT_LEAST);
+            XWPFTableCell celluleImage = rangee.getCell(0);
+            XWPFTableCell celluleTexte = rangee.getCell(1);
+            largeur(celluleImage, mise.largeurImage());
+            largeur(celluleTexte, mise.largeurTexte());
+            CarteFicheVue carte = cartes.get(index);
+            image(celluleImage, carte, contenu.fichiers(), Math.min(mise.largeurImage(), mise.hauteurRangee()),
+                    mise.hauteurRangee());
+            if (contenu.ecritures().isEmpty()) {
+                proprietes(celluleTexte).addNewVAlign().setVal(STVerticalJc.CENTER);
+            } else {
+                lignes(celluleTexte, carte, contenu, ParagraphAlignment.LEFT, STVerticalJc.CENTER,
+                        mise.tailleLigne());
+            }
+        }
+    }
+
+    private static void preparerTableau(XWPFTable tableau, int... largeurs) {
         CTTblPr proprietes = tableau.getCTTbl().getTblPr() == null ? tableau.getCTTbl().addNewTblPr()
                 : tableau.getCTTbl().getTblPr();
         if (proprietes.isSetTblBorders()) {
@@ -293,8 +380,8 @@ final class ExportWord {
         while (grille.sizeOfGridColArray() > 0) {
             grille.removeGridCol(0);
         }
-        for (int colonne = 0; colonne < mise.colonnes(); colonne++) {
-            grille.addNewGridCol().setW(BigInteger.valueOf(mise.largeurColonne()));
+        for (int largeur : largeurs) {
+            grille.addNewGridCol().setW(BigInteger.valueOf(largeur));
         }
     }
 
@@ -318,9 +405,12 @@ final class ExportWord {
         return cellule.getCTTc().isSetTcPr() ? cellule.getCTTc().getTcPr() : cellule.getCTTc().addNewTcPr();
     }
 
-    /** Cellule de l'Image : l'Image réduite à la cellule, ou un cadre vide bordé, légendé pour une Image supprimée. */
+    /**
+     * Cellule de l'Image : l'Image réduite pour tenir dans {@code largeur} × {@code hauteur} (marges de la cellule
+     * déduites), ou un cadre vide bordé, légendé pour une Image supprimée.
+     */
     private static void image(XWPFTableCell cellule, CarteFicheVue carte, Map<UUID, FichierImageVue> fichiers,
-            Mise mise) {
+            int largeur, int hauteur) {
         proprietes(cellule).addNewVAlign().setVal(STVerticalJc.CENTER);
         XWPFParagraph paragraphe = cellule.getParagraphs().get(0);
         paragraphe.setAlignment(ParagraphAlignment.CENTER);
@@ -330,7 +420,7 @@ final class ExportWord {
                 : Optional.ofNullable(fichiers.get(carte.image().id()));
         Optional<int[]> dimensions = fichier.flatMap(lu -> dimensions(lu.octets()));
         if (fichier.isPresent() && dimensions.isPresent()
-                && placerImage(paragraphe, carte, fichier.get(), dimensions.get(), mise)) {
+                && placerImage(paragraphe, carte, fichier.get(), dimensions.get(), largeur, hauteur)) {
             return;
         }
         // Cadre vide : Mot à illustrer, Image supprimée, ou fichier illisible (sans légende, comme dans l'Aperçu).
@@ -353,9 +443,9 @@ final class ExportWord {
      * native ; faux (et rien de placé) si POI refuse le fichier : la carte devient un cadre vide sans légende.
      */
     private static boolean placerImage(XWPFParagraph paragraphe, CarteFicheVue carte, FichierImageVue fichier,
-            int[] dimensions, Mise mise) {
-        int largeurMax = mise.largeurColonne() - 2 * MARGE_CELLULE - 40;
-        int hauteurMax = mise.hauteurImage() - 2 * MARGE_CELLULE - RESERVE_PARAGRAPHE_IMAGE;
+            int[] dimensions, int largeur, int hauteur) {
+        int largeurMax = largeur - 2 * MARGE_CELLULE - 40;
+        int hauteurMax = hauteur - 2 * MARGE_CELLULE - RESERVE_PARAGRAPHE_IMAGE;
         double echelle = Math.min(TWIPS_PAR_PIXEL,
                 Math.min((double) largeurMax / dimensions[0], (double) hauteurMax / dimensions[1]));
         double largeurPoints = dimensions[0] * echelle / 20.0;
@@ -377,20 +467,21 @@ final class ExportWord {
         }
     }
 
-    /** Cellule de texte : une ligne par Écriture, dans sa police, au texte de l'Aperçu. */
-    private static void lignes(XWPFTableCell cellule, CarteFicheVue carte, Contenu contenu) {
-        proprietes(cellule).addNewVAlign().setVal(STVerticalJc.TOP);
+    /** Cellule de texte : une ligne par Écriture, dans sa police et à cette taille, au texte de l'Aperçu. */
+    private static void lignes(XWPFTableCell cellule, CarteFicheVue carte, Contenu contenu,
+            ParagraphAlignment alignement, STVerticalJc.Enum vertical, int taille) {
+        proprietes(cellule).addNewVAlign().setVal(vertical);
         boolean premiere = true;
         for (EcritureFiche ecriture : contenu.ecritures()) {
             XWPFParagraph paragraphe = premiere ? cellule.getParagraphs().get(0) : cellule.addParagraph();
             premiere = false;
-            paragraphe.setAlignment(ParagraphAlignment.CENTER);
+            paragraphe.setAlignment(alignement);
             paragraphe.setSpacingBefore(0);
             paragraphe.setSpacingAfter(0);
-            paragraphe.setSpacingBetween(TAILLE_LIGNE * INTERLIGNE, LineSpacingRule.EXACT);
+            paragraphe.setSpacingBetween(taille * INTERLIGNE, LineSpacingRule.EXACT);
             texte(paragraphe.createRun(),
                     EcrituresFiche.texte(carte.forme(), carte.article(), ecriture, contenu.afficherArticle()),
-                    police(ecriture), TAILLE_LIGNE);
+                    police(ecriture), taille);
         }
     }
 
