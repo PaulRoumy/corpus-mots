@@ -1,24 +1,28 @@
 package fr.corpusmots.fiches.service;
 
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.LEGENDE_IMAGE_SUPPRIMEE;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.POLICE_ARIAL;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.POLICE_SCRIPT;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.dimensions;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.nettoyer;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.police;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.policesIntegrees;
+
+import fr.corpusmots.fiches.service.MiseEnFormeFiche.PoliceIntegree;
 import fr.corpusmots.vocabulaire.service.FichierImageVue;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 import org.apache.poi.common.usermodel.PictureType;
 import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.openxml4j.opc.OPCPackage;
@@ -72,13 +76,6 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.STVerticalJc;
  */
 final class ExportWord {
 
-    static final String POLICE_SCRIPT = "Andika";
-    static final String POLICE_CURSIVE = "Playwrite FR Moderne";
-    static final String POLICE_ARIAL = "Arial";
-
-    /** Légende du cadre vide d'une Image supprimée, comme dans l'Aperçu. */
-    static final String LEGENDE_IMAGE_SUPPRIMEE = "image supprimée";
-
     private static final String LANGUE = "fr-FR";
     private static final String TRAIT = "707070";
 
@@ -110,8 +107,6 @@ final class ExportWord {
     private static final int CARACTERES_PAR_LIGNE_TITRE = 35;
     /** Taille native d'une Image : un pixel à 96 ppp vaut 15 twips ; une Image n'est jamais agrandie au-delà. */
     private static final int TWIPS_PAR_PIXEL = 15;
-    /** Caractères de contrôle interdits en XML 1.0. */
-    private static final String CONTROLES_INTERDITS = "[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]";
     /** Marge de sécurité sous la grille : rien ne doit déborder sur une page de plus. */
     private static final int RESERVE_SECURITE = 300;
     /** Paragraphe d'une Image : l'image, plus la hauteur de ligne de son paragraphe. */
@@ -124,14 +119,6 @@ final class ExportWord {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml";
     private static final String RELATION_POLICE =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/font";
-
-    /** Polices OFL intégrées : nom de famille, ressource du classpath, famille OOXML. */
-    private record PoliceIntegree(String nom, String ressource, String famille) {
-    }
-
-    private static final List<PoliceIntegree> POLICES_INTEGREES = List.of(
-            new PoliceIntegree(POLICE_SCRIPT, "polices/andika/Andika-Regular.ttf", "swiss"),
-            new PoliceIntegree(POLICE_CURSIVE, "polices/playwrite-fr-moderne/PlaywriteFRModerne-wght.ttf", "script"));
 
     private ExportWord() {
     }
@@ -407,49 +394,12 @@ final class ExportWord {
         }
     }
 
-    static String police(EcritureFiche ecriture) {
-        return switch (ecriture) {
-            case CAPITALES, SCRIPT -> POLICE_SCRIPT;
-            case CURSIVE -> POLICE_CURSIVE;
-            case ARIAL -> POLICE_ARIAL;
-        };
-    }
-
     private static XWPFRun texte(XWPFRun run, String texte, String police, int taille) {
         run.setText(nettoyer(texte));
         run.setFontFamily(police);
         run.setFontSize(taille);
         run.setLang(LANGUE);
         return run;
-    }
-
-    /** Texte sans caractère de contrôle interdit en XML, qu'un .docx ne peut pas contenir. */
-    static String nettoyer(String texte) {
-        return texte.replaceAll(CONTROLES_INTERDITS, "");
-    }
-
-    /** Largeur et hauteur en pixels d'un JPEG ou d'un PNG, sans le décoder ; vide s'il est illisible. */
-    private static Optional<int[]> dimensions(byte[] octets) {
-        try (ImageInputStream entree = ImageIO.createImageInputStream(new ByteArrayInputStream(octets))) {
-            if (entree == null) {
-                return Optional.empty();
-            }
-            Iterator<ImageReader> lecteurs = ImageIO.getImageReaders(entree);
-            if (!lecteurs.hasNext()) {
-                return Optional.empty();
-            }
-            ImageReader lecteur = lecteurs.next();
-            try {
-                lecteur.setInput(entree);
-                int largeur = lecteur.getWidth(0);
-                int hauteur = lecteur.getHeight(0);
-                return largeur > 0 && hauteur > 0 ? Optional.of(new int[] { largeur, hauteur }) : Optional.empty();
-            } finally {
-                lecteur.dispose();
-            }
-        } catch (IOException | RuntimeException illisible) {
-            return Optional.empty();
-        }
     }
 
     // --- Polices intégrées (ECMA-376 Partie 1, § 17.8.1) ---
@@ -467,15 +417,12 @@ final class ExportWord {
                 .append("<w:fonts xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"")
                 .append(" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">");
         int numero = 1;
-        for (PoliceIntegree police : POLICES_INTEGREES) {
-            if (police.nom().equals(POLICE_CURSIVE) && !ecritures.contains(EcritureFiche.CURSIVE)) {
-                continue;
-            }
+        for (PoliceIntegree police : policesIntegrees(ecritures)) {
             String cle = "{" + UUID.randomUUID().toString().toUpperCase(Locale.ROOT) + "}";
             PackagePartName nom = PackagingURIHelper.createPartName("/word/fonts/font" + numero++ + ".odttf");
             PackagePart partie = paquet.createPart(nom, TYPE_POLICE_MASQUEE);
             try (OutputStream sortie = partie.getOutputStream()) {
-                sortie.write(masquer(PolicesFiche.octets(police.ressource()), cle));
+                sortie.write(masquer(police.octets(), cle));
             }
             URI cible = PackagingURIHelper.relativizeURI(tablePolices.getPartName().getURI(), nom.getURI());
             PackageRelationship relation = tablePolices.addRelationship(cible, TargetMode.INTERNAL, RELATION_POLICE);
@@ -528,28 +475,5 @@ final class ExportWord {
             octets[index] = (byte) Integer.parseInt(hexa.substring(debut, debut + 2), 16);
         }
         return octets;
-    }
-
-    /** Fichiers TTF des polices OFL, lus une fois dans le classpath. */
-    private static final class PolicesFiche {
-
-        private static final Map<String, byte[]> OCTETS = Map.of(
-                POLICES_INTEGREES.get(0).ressource(), lire(POLICES_INTEGREES.get(0).ressource()),
-                POLICES_INTEGREES.get(1).ressource(), lire(POLICES_INTEGREES.get(1).ressource()));
-
-        static byte[] octets(String ressource) {
-            return OCTETS.get(ressource);
-        }
-
-        private static byte[] lire(String ressource) {
-            try (InputStream entree = ExportWord.class.getClassLoader().getResourceAsStream(ressource)) {
-                if (entree == null) {
-                    throw new IllegalStateException("Police absente du classpath : " + ressource);
-                }
-                return entree.readAllBytes();
-            } catch (IOException erreur) {
-                throw new UncheckedIOException(erreur);
-            }
-        }
     }
 }

@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.corpusmots.commun.api.EnseignantsDeTest;
 import fr.corpusmots.commun.api.ProblemeDto;
+import fr.corpusmots.fiches.service.FichierFicheVue;
 import fr.corpusmots.referentiels.api.ReferentielsDeTest;
 import fr.corpusmots.vocabulaire.api.ImagesDeTest;
 import fr.corpusmots.vocabulaire.service.FichiersDeTest;
@@ -29,6 +30,7 @@ import io.restassured.response.Response;
 import io.restassured.response.ValidatableResponse;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -45,6 +47,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFAutoShape;
+import org.apache.poi.xslf.usermodel.XSLFFontInfo;
+import org.apache.poi.xslf.usermodel.XSLFPictureShape;
+import org.apache.poi.xslf.usermodel.XSLFShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTextBox;
+import org.apache.poi.xslf.usermodel.XSLFTextParagraph;
+import org.apache.poi.xslf.usermodel.XSLFTextRun;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFRun;
@@ -60,7 +71,9 @@ import org.junit.jupiter.api.Test;
  * sont couverts sans base par {@code FichesTest}. {@code POST /fiches/export-word} (story 4.3, partie 1) : une ligne de
  * test par ligne de la matrice, avec relecture du .docx par POI ; la légende « image supprimée » (que {@code vocabulaire}
  * ne renvoie qu'à partir de l'Epic 6) et le dimensionnement des Images sont couverts sans base par
- * {@code ExportWordTest}.
+ * {@code ExportWordTest}. {@code POST /fiches/export-powerpoint} (story 4.4, partie 1) : une ligne de test par ligne de
+ * la matrice, avec relecture du .pptx par POI ; la légende « image supprimée », le dimensionnement des Images et l'en-tête
+ * EOT des polices sont couverts sans base par {@code ExportPowerPointTest}.
  */
 @QuarkusTest
 @TestSecurity(user = FichesResourceTest.CLAIRE)
@@ -540,10 +553,229 @@ class FichesResourceTest {
         }
     }
 
+    // --- Story 4.4, partie 1 : export PowerPoint ---
+
+    @Test
+    void lExportPowerPointNominalDonneTitreCartesEtCreditsEn16Sur9() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC", "Sergio Palao", null,
+                FichiersDeTest.png(40, 30));
+        illustrer("four", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.jpeg(30, 60));
+        illustrer("galette", CLAIRE, "privee", "image_album", "usage_pedagogique_album", null, "Natha",
+                rouleGalette, FichiersDeTest.png(50, 50));
+        List<String> credits = apercu(preparation, "saisie", 4, List.of()).statusCode(200)
+                .extract().jsonPath().getList("credits", String.class);
+
+        Response reponse = exporterPowerPoint(preparation, "saisie", 4, List.of(), "Le loup",
+                List.of("script", "cursive"), false);
+
+        reponse.then().statusCode(200)
+                .contentType(FichierFicheVue.TYPE_PPTX)
+                .header("Content-Disposition", equalTo("attachment; filename=\"Le loup.pptx\";"
+                        + " filename*=UTF-8''Le%20loup.pptx"));
+        try (XMLSlideShow pptx = pptx(reponse)) {
+            assertEquals(new Dimension(960, 540), pptx.getPageSize());
+            List<XSLFSlide> diapositives = pptx.getSlides();
+            assertEquals(5, diapositives.size());
+            assertEquals(List.of("Le loup"), textesPptx(diapositives.get(0)));
+            assertEquals(List.of("loup", "loup"), textesPptx(diapositives.get(1)));
+            assertEquals(List.of("four", "four"), textesPptx(diapositives.get(2)));
+            assertEquals(List.of("galette", "galette"), textesPptx(diapositives.get(3)));
+            for (XSLFSlide carte : diapositives.subList(1, 4)) {
+                assertEquals(2, zonesDeTexte(carte));
+                assertEquals(1, carte.getShapes().stream().filter(XSLFPictureShape.class::isInstance).count());
+            }
+            assertEquals(3, pptx.getPictureData().size());
+            assertEquals(List.of(ARASAAC, "Photos : Claire M.", ALBUM, SA), creditsPptx(pptx));
+            assertEquals(credits, creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void lesCartesParPageSontSansEffetSurLesDiapositives() throws IOException {
+        ajouter("loup");
+        ajouter("four");
+        ajouter("ours");
+
+        for (int cartesParPage : List.of(1, 8)) {
+            try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", cartesParPage, List.of(), "t",
+                    List.of("script"), false))) {
+                assertEquals(5, pptx.getSlides().size());
+            }
+        }
+    }
+
+    @Test
+    void unTitreVideNeDonneNiDiapositiveDeTitreNiNomDeFichier() throws IOException {
+        ajouter("loup");
+
+        for (String titre : Arrays.asList("  ", null)) {
+            Response reponse = exporterPowerPoint(preparation, "saisie", 4, List.of(), titre, List.of("script"),
+                    false);
+            reponse.then().statusCode(200).header("Content-Disposition",
+                    equalTo("attachment; filename=\"fiche.pptx\"; filename*=UTF-8''fiche.pptx"));
+            try (XMLSlideShow pptx = pptx(reponse)) {
+                assertEquals(2, pptx.getSlides().size());
+                assertEquals(List.of("loup"), textesPptx(pptx.getSlides().get(0)));
+            }
+        }
+    }
+
+    @Test
+    void andikaEtPlaywriteSontIntegreesAuPptxEtArialJamais() throws IOException {
+        ajouter("loup");
+
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t",
+                List.of("script", "cursive", "arial"), false))) {
+            assertEquals(List.of("Andika", "Playwrite FR Moderne"), policesIntegrees(pptx));
+            assertEquals(List.of("Andika", "Playwrite FR Moderne", "Arial"), policesPptx(pptx.getSlides().get(1)));
+        }
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t",
+                List.of("script", "arial"), false))) {
+            assertEquals(List.of("Andika"), policesIntegrees(pptx));
+        }
+    }
+
+    @Test
+    void sansTexteAucuneZoneDeTexteEtCapitalesAvecArticleEnPowerPoint() throws IOException {
+        ajouter("l'arbre");
+
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t", List.of(),
+                true))) {
+            assertEquals(0, zonesDeTexte(pptx.getSlides().get(1)));
+        }
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t",
+                List.of("capitales"), true))) {
+            assertEquals(List.of("L'ARBRE"), textesPptx(pptx.getSlides().get(1)));
+        }
+    }
+
+    @Test
+    void unMotAIllustrerOuUnFichierIllisibleDonneUnCadreVideSansImageNiLegende() throws IOException {
+        ajouter("four");
+        UUID image = illustrer("loup", CLAIRE, "privee", "image_libre", "cc0_domaine_public", "x", "x", null,
+                FichiersDeTest.png(20, 20)).imageId();
+        QuarkusTransaction.requiringNew().run(() -> entityManager
+                .createNativeQuery("delete from image_fichier where image_id = :id")
+                .setParameter("id", image).executeUpdate());
+
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t",
+                List.of("script"), false))) {
+            for (XSLFSlide carte : pptx.getSlides().subList(1, 3)) {
+                List<XSLFShape> cadres = carte.getShapes().stream()
+                        .filter(forme -> forme instanceof XSLFAutoShape && !(forme instanceof XSLFTextBox)).toList();
+                assertEquals(1, cadres.size());
+                assertEquals("", ((XSLFAutoShape) cadres.get(0)).getText());
+                assertTrue(((XSLFAutoShape) cadres.get(0)).getLineColor() != null);
+            }
+            assertEquals(0, pptx.getPictureData().size());
+            assertEquals(List.of("four"), textesPptx(pptx.getSlides().get(1)));
+            assertEquals(List.of("loup"), textesPptx(pptx.getSlides().get(2)));
+        }
+    }
+
+    @Test
+    void unMotExcluNAniDiapositiveNiMentionEnPowerPoint() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(20, 20));
+        String exclu = illustrer("renard", CLAIRE, "privee", "image_libre", "arasaac_cc_by_nc_sa", "ARASAAC",
+                "Sergio Palao", null, FichiersDeTest.png(30, 20)).motPreparationId();
+
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(exclu), "t",
+                List.of("script"), false))) {
+            assertEquals(3, pptx.getSlides().size());
+            assertEquals(List.of("loup"), textesPptx(pptx.getSlides().get(1)));
+            assertEquals(1, pptx.getPictureData().size());
+            assertEquals(List.of("Photos : Claire M."), creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void uneFicheSansCarteDonneLeTitreEtAucuneMention() throws IOException {
+        String loup = ajouter("loup");
+        String four = ajouter("four");
+
+        try (XMLSlideShow pptx = pptx(exporterPowerPoint(preparation, "saisie", 4, List.of(loup, four), "Rien",
+                List.of("script"), false))) {
+            assertEquals(2, pptx.getSlides().size());
+            assertEquals(List.of("Rien"), textesPptx(pptx.getSlides().get(0)));
+            assertEquals(List.of("Crédits", "Aucune mention."), textesPptx(pptx.getSlides().get(1)));
+        }
+    }
+
+    @Test
+    void unExportPowerPointInvalideEstRefuse() {
+        ajouter("loup");
+
+        refus(exporterPowerPoint(preparation, "x", 4, List.of(), "t", List.of("script"), false).then(), 400,
+                "requete.invalide");
+        refus(exporterPowerPoint(preparation, "saisie", 3, List.of(), "t", List.of("script"), false).then(), 400,
+                "requete.invalide");
+        refus(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t", List.of("gothique"), false).then(), 400,
+                "requete.invalide");
+        refus(exporterPowerPoint(preparation, "saisie", 4, List.of(), "t", null, false).then(), 400,
+                "requete.invalide");
+        refus(exporterPowerPoint(preparation, "saisie", 4, List.of(), "a".repeat(201), List.of("script"), false)
+                .then(), 400, "requete.invalide");
+        Map<String, Object> sansArticle = new HashMap<>();
+        sansArticle.put("preparationId", preparation.toString());
+        sansArticle.put("tri", "saisie");
+        sansArticle.put("cartesParPage", 4);
+        sansArticle.put("ecritures", List.of("script"));
+        refus(given().contentType(ContentType.JSON).body(sansArticle).when().post("/api/fiches/export-powerpoint")
+                .then(), 400, "requete.invalide");
+        refus(given().contentType(ContentType.JSON).when().post("/api/fiches/export-powerpoint").then(), 400,
+                "requete.invalide");
+    }
+
+    @Test
+    void lExportPowerPointDUnePreparationDUnCollegueOuInconnueEstIntrouvable() {
+        UUID deZoe = preparation(ZOE);
+
+        refus(exporterPowerPoint(deZoe, "saisie", 4, List.of(), "t", List.of("script"), false).then(), 404,
+                "ressource.introuvable");
+        refus(exporterPowerPoint(UUID.randomUUID(), "saisie", 4, List.of(), "t", List.of("script"), false).then(),
+                404, "ressource.introuvable");
+    }
+
+    @Test
+    void trenteMotsIllustresSExportentEnPowerPointEnMoinsDeDixSecondes() throws IOException {
+        // Trente fichiers distincts : POI ne fusionne pas les images, le coût réel de 30 images est mesuré.
+        for (int numero = 0; numero < 30; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.jpeg(1600 + numero, 1200));
+        }
+
+        long debut = System.nanoTime();
+        Response reponse = exporterPowerPoint(preparation, "saisie", 4, List.of(), "Trente mots",
+                List.of("capitales", "script", "cursive", "arial"), true);
+        long millis = (System.nanoTime() - debut) / 1_000_000;
+
+        reponse.then().statusCode(200);
+        assertTrue(millis < 10_000, "export en " + millis + " ms");
+        try (XMLSlideShow pptx = pptx(reponse)) {
+            assertEquals(32, pptx.getSlides().size());
+            assertEquals(30, pptx.getPictureData().size());
+            assertEquals(4, zonesDeTexte(pptx.getSlides().get(1)));
+        }
+    }
+
     // --- Outils de l'export ---
 
     private static Response exporter(UUID preparationId, String tri, Integer cartesParPage, List<String> motsExclus,
             String titre, List<String> ecritures, boolean afficherArticle) {
+        return exporter("/api/fiches/export-word", preparationId, tri, cartesParPage, motsExclus, titre, ecritures,
+                afficherArticle);
+    }
+
+    private static Response exporterPowerPoint(UUID preparationId, String tri, Integer cartesParPage,
+            List<String> motsExclus, String titre, List<String> ecritures, boolean afficherArticle) {
+        return exporter("/api/fiches/export-powerpoint", preparationId, tri, cartesParPage, motsExclus, titre,
+                ecritures, afficherArticle);
+    }
+
+    private static Response exporter(String route, UUID preparationId, String tri, Integer cartesParPage,
+            List<String> motsExclus, String titre, List<String> ecritures, boolean afficherArticle) {
         Map<String, Object> corps = new HashMap<>();
         corps.put("preparationId", preparationId == null ? null : preparationId.toString());
         corps.put("tri", tri);
@@ -553,7 +785,39 @@ class FichesResourceTest {
         corps.put("ecritures", ecritures);
         corps.put("afficherArticle", afficherArticle);
         return given().contentType(ContentType.JSON).body(corps)
-                .when().post("/api/fiches/export-word");
+                .when().post(route);
+    }
+
+    private static XMLSlideShow pptx(Response reponse) throws IOException {
+        return new XMLSlideShow(new ByteArrayInputStream(reponse.then().statusCode(200).extract().asByteArray()));
+    }
+
+    /** Textes des paragraphes non vides des zones de texte d'une diapositive (légendes des cadres exclues). */
+    private static List<String> textesPptx(XSLFSlide diapositive) {
+        return diapositive.getShapes().stream().filter(XSLFTextBox.class::isInstance)
+                .flatMap(forme -> ((XSLFTextBox) forme).getTextParagraphs().stream())
+                .map(XSLFTextParagraph::getText).filter(texte -> !texte.isEmpty()).toList();
+    }
+
+    private static List<String> policesPptx(XSLFSlide diapositive) {
+        return diapositive.getShapes().stream().filter(XSLFTextBox.class::isInstance)
+                .flatMap(forme -> ((XSLFTextBox) forme).getTextParagraphs().stream())
+                .flatMap(paragraphe -> paragraphe.getTextRuns().stream()).map(XSLFTextRun::getFontFamily).toList();
+    }
+
+    private static long zonesDeTexte(XSLFSlide diapositive) {
+        return diapositive.getShapes().stream().filter(XSLFTextBox.class::isInstance).count();
+    }
+
+    /** Mentions de la diapositive finale de crédits, sans son titre. */
+    private static List<String> creditsPptx(XMLSlideShow pptx) {
+        List<String> textes = textesPptx(pptx.getSlides().get(pptx.getSlides().size() - 1));
+        assertEquals("Crédits", textes.get(0));
+        return textes.subList(1, textes.size());
+    }
+
+    private static List<String> policesIntegrees(XMLSlideShow pptx) {
+        return XSLFFontInfo.getFonts(pptx).stream().map(XSLFFontInfo::getTypeface).toList();
     }
 
     private static XWPFDocument docx(Response reponse) throws IOException {

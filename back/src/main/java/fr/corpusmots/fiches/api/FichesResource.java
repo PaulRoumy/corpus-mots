@@ -27,7 +27,7 @@ import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 
 /**
- * Fiches de l'enseignant connecté (stories 4.1 et 4.3). L'Aperçu est calculé à chaque appel et l'export généré à la
+ * Fiches de l'enseignant connecté (stories 4.1, 4.3 et 4.4). L'Aperçu est calculé à chaque appel et l'export généré à la
  * demande : rien n'est stocké (AD-12) ; la Préparation d'un collègue répond {@code 404 ressource.introuvable}, comme un
  * identifiant inexistant.
  */
@@ -64,6 +64,25 @@ public class FichesResource {
     @APIResponse(responseCode = "200", description = "Fichier .docx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_DOCX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
     public Response exporterWord(@RequestBody(required = true) ExportFicheDto export) {
+        return fichier(fiches.exporterWord(commande(export)));
+    }
+
+    @POST
+    @Path("/export-powerpoint")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(FichierFicheVue.TYPE_PPTX)
+    @Operation(operationId = "exporterFichePowerPoint",
+            summary = "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche de cartes depuis une Préparation de"
+                    + " l'enseignant connecté : une diapositive de titre, une carte par diapositive, une diapositive"
+                    + " finale de crédits, polices intégrées ; généré à la demande, jamais stocké")
+    @APIResponse(responseCode = "200", description = "Fichier .pptx, en pièce jointe nommée d'après le titre",
+            content = @Content(mediaType = FichierFicheVue.TYPE_PPTX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
+    public Response exporterPowerPoint(@RequestBody(required = true) ExportFicheDto export) {
+        return fichier(fiches.exporterPowerPoint(commande(export)));
+    }
+
+    /** Commande d'export, commune à Word et PowerPoint. */
+    private static ExportFicheCommande commande(ExportFicheDto export) {
         if (export == null) {
             throw new ErreurMetier(400, "requete.invalide", "Le corps de la requête est obligatoire");
         }
@@ -72,10 +91,13 @@ public class FichesResource {
                 .map(valeur -> EcritureFiche.deValeur(valeur).orElseThrow(() -> new ErreurMetier(400,
                         "requete.invalide", "Une écriture doit valoir capitales, script, cursive ou arial")))
                 .toList();
-        FichierFicheVue fichier = fiches.exporterWord(new ExportFicheCommande(
+        return new ExportFicheCommande(
                 new ApercuFicheCommande(export.preparationId(), tri(export.tri()), export.cartesParPage(),
                         export.motsExclus()),
-                export.titre(), ecritures, export.afficherArticle()));
+                export.titre(), ecritures, export.afficherArticle());
+    }
+
+    private static Response fichier(FichierFicheVue fichier) {
         return Response.ok(fichier.octets(), fichier.typeMime())
                 .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition(fichier.nomFichier()))
                 .build();

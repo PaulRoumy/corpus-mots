@@ -9,4 +9,8 @@ public record FichierFicheVue(String nomFichier, String typeMime, byte[] octets)
     /** Type MIME d'un .docx. */
     public static final String TYPE_DOCX =
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    /** Type MIME d'un .pptx. */
+    public static final String TYPE_PPTX =
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 }

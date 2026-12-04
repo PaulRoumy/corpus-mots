@@ -1,0 +1,434 @@
+package fr.corpusmots.fiches.service;
+
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.LEGENDE_IMAGE_SUPPRIMEE;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.POLICE_SCRIPT;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.dimensions;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.nettoyer;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.police;
+import static fr.corpusmots.fiches.service.MiseEnFormeFiche.policesIntegrees;
+
+import fr.corpusmots.fiches.service.MiseEnFormeFiche.PoliceIntegree;
+import fr.corpusmots.vocabulaire.service.FichierImageVue;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.geom.Rectangle2D;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.apache.poi.common.usermodel.fonts.FontCharset;
+import org.apache.poi.common.usermodel.fonts.FontFamily;
+import org.apache.poi.common.usermodel.fonts.FontPitch;
+import org.apache.poi.sl.usermodel.Insets2D;
+import org.apache.poi.sl.usermodel.PictureData.PictureType;
+import org.apache.poi.sl.usermodel.TextParagraph.TextAlign;
+import org.apache.poi.sl.usermodel.TextShape.TextAutofit;
+import org.apache.poi.sl.usermodel.VerticalAlignment;
+import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFAutoShape;
+import org.apache.poi.xslf.usermodel.XSLFFontInfo;
+import org.apache.poi.xslf.usermodel.XSLFPictureData;
+import org.apache.poi.xslf.usermodel.XSLFPictureShape;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
+import org.apache.poi.xslf.usermodel.XSLFTextBox;
+import org.apache.poi.xslf.usermodel.XSLFTextParagraph;
+import org.apache.poi.xslf.usermodel.XSLFTextRun;
+import org.apache.poi.xslf.usermodel.XSLFTextShape;
+
+/**
+ * Export PowerPoint d'une Fiche de cartes (story 4.4, AD-12) par Apache POI (XSLF) : un .pptx éditable, généré en
+ * mémoire et jamais stocké. Diapositives 16:9 (33,867 × 19,05 cm) : une diapositive de titre s'il y a un titre, puis
+ * une diapositive par carte dans l'ordre de l'Aperçu (le nombre de cartes par page est sans effet), puis une diapositive
+ * finale « Crédits » ({@link CreditsFiche}, « Aucune mention. » si la liste est vide). Chaque carte : l'Image (fichier
+ * {@code GRANDE}, proportions gardées, jamais agrandie au-delà de sa taille native) en haut, puis une zone de texte par
+ * Écriture, dans la police et au texte de l'Aperçu ({@link EcrituresFiche}). Le cadre vide est un rectangle bordé,
+ * légendé « image supprimée » pour une Image supprimée.
+ *
+ * <p>Polices : Andika et Playwrite FR Moderne (OFL) sont intégrées par {@link XSLFFontInfo#addFontToSlideShow}, qui
+ * attend une police au format EOT (Embedded OpenType, soumission W3C de 2008) : chaque TTF y est enveloppé d'un en-tête
+ * EOT version 0x00020002, comme ceux qu'écrit PowerPoint, mais sans compression MTX, sans chiffrement ni sous-ensemble
+ * ({@link #eot}). Arial est nommée sans être intégrée. Aucune ressource réseau.
+ */
+final class ExportPowerPoint {
+
+    private static final String LANGUE = "fr-FR";
+    private static final Color TRAIT = new Color(0x70, 0x70, 0x70);
+
+    // Mesures en points : 16:9, 33,867 × 19,05 cm.
+    private static final int LARGEUR = 960;
+    private static final int HAUTEUR = 540;
+    private static final double MARGE = 0.6 * 72 / 2.54;
+    private static final double LARGEUR_UTILE = LARGEUR - 2 * MARGE;
+    private static final double HAUTEUR_UTILE = HAUTEUR - 2 * MARGE;
+    /** Part maximale de la hauteur de la diapositive prise par les lignes d'Écriture. */
+    private static final double PART_TEXTE = 0.30;
+    private static final double ESPACE_IMAGE_TEXTE = 0.3 * 72 / 2.54;
+    private static final double INTERLIGNE = 1.2;
+    /** Estimation prudente de la largeur moyenne d'un caractère, en fraction de la taille de police. */
+    private static final double CHASSE = 0.6;
+    /** Estimation plus large pour les capitales (Andika en majuscules) et la cursive (Playwrite FR Moderne). */
+    private static final double CHASSE_LARGE = 0.75;
+    /** Taille native d'une Image : un pixel à 96 ppp vaut 0,75 point ; une Image n'est jamais agrandie au-delà. */
+    private static final double POINTS_PAR_PIXEL = 0.75;
+
+    private static final double TAILLE_LIGNE_MAX = 60;
+    private static final double TAILLE_LIGNE_MIN = 12;
+    private static final double TAILLE_LEGENDE = 24;
+    private static final double TAILLE_TITRE = 54;
+    private static final double TAILLE_TITRE_CREDITS = 32;
+    private static final double TAILLE_CREDITS_MAX = 18;
+    private static final double TAILLE_CREDITS_MIN = 8;
+    private static final double ESPACE_APRES_MENTION = 0.4;
+
+    static final int VERSION_EOT = 0x00020002;
+
+    static final String TITRE_CREDITS = "Crédits";
+    static final String AUCUNE_MENTION = "Aucune mention.";
+
+    private ExportPowerPoint() {
+    }
+
+    /** Ce que l'export écrit, déjà composé et lu par le service. */
+    record Contenu(String titre, List<PageFicheVue> pages, List<EcritureFiche> ecritures, boolean afficherArticle,
+            Map<UUID, FichierImageVue> fichiers, List<String> credits) {
+    }
+
+    /** Octets du .pptx de cette Fiche. */
+    static byte[] generer(Contenu contenu) {
+        try (XMLSlideShow presentation = new XMLSlideShow()) {
+            presentation.setPageSize(new Dimension(LARGEUR, HAUTEUR));
+            if (!contenu.titre().isEmpty()) {
+                diapositiveTitre(presentation.createSlide(), contenu.titre());
+            }
+            List<CarteFicheVue> cartes = contenu.pages().stream().flatMap(page -> page.cartes().stream()).toList();
+            double tailleLigne = tailleLigne(cartes, contenu);
+            for (CarteFicheVue carte : cartes) {
+                diapositiveCarte(presentation, carte, contenu, tailleLigne);
+            }
+            diapositiveCredits(presentation.createSlide(), contenu.credits());
+            integrerPolices(presentation, contenu.ecritures());
+            ByteArrayOutputStream sortie = new ByteArrayOutputStream();
+            presentation.write(sortie);
+            return sortie.toByteArray();
+        } catch (IOException erreur) {
+            throw new IllegalStateException("Export PowerPoint impossible", erreur);
+        }
+    }
+
+    private static void diapositiveTitre(XSLFSlide diapositive, String titre) {
+        XSLFTextBox boite = boite(diapositive, new Rectangle2D.Double(MARGE, MARGE, LARGEUR_UTILE, HAUTEUR_UTILE));
+        boite.setVerticalAlignment(VerticalAlignment.MIDDLE);
+        // Un titre long ou sans espace est réduit par PowerPoint plutôt que de sortir de la diapositive.
+        boite.setTextAutofit(TextAutofit.NORMAL);
+        texte(paragraphe(boite, TextAlign.CENTER), titre.replaceAll("[\\r\\n\\t]", " "), POLICE_SCRIPT, TAILLE_TITRE);
+    }
+
+    /**
+     * Taille des lignes d'Écriture, la même pour toute la Fiche : {@value #TAILLE_LIGNE_MAX} pt au plus, réduite pour que
+     * toutes les Écritures tiennent dans {@value #PART_TEXTE} de la hauteur, et pour que la ligne la plus longue tienne
+     * sur la largeur (estimation prudente, plus large pour les capitales et la cursive).
+     */
+    static double tailleLigne(List<CarteFicheVue> cartes, Contenu contenu) {
+        int lignes = contenu.ecritures().size();
+        if (lignes == 0) {
+            return TAILLE_LIGNE_MAX;
+        }
+        double taille = Math.min(TAILLE_LIGNE_MAX, HAUTEUR * PART_TEXTE / (lignes * INTERLIGNE));
+        double plusLongue = cartes.stream()
+                .flatMap(carte -> contenu.ecritures().stream().map(ecriture -> largeurEstimee(EcrituresFiche.texte(
+                        carte.forme(), carte.article(), ecriture, contenu.afficherArticle()), ecriture)))
+                .mapToDouble(Double::doubleValue).max().orElse(0);
+        if (plusLongue > 0) {
+            taille = Math.min(taille, LARGEUR_UTILE / plusLongue);
+        }
+        return Math.max(TAILLE_LIGNE_MIN, Math.floor(taille));
+    }
+
+    /** Largeur estimée d'une ligne, en multiples de la taille de police. */
+    private static double largeurEstimee(String texte, EcritureFiche ecriture) {
+        double chasse = ecriture == EcritureFiche.CAPITALES || ecriture == EcritureFiche.CURSIVE ? CHASSE_LARGE
+                : CHASSE;
+        return texte.codePointCount(0, texte.length()) * chasse;
+    }
+
+    /** Diapositive d'une carte : l'Image (ou le cadre vide) en haut, centrée, puis une zone de texte par Écriture. */
+    private static void diapositiveCarte(XMLSlideShow presentation, CarteFicheVue carte, Contenu contenu,
+            double tailleLigne) {
+        XSLFSlide diapositive = presentation.createSlide();
+        int lignes = contenu.ecritures().size();
+        double hauteurLigne = tailleLigne * INTERLIGNE;
+        double hauteurTexte = lignes * hauteurLigne;
+        Rectangle2D zoneImage = new Rectangle2D.Double(MARGE, MARGE, LARGEUR_UTILE,
+                HAUTEUR_UTILE - (lignes > 0 ? hauteurTexte + ESPACE_IMAGE_TEXTE : 0));
+        image(presentation, diapositive, carte, contenu.fichiers(), zoneImage);
+        double haut = HAUTEUR - MARGE - hauteurTexte;
+        for (EcritureFiche ecriture : contenu.ecritures()) {
+            XSLFTextBox boite = boite(diapositive,
+                    new Rectangle2D.Double(MARGE, haut, LARGEUR_UTILE, hauteurLigne));
+            boite.setVerticalAlignment(VerticalAlignment.MIDDLE);
+            texte(paragraphe(boite, TextAlign.CENTER),
+                    EcrituresFiche.texte(carte.forme(), carte.article(), ecriture, contenu.afficherArticle()),
+                    police(ecriture), tailleLigne);
+            haut += hauteurLigne;
+        }
+    }
+
+    /** L'Image réduite à la zone, ou un cadre vide bordé, légendé pour une Image supprimée. */
+    private static void image(XMLSlideShow presentation, XSLFSlide diapositive, CarteFicheVue carte,
+            Map<UUID, FichierImageVue> fichiers, Rectangle2D zone) {
+        Optional<FichierImageVue> fichier = carte.image() == null ? Optional.empty()
+                : Optional.ofNullable(fichiers.get(carte.image().id()));
+        Optional<int[]> dimensions = fichier.flatMap(lu -> dimensions(lu.octets()));
+        if (fichier.isPresent() && dimensions.isPresent()
+                && placerImage(presentation, diapositive, fichier.get(), dimensions.get(), zone)) {
+            return;
+        }
+        // Cadre vide : Mot à illustrer, Image supprimée, ou fichier illisible (sans légende, comme dans l'Aperçu).
+        double largeur = Math.min(zone.getWidth(), zone.getHeight() * 4 / 3);
+        XSLFAutoShape cadre = diapositive.createAutoShape();
+        cadre.setAnchor(new Rectangle2D.Double(zone.getCenterX() - largeur / 2, zone.getY(), largeur,
+                zone.getHeight()));
+        cadre.setFillColor(null);
+        cadre.setLineColor(TRAIT);
+        cadre.setLineWidth(0.75);
+        if (carte.cadreVide() == CadreVideFiche.IMAGE_SUPPRIMEE) {
+            cadre.clearText();
+            cadre.setVerticalAlignment(VerticalAlignment.MIDDLE);
+            XSLFTextRun legende = texte(paragraphe(cadre, TextAlign.CENTER), LEGENDE_IMAGE_SUPPRIMEE, POLICE_SCRIPT,
+                    TAILLE_LEGENDE);
+            legende.setFontColor(TRAIT);
+        }
+    }
+
+    /**
+     * Place l'Image, réduite pour tenir dans la zone, proportions gardées, jamais agrandie au-delà de sa taille native,
+     * centrée ; faux (et rien de placé) si POI refuse le fichier : la carte devient un cadre vide sans légende.
+     */
+    private static boolean placerImage(XMLSlideShow presentation, XSLFSlide diapositive, FichierImageVue fichier,
+            int[] dimensions, Rectangle2D zone) {
+        PictureType type = switch (fichier.typeMime()) {
+            case "image/png" -> PictureType.PNG;
+            case "image/jpeg" -> PictureType.JPEG;
+            default -> null;
+        };
+        if (type == null) {
+            return false;
+        }
+        double echelle = Math.min(POINTS_PAR_PIXEL,
+                Math.min(zone.getWidth() / dimensions[0], zone.getHeight() / dimensions[1]));
+        double largeur = dimensions[0] * echelle;
+        double hauteur = dimensions[1] * echelle;
+        try {
+            XSLFPictureData donnees = presentation.addPicture(fichier.octets(), type);
+            XSLFPictureShape image = diapositive.createPicture(donnees);
+            image.setAnchor(new Rectangle2D.Double(zone.getCenterX() - largeur / 2,
+                    zone.getCenterY() - hauteur / 2, largeur, hauteur));
+            return true;
+        } catch (RuntimeException refus) {
+            return false;
+        }
+    }
+
+    /** Diapositive finale : « Crédits », puis les mentions à la suite, réduites si elles débordent. */
+    private static void diapositiveCredits(XSLFSlide diapositive, List<String> credits) {
+        double hauteurTitre = TAILLE_TITRE_CREDITS * INTERLIGNE;
+        XSLFTextBox titre = boite(diapositive, new Rectangle2D.Double(MARGE, MARGE, LARGEUR_UTILE, hauteurTitre));
+        texte(paragraphe(titre, TextAlign.LEFT), TITRE_CREDITS, POLICE_SCRIPT, TAILLE_TITRE_CREDITS);
+        double haut = MARGE + hauteurTitre + ESPACE_IMAGE_TEXTE;
+        double hauteur = HAUTEUR - MARGE - haut;
+        XSLFTextBox boite = boite(diapositive, new Rectangle2D.Double(MARGE, haut, LARGEUR_UTILE, hauteur));
+        boite.setTextAutofit(TextAutofit.NORMAL);
+        List<String> mentions = credits.isEmpty() ? List.of(AUCUNE_MENTION) : credits;
+        double taille = tailleCredits(mentions, hauteur);
+        for (String mention : mentions) {
+            XSLFTextParagraph paragraphe = paragraphe(boite, TextAlign.LEFT);
+            paragraphe.setSpaceAfter(taille * ESPACE_APRES_MENTION);
+            texte(paragraphe, mention, POLICE_SCRIPT, taille);
+        }
+    }
+
+    /** Taille des mentions : {@value #TAILLE_CREDITS_MAX} pt, réduite tant qu'elles débordent (estimation prudente). */
+    static double tailleCredits(List<String> mentions, double hauteur) {
+        for (double taille = TAILLE_CREDITS_MAX; taille > TAILLE_CREDITS_MIN; taille--) {
+            int caracteresParLigne = Math.max(1, (int) (LARGEUR_UTILE / (taille * CHASSE)));
+            int lignes = mentions.stream().mapToInt(mention -> Math.max(1,
+                    (mention.codePointCount(0, mention.length()) + caracteresParLigne - 1) / caracteresParLigne))
+                    .sum();
+            double requise = lignes * taille * INTERLIGNE + mentions.size() * taille * ESPACE_APRES_MENTION;
+            if (requise <= hauteur) {
+                return taille;
+            }
+        }
+        return TAILLE_CREDITS_MIN;
+    }
+
+    private static XSLFTextBox boite(XSLFSlide diapositive, Rectangle2D ancre) {
+        XSLFTextBox boite = diapositive.createTextBox();
+        boite.clearText();
+        boite.setAnchor(ancre);
+        boite.setInsets(new Insets2D(0, 0, 0, 0));
+        boite.setWordWrap(true);
+        boite.setTextAutofit(TextAutofit.NONE);
+        return boite;
+    }
+
+    /** Nouveau paragraphe à la fin de la forme (vidée à sa création par {@link #boite} ou {@link #image}). */
+    private static XSLFTextParagraph paragraphe(XSLFTextShape forme, TextAlign alignement) {
+        XSLFTextParagraph paragraphe = forme.addNewTextParagraph();
+        paragraphe.setTextAlign(alignement);
+        paragraphe.setSpaceBefore(0d);
+        paragraphe.setSpaceAfter(0d);
+        return paragraphe;
+    }
+
+    private static XSLFTextRun texte(XSLFTextParagraph paragraphe, String texte, String police, double taille) {
+        XSLFTextRun run = paragraphe.addNewTextRun();
+        run.setText(nettoyer(texte));
+        run.setFontFamily(police);
+        run.setFontSize(taille);
+        run.getRPr(true).setLang(LANGUE);
+        return run;
+    }
+
+    // --- Polices intégrées (EOT) ---
+
+    /** Intègre Andika, et Playwrite FR Moderne seulement s'il y a des lignes cursives. */
+    private static void integrerPolices(XMLSlideShow presentation, List<EcritureFiche> ecritures)
+            throws IOException {
+        for (PoliceIntegree police : policesIntegrees(ecritures)) {
+            XSLFFontInfo info = XSLFFontInfo.addFontToSlideShow(presentation,
+                    new ByteArrayInputStream(eot(police.octets())));
+            info.setCharset(FontCharset.ANSI);
+            info.setPitch(FontPitch.VARIABLE);
+            info.setFamily(police.nom().equals(MiseEnFormeFiche.POLICE_CURSIVE) ? FontFamily.FF_SCRIPT
+                    : FontFamily.FF_SWISS);
+        }
+        // POI demande l'enregistrement en sous-ensemble : PowerPoint ne garderait alors que les caractères déjà
+        // utilisés, et un texte modifié sur un autre poste perdrait sa police. La police entière reste intégrée.
+        presentation.getCTPresentation().setSaveSubsetFonts(false);
+    }
+
+    /**
+     * Police TrueType enveloppée d'un en-tête EOT version 0x00020002 (W3C, « Embedded OpenType File Format », 2008),
+     * sans compression MTX, sans chiffrement XOR ni sous-ensemble ({@code Flags} à 0) : les champs de l'en-tête
+     * viennent des tables {@code OS/2}, {@code head} et {@code name} de la police, suivis de la police inchangée. Les
+     * champs propres à la version 2.2 reprennent les valeurs qu'écrit PowerPoint : chaîne racine vide (somme de contrôle
+     * {@code 0x50475342}), page de code 1252, ni signature ni police EUDC.
+     */
+    static byte[] eot(byte[] ttf) {
+        Tables tables = Tables.de(ttf);
+        int os2 = tables.decalage("OS/2");
+        int head = tables.decalage("head");
+        int versionOs2 = u16(ttf, os2);
+        byte[] famille = utf16le(tables.nom(1));
+        byte[] style = utf16le(tables.nom(2));
+        byte[] version = utf16le(tables.nom(5));
+        byte[] complet = utf16le(tables.nom(4));
+        // En-tête fixe (80 octets), quatre noms précédés de leur bourrage et de leur taille, puis Padding5,
+        // RootStringSize, RootStringCheckSum, EUDCCodePage, Padding6, SignatureSize, EUDCFlags et EUDCFontSize.
+        int taille = 80 + 4 * 4 + famille.length + style.length + version.length + complet.length + 24 + ttf.length;
+        ByteBuffer eot = ByteBuffer.allocate(taille).order(ByteOrder.LITTLE_ENDIAN);
+        eot.putInt(taille);
+        eot.putInt(ttf.length);
+        eot.putInt(VERSION_EOT);
+        eot.putInt(0);
+        eot.put(ttf, os2 + 32, 10);
+        // Charset : 0, la valeur qu'écrit PowerPoint dans ses .fntdata (la soumission W3C suggère DEFAULT_CHARSET, 1).
+        eot.put((byte) 0);
+        eot.put((byte) ((u16(ttf, os2 + 62) & 1) != 0 ? 1 : 0));
+        eot.putInt(u16(ttf, os2 + 4));
+        eot.putShort((short) u16(ttf, os2 + 8));
+        eot.putShort((short) 0x504C);
+        for (int index = 0; index < 4; index++) {
+            eot.putInt(s32(ttf, os2 + 42 + 4 * index));
+        }
+        eot.putInt(versionOs2 >= 1 ? s32(ttf, os2 + 78) : 0);
+        eot.putInt(versionOs2 >= 1 ? s32(ttf, os2 + 82) : 0);
+        eot.putInt(s32(ttf, head + 8));
+        for (int index = 0; index < 4; index++) {
+            eot.putInt(0);
+        }
+        for (byte[] nom : List.of(famille, style, version, complet)) {
+            eot.putShort((short) 0);
+            eot.putShort((short) nom.length);
+            eot.put(nom);
+        }
+        eot.putShort((short) 0);
+        eot.putShort((short) 0);
+        eot.putInt(0x50475342);
+        eot.putInt(1252);
+        eot.putShort((short) 0);
+        eot.putShort((short) 0);
+        eot.putInt(0);
+        eot.putInt(0);
+        eot.put(ttf);
+        return eot.array();
+    }
+
+    private static byte[] utf16le(String texte) {
+        return texte.getBytes(StandardCharsets.UTF_16LE);
+    }
+
+    private static int u16(byte[] octets, int decalage) {
+        return ((octets[decalage] & 0xFF) << 8) | (octets[decalage + 1] & 0xFF);
+    }
+
+    private static int s32(byte[] octets, int decalage) {
+        return (u16(octets, decalage) << 16) | u16(octets, decalage + 2);
+    }
+
+    /** Répertoire des tables d'une police TrueType. */
+    private record Tables(byte[] ttf, Map<String, Integer> decalages) {
+
+        static Tables de(byte[] ttf) {
+            Map<String, Integer> decalages = new HashMap<>();
+            int nombre = u16(ttf, 4);
+            for (int index = 0; index < nombre; index++) {
+                int entree = 12 + 16 * index;
+                decalages.put(new String(ttf, entree, 4, StandardCharsets.ISO_8859_1), s32(ttf, entree + 8));
+            }
+            return new Tables(ttf, decalages);
+        }
+
+        int decalage(String table) {
+            Integer decalage = decalages.get(table);
+            if (decalage == null) {
+                throw new IllegalStateException("Table absente de la police : " + table);
+            }
+            return decalage;
+        }
+
+        /** Nom {@code identifiant} de la table {@code name} : Windows, Unicode BMP, anglais (États-Unis) de préférence. */
+        String nom(int identifiant) {
+            int name = decalage("name");
+            int nombre = u16(ttf, name + 2);
+            int stockage = name + u16(ttf, name + 4);
+            String trouve = null;
+            for (int index = 0; index < nombre; index++) {
+                int entree = name + 6 + 12 * index;
+                if (u16(ttf, entree) != 3 || u16(ttf, entree + 2) != 1 || u16(ttf, entree + 6) != identifiant) {
+                    continue;
+                }
+                String nom = new String(ttf, stockage + u16(ttf, entree + 10), u16(ttf, entree + 8),
+                        StandardCharsets.UTF_16BE);
+                if (u16(ttf, entree + 4) == 0x409) {
+                    return nom;
+                }
+                if (trouve == null) {
+                    trouve = nom;
+                }
+            }
+            if (trouve == null) {
+                throw new IllegalStateException("Nom absent de la police : " + identifiant);
+            }
+            return trouve;
+        }
+    }
+}

@@ -99,6 +99,34 @@ public class Fiches {
      *         l'affichage de l'article manquent, ou si le titre dépasse {@value #LONGUEUR_MAX_TITRE} caractères
      */
     public FichierFicheVue exporterWord(ExportFicheCommande commande) {
+        Export export = preparerExport(commande);
+        byte[] octets = ExportWord.generer(new ExportWord.Contenu(export.titre(), export.fiche().pages(),
+                commande.reglages().cartesParPage(), export.ecritures(), commande.afficherArticle(),
+                export.fichiers(), export.fiche().credits()));
+        return new FichierFicheVue(nomFichier(export.titre()) + ".docx", FichierFicheVue.TYPE_DOCX, octets);
+    }
+
+    /**
+     * Export PowerPoint de la Fiche de cartes (story 4.4) : la composition de l'Aperçu (mêmes cartes, même ordre, mêmes
+     * crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte par diapositive ; mêmes validations, mêmes refus
+     * et même lecture des fichiers que {@link #exporterWord}. Le nombre de cartes par page est validé mais sans effet.
+     *
+     * @throws ErreurMetier les refus de {@link #exporterWord}
+     */
+    public FichierFicheVue exporterPowerPoint(ExportFicheCommande commande) {
+        Export export = preparerExport(commande);
+        byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(export.titre(), export.fiche().pages(),
+                export.ecritures(), commande.afficherArticle(), export.fichiers(), export.fiche().credits()));
+        return new FichierFicheVue(nomFichier(export.titre()) + ".pptx", FichierFicheVue.TYPE_PPTX, octets);
+    }
+
+    /** Ce que les deux exports écrivent : le titre nettoyé, l'Aperçu, les Écritures ordonnées et les fichiers lus. */
+    private record Export(String titre, ApercuFicheVue fiche, List<EcritureFiche> ecritures,
+            Map<UUID, FichierImageVue> fichiers) {
+    }
+
+    /** Validations communes aux exports, puis l'Aperçu et la lecture des fichiers {@code GRANDE} de ses cartes. */
+    private Export preparerExport(ExportFicheCommande commande) {
         if (commande == null) {
             throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "Les réglages de la fiche sont obligatoires");
         }
@@ -119,10 +147,7 @@ public class Fiches {
         UUID enseignantId = enseignantCourant.id();
         imagesDesCartes(fiche).forEach(imageId -> fichiersImages.lire(imageId, enseignantId, UsageFichierImage.GRANDE)
                 .ifPresent(fichier -> fichiers.put(imageId, fichier)));
-        byte[] octets = ExportWord.generer(new ExportWord.Contenu(titre, fiche.pages(),
-                commande.reglages().cartesParPage(), EcrituresFiche.ordonnees(commande.ecritures()),
-                commande.afficherArticle(), fichiers, fiche.credits()));
-        return new FichierFicheVue(nomFichier(titre) + ".docx", FichierFicheVue.TYPE_DOCX, octets);
+        return new Export(titre, fiche, EcrituresFiche.ordonnees(commande.ecritures()), fichiers);
     }
 
     /**

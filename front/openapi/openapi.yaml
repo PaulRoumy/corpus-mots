@@ -2190,6 +2190,31 @@ paths:
           description: Bad Request
       tags:
       - Fiches Resource
+  /api/fiches/export-powerpoint:
+    post:
+      summary: "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche de cartes depuis\
+        \ une Préparation de l'enseignant connecté : une diapositive de titre, une\
+        \ carte par diapositive, une diapositive finale de crédits, polices intégré\
+        es ; généré à la demande, jamais stocké"
+      operationId: exporterFichePowerPoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportFicheDto"
+      responses:
+        "200":
+          description: "Fichier .pptx, en pièce jointe nommée d'après le titre"
+          content:
+            application/vnd.openxmlformats-officedocument.presentationml.presentation:
+              schema:
+                format: binary
+                type: string
+        "400":
+          description: Bad Request
+      tags:
+      - Fiches Resource
   /api/fiches/export-word:
     post:
       summary: "Export Word (.docx éditable) d'une Fiche de cartes depuis une Pré\
