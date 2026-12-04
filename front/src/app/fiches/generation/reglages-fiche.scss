@@ -7,6 +7,17 @@
   gap: var(--cm-espace-5);
 }
 
+.reglages__export {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--cm-espace-2);
+}
+
+.reglages__export mat-progress-bar {
+  width: 100%;
+}
+
 .reglages__titre {
   width: 100%;
 }

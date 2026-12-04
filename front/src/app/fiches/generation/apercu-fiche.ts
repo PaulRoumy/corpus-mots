@@ -13,7 +13,8 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
 
 /**
  * Aperçu d'une Fiche de cartes (story 4.1, UX-DR-34) : pages A4 portrait blanches, une sous l'autre, le titre en tête de
- * la première, les cartes en grille selon `cartesParPage`. Sans page (aucun Mot retenu), l'État vide « Aucune image ».
+ * la première, les cartes en grille selon `cartesParPage`, les crédits en pied de chaque page (story 4.3), comme le pied
+ * de page du .docx : la grille rapetisse d'autant. Sans page (aucun Mot retenu), l'État vide « Aucune image ».
  * Entrées et sorties seulement : la page de Génération de Fiche lit l'Aperçu et applique les retraits.
  */
 @Component({
@@ -48,6 +49,13 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
                   />
                 }
               </div>
+              @if (credits().length > 0) {
+                <ul class="page-export__credits" aria-label="Crédits">
+                  @for (mention of credits(); track $index) {
+                    <li>{{ mention }}</li>
+                  }
+                </ul>
+              }
             </div>
           </div>
         }
@@ -66,6 +74,8 @@ export class ApercuFiche {
   readonly ecritures = input<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
   /** « Afficher l'article », appliqué sans nouvel Aperçu. */
   readonly afficherArticle = input(false);
+  /** Mentions de crédits des Images retenues (story 4.3), en lecture seule ; `[]` : aucun pied de page. */
+  readonly credits = input<readonly string[]>([]);
   /** Un nouvel Aperçu est demandé : les pages affichées restent, la région est marquée occupée. */
   readonly occupe = input(false);
   readonly retirer = output<CarteFicheDto>();

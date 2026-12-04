@@ -11,13 +11,17 @@ import { provideRouter } from '@angular/router';
 import { ApercuFicheDto } from '../../api/models/apercu-fiche-dto';
 import { ApercuFicheResultatDto } from '../../api/models/apercu-fiche-resultat-dto';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
-import { MESSAGES_PAR_CODE } from '../../commun/erreurs/message-erreur';
+import { MESSAGE_RESEAU, MESSAGES_PAR_CODE } from '../../commun/erreurs/message-erreur';
 import { provideIcones } from '../../commun/icones';
+import { ExportFicheDto } from '../../api/models/export-fiche-dto';
 import {
+  ANNONCE_EXPORT_WORD,
   annonceRetablissement,
+  DELAI_REVOCATION_URL_EXPORT_MS,
   annonceRetrait,
   GenerationFiche,
   MESSAGE_PREPARATION_ABSENTE,
+  nomFichierExport,
 } from './generation-fiche';
 
 const ID = '0190f0a0-0000-7000-8000-00000000d001';
@@ -449,5 +453,374 @@ describe('GenerationFiche', () => {
       'carte-fiche__ligne--script le loup',
       'carte-fiche__ligne--cursive le loup',
     ]);
+  });
+
+  describe('Export Word', () => {
+    const URL_EXPORT = '/api/fiches/export-word';
+    const DISPOSITION =
+      'attachment; filename="Les_animaux_de_l_ecole.docx"; filename*=UTF-8\'\'Les%20animaux%20de%20l%E2%80%99%C3%A9cole.docx';
+    const original = { creer: URL.createObjectURL, revoquer: URL.revokeObjectURL };
+    const creerUrl = vi.fn<(fichier: Blob) => string>();
+    const revoquerUrl = vi.fn<(url: string) => void>();
+    let telechargements: { href: string; download: string; fichier?: Blob }[];
+
+    beforeEach(() => {
+      telechargements = [];
+      creerUrl.mockReset().mockImplementation(() => 'blob:http://localhost/fiche');
+      revoquerUrl.mockReset();
+      URL.createObjectURL = creerUrl;
+      URL.revokeObjectURL = revoquerUrl;
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+        this: HTMLAnchorElement,
+      ) {
+        telechargements.push({
+          href: this.href,
+          download: this.download,
+          fichier: creerUrl.mock.calls.at(-1)?.[0],
+        });
+      });
+    });
+
+    afterEach(() => {
+      URL.createObjectURL = original.creer;
+      URL.revokeObjectURL = original.revoquer;
+      vi.restoreAllMocks();
+    });
+
+    const exporter = () => bouton('Exporter en Word');
+    const requeteExport = () => serveur.expectOne({ method: 'POST', url: URL_EXPORT });
+    const corpsExport = (attendue: TestRequest) => attendue.request.body as ExportFicheDto;
+    const reglages = () => racine.querySelector('app-reglages-fiche section')!;
+    const progression = () => racine.querySelector('mat-progress-bar');
+    const bandeaux = () =>
+      [...racine.querySelectorAll('app-bandeau-erreur [role="alert"]')].map((alerte) =>
+        texte(alerte),
+      );
+    const fichierDocx = () => new Blob(['docx'], { type: 'application/octet-stream' });
+    const corpsErreur = (code: string) =>
+      new Blob([JSON.stringify({ code, status: 500 })], { type: 'application/problem+json' });
+
+    async function reussir(attendue: TestRequest, disposition: string | null = DISPOSITION) {
+      attendue.flush(fichierDocx(), {
+        headers: disposition === null ? {} : { 'Content-Disposition': disposition },
+      });
+      await stabiliser();
+    }
+
+    async function echouer(attendue: TestRequest, code = 'erreur.interne', status = 500) {
+      attendue.flush(corpsErreur(code), { status, statusText: 'Erreur' });
+      await stabiliser();
+    }
+
+    it('Export nominal : une requête avec les réglages courants, téléchargement nommé, URL révoquée, annonce', async () => {
+      await ouvrir();
+      champTitre().value = 'Les animaux de l’école';
+      champTitre().dispatchEvent(new Event('input'));
+      await cliquer(bouton('Capitales'));
+      await cliquer(interrupteur());
+      await cliquer(bouton('Retirer « four » de la fiche'));
+      await repondre(requete());
+      announce.mockClear();
+
+      await cliquer(exporter());
+      const attendue = requeteExport();
+      serveur.expectNone(URL_APERCU);
+      expect(attendue.request.responseType).toBe('blob');
+      expect(corpsExport(attendue)).toEqual({
+        preparationId: ID,
+        tri: 'saisie',
+        cartesParPage: 4,
+        motsExclus: [idMot('four')],
+        titre: 'Les animaux de l’école',
+        ecritures: ['capitales', 'script', 'cursive'],
+        afficherArticle: true,
+      });
+      const revocations: (() => void)[] = [];
+      const minuteur = globalThis.setTimeout;
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+        rappel: () => void,
+        delai?: number,
+        ...autres: unknown[]
+      ) => {
+        if (delai === DELAI_REVOCATION_URL_EXPORT_MS) {
+          revocations.push(rappel);
+          return 0;
+        }
+        return minuteur(rappel, delai, ...autres);
+      }) as typeof setTimeout);
+      await reussir(attendue);
+
+      expect(telechargements).toEqual([
+        {
+          href: 'blob:http://localhost/fiche',
+          download: 'Les animaux de l’école.docx',
+          fichier: expect.any(Blob),
+        },
+      ]);
+      expect(DELAI_REVOCATION_URL_EXPORT_MS).toBe(10_000);
+      expect(revoquerUrl).not.toHaveBeenCalled();
+      expect(revocations).toHaveLength(1);
+      revocations[0]();
+      expect(revoquerUrl).toHaveBeenCalledExactlyOnceWith('blob:http://localhost/fiche');
+      expect(racine.ownerDocument.querySelector('a[download]')).toBeNull();
+      expect(announce).toHaveBeenCalledExactlyOnceWith(ANNONCE_EXPORT_WORD, 'polite');
+      expect(ANNONCE_EXPORT_WORD).toBe('Fiche Word téléchargée.');
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('Progression : bouton indisponible, barre indéterminée et Réglages occupés jusqu’à la réponse', async () => {
+      await ouvrir();
+      expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+      expect(progression()).toBeNull();
+
+      await cliquer(exporter());
+      const attendue = requeteExport();
+      expect(exporter().getAttribute('aria-disabled')).toBe('true');
+      expect(progression()?.getAttribute('mode')).toBe('indeterminate');
+      expect(progression()?.getAttribute('aria-label')).toBe('Export Word en cours');
+      expect(reglages().getAttribute('aria-busy')).toBe('true');
+
+      await reussir(attendue);
+      expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+      expect(progression()).toBeNull();
+      expect(reglages().hasAttribute('aria-busy')).toBe(false);
+    });
+
+    it('Aucune image : bouton indisponible quand tous les Mots sont décochés', async () => {
+      await ouvrir();
+      for (const forme of FORMES.slice(0, -1)) {
+        await cliquer(caseMot(forme));
+        await repondre(requete());
+      }
+      expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+
+      await cliquer(caseMot(FORMES.at(-1)!));
+      // Aperçu pas encore reçu : la dernière case décochée suffit.
+      expect(exporter().getAttribute('aria-disabled')).toBe('true');
+      await repondre(requete());
+      expect(pages()).toHaveLength(0);
+      expect(exporter().getAttribute('aria-disabled')).toBe('true');
+      await cliquer(exporter());
+      serveur.expectNone(URL_EXPORT);
+    });
+
+    it('Crédits : les mentions reçues en pied de chaque page, aucun pied sans crédits', async () => {
+      await monter();
+      const premiere = requete();
+      premiere.flush({
+        ...resultat(corps(premiere)),
+        credits: ['Pictogramme : ARASAAC', 'Image : Roule galette'],
+      });
+      await stabiliser();
+      expect(pages()).toHaveLength(2);
+      for (const page of pages()) {
+        expect(
+          [...page.querySelectorAll('.page-export__credits li')].map((mention) => texte(mention)),
+        ).toEqual(['Pictogramme : ARASAAC', 'Image : Roule galette']);
+      }
+
+      await cliquer(bouton('8'));
+      await repondre(requete());
+      expect(racine.querySelector('.page-export__credits')).toBeNull();
+    });
+
+    it('Échec passager : Bandeau d’export avec le message du code lu dans le Blob et « Réessayer », le reste inchangé', async () => {
+      await ouvrir();
+      await cliquer(bouton('Capitales'));
+      await cliquer(exporter());
+      await echouer(requeteExport(), 'arasaac.indisponible', 503);
+
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['arasaac.indisponible']]);
+      expect(bouton('Réessayer')).toBeDefined();
+      expect(telechargements).toEqual([]);
+      expect(announce).not.toHaveBeenCalled();
+      expect(pages()).toHaveLength(2);
+      expect(bouton('Capitales').getAttribute('aria-pressed')).toBe('true');
+      expect(champTitre().value).toBe('Roule galette');
+      expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('Échec réseau : message de connexion impossible et « Réessayer »', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      requeteExport().error(new ProgressEvent('error'));
+      await stabiliser();
+      expect(bandeaux()).toEqual([MESSAGE_RESEAU]);
+      expect(bouton('Réessayer')).toBeDefined();
+    });
+
+    it('Échec d’export avec le Bandeau de l’Aperçu ouvert : les deux Bandeaux coexistent, chacun le sien', async () => {
+      await ouvrir();
+      await cliquer(bouton('Ordre alphabétique'));
+      requete().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await stabiliser();
+      await cliquer(exporter());
+      await echouer(requeteExport(), 'ressource.introuvable', 404);
+      expect(bandeaux()).toEqual([
+        MESSAGES_PAR_CODE['erreur.interne'],
+        MESSAGES_PAR_CODE['ressource.introuvable'],
+      ]);
+      expect(liens()).toContain('Retour à la préparation');
+
+      const fermer = [...racine.querySelectorAll<HTMLButtonElement>('[aria-label="Fermer"]')];
+      await cliquer(fermer[1]);
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
+    });
+
+    it('Refus : 404 `ressource.introuvable` en Blob, Bandeau sans « Réessayer »', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      await echouer(requeteExport(), 'ressource.introuvable', 404);
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['ressource.introuvable']]);
+      expect(bouton('Réessayer')).toBeUndefined();
+      expect(liens()).toContain('Retour à la préparation');
+    });
+
+    it('Échec puis Réessayer : le nouvel export porte les Écritures du moment, Bandeau fermé au succès', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      await echouer(requeteExport());
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
+
+      await cliquer(bouton('Arial'));
+      await cliquer(bouton('Réessayer'));
+      const rejouee = requeteExport();
+      expect(bandeaux()).toEqual([]);
+      expect(corpsExport(rejouee).ecritures).toEqual(['script', 'cursive', 'arial']);
+      serveur.expectNone(URL_APERCU);
+      await reussir(rejouee);
+      expect(bandeaux()).toEqual([]);
+      expect(telechargements).toHaveLength(1);
+    });
+
+    it('Geste concurrent : un double clic, puis un clic pendant l’export, ne font qu’une requête', async () => {
+      await ouvrir();
+      exporter().click();
+      exporter().click();
+      await stabiliser();
+      const attendue = requeteExport();
+      await cliquer(exporter());
+      serveur.expectNone(URL_EXPORT);
+      await reussir(attendue);
+      expect(telechargements).toHaveLength(1);
+    });
+
+    it('Page quittée pendant l’export : ni téléchargement, ni annonce, ni Bandeau', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      const attendue = requeteExport();
+      fixture.destroy();
+      attendue.flush(fichierDocx(), { headers: { 'Content-Disposition': DISPOSITION } });
+      await tour();
+      expect(telechargements).toEqual([]);
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    it('Page quittée pendant un export qui échoue : aucun Bandeau', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      const attendue = requeteExport();
+      fixture.destroy();
+      attendue.flush(corpsErreur('erreur.interne'), { status: 500, statusText: 'Erreur' });
+      await tour();
+      await tour();
+      expect(racine.querySelector('app-bandeau-erreur')).toBeNull();
+    });
+
+    it('Préparation changée pendant l’export : ni téléchargement, ni annonce, ni Bandeau', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      const succes = requeteExport();
+      fixture.componentRef.setInput('preparation', '0190f0a0-0000-7000-8000-00000000d002');
+      await stabiliser();
+      expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+      expect(progression()).toBeNull();
+      expect(reglages().hasAttribute('aria-busy')).toBe(false);
+      await repondre(requete());
+      await reussir(succes);
+      expect(telechargements).toEqual([]);
+      expect(announce).not.toHaveBeenCalled();
+      expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+
+      await cliquer(exporter());
+      const echec = requeteExport();
+      expect(corpsExport(echec).preparationId).toBe('0190f0a0-0000-7000-8000-00000000d002');
+      fixture.componentRef.setInput('preparation', ID);
+      await stabiliser();
+      await repondre(requete());
+      await echouer(echec);
+      expect(bandeaux()).toEqual([]);
+    });
+
+    it('Préparation changée avec le Bandeau d’export ouvert : le Bandeau disparaît', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      await echouer(requeteExport());
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
+
+      fixture.componentRef.setInput('preparation', '0190f0a0-0000-7000-8000-00000000d002');
+      await stabiliser();
+      expect(bandeaux()).toEqual([]);
+      await repondre(requete());
+      expect(bandeaux()).toEqual([]);
+      serveur.expectNone(URL_EXPORT);
+    });
+
+    it('Échec, puis tous les Mots décochés : « Réessayer » absent, aucun export', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      await echouer(requeteExport());
+      expect(bouton('Réessayer')).toBeDefined();
+
+      for (const forme of FORMES) {
+        await cliquer(caseMot(forme));
+        await repondre(requete());
+      }
+      expect(bandeaux()).toEqual([MESSAGES_PAR_CODE['erreur.interne']]);
+      expect(bouton('Réessayer')).toBeUndefined();
+      await fixture.componentInstance.exporter();
+      await stabiliser();
+      serveur.expectNone(URL_EXPORT);
+    });
+
+    it('Réglage changé pendant l’export : le fichier du clic est téléchargé, l’Aperçu se recharge normalement', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      const attendue = requeteExport();
+      expect(corpsExport(attendue).tri).toBe('saisie');
+
+      await cliquer(bouton('Ordre alphabétique'));
+      const alphabetique = requete();
+      expect(corps(alphabetique).tri).toBe('alphabetique');
+      await reussir(attendue, null);
+      expect(telechargements.map((fait) => fait.download)).toEqual(['fiche.docx']);
+      await repondre(alphabetique);
+      expect(bouton('Ordre alphabétique').getAttribute('aria-pressed')).toBe('true');
+      serveur.expectNone(URL_EXPORT);
+    });
+  });
+});
+
+describe('nomFichierExport', () => {
+  it('décode `filename*` en UTF-8, accents compris', () => {
+    expect(
+      nomFichierExport(
+        'attachment; filename="Roule_galette.docx"; filename*=UTF-8\'\'R%C3%B4ule%20galette.docx',
+      ),
+    ).toBe('Rôule galette.docx');
+  });
+
+  it('retombe sur `filename`, puis sur fiche.docx', () => {
+    expect(nomFichierExport('attachment; filename="Roule_galette.docx"')).toBe(
+      'Roule_galette.docx',
+    );
+    expect(nomFichierExport('attachment; filename=simple.docx')).toBe('simple.docx');
+    expect(nomFichierExport('attachment; filename="a.docx"; filename*=UTF-8\'\'%E9%ZZ')).toBe(
+      'a.docx',
+    );
+    expect(nomFichierExport('attachment')).toBe('fiche.docx');
+    expect(nomFichierExport('attachment; filename=""')).toBe('fiche.docx');
+    expect(nomFichierExport(null)).toBe('fiche.docx');
   });
 });

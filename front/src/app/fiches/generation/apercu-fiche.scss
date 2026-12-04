@@ -44,3 +44,12 @@
   gap: var(--cm-ecart-cartes-fiche);
   min-height: 0;
 }
+
+// Crédits (story 4.3) : pied de chaque page, sous la grille qui cède la place ; 8 pt comme le pied de page du .docx.
+.page-export__credits {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--cm-typo-fiche-credits);
+}

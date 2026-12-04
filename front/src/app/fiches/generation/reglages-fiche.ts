@@ -8,10 +8,12 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApercuFicheDto } from '../../api/models/apercu-fiche-dto';
 import { MotFicheDto } from '../../api/models/mot-fiche-dto';
@@ -47,22 +49,44 @@ export interface SelectionMotFiche {
  * Réglages de Fiche (story 4.1, UX-DR-33), à gauche de la Génération de Fiche : titre, Écritures en puces de choix
  * multiple avec « Sans texte » et l'interrupteur « Afficher l'article » (story 4.2), tri et cartes par page en puces
  * de choix unique, une case par Mot. « Sans texte » rend les autres Écritures et l'interrupteur indisponibles.
- * Entrées et sorties seulement, sans appel HTTP : la page relance l'Aperçu.
+ * En tête, « Exporter en Word » (story 4.3) : indisponible sans carte ou pendant un export, qu'une barre de progression
+ * indéterminée accompagne (Réglages `aria-busy`). Le bouton reste focalisable (`disabledInteractive`), son état exposé
+ * par `aria-disabled`. Entrées et sorties seulement, sans appel HTTP : la page relance l'Aperçu et exporte.
  */
 @Component({
   selector: 'app-reglages-fiche',
   imports: [
+    MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatProgressBarModule,
     MatSlideToggleModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './reglages-fiche.scss',
   template: `
-    <section class="reglages" aria-labelledby="reglages-titre">
+    <section
+      class="reglages"
+      aria-labelledby="reglages-titre"
+      [attr.aria-busy]="exportEnCours() ? 'true' : null"
+    >
       <h2 id="reglages-titre" class="cm-visuellement-masque">Réglages</h2>
+      <div class="reglages__export">
+        <button
+          matButton="filled"
+          type="button"
+          disabledInteractive
+          [disabled]="exportIndisponible()"
+          (click)="demanderExport()"
+        >
+          Exporter en Word
+        </button>
+        @if (exportEnCours()) {
+          <mat-progress-bar mode="indeterminate" aria-label="Export Word en cours" />
+        }
+      </div>
       <mat-form-field class="reglages__titre" subscriptSizing="dynamic">
         <mat-label>Titre</mat-label>
         <input
@@ -191,6 +215,11 @@ export class ReglagesFiche {
   /** Tous les Mots de la Préparation, dans l'ordre de saisie ; `selectionne` coche la case. */
   readonly mots = input<readonly MotFicheDto[]>([]);
   readonly selectionChange = output<SelectionMotFiche>();
+  /** Faux sans carte à exporter (aucune page, ou tous les Mots décochés). */
+  readonly exportable = input(false);
+  readonly exportEnCours = input(false);
+  /** Clic sur « Exporter en Word » disponible. */
+  readonly exporter = output<void>();
 
   protected readonly choixTri = CHOIX_TRI;
   protected readonly choixCartesParPage = CHOIX_CARTES_PAR_PAGE;
@@ -199,6 +228,9 @@ export class ReglagesFiche {
   protected readonly libelleSansTexte = LIBELLE_SANS_TEXTE;
 
   protected readonly sansTexte = computed(() => this.ecritures().length === 0);
+  protected readonly exportIndisponible = computed(
+    () => !this.exportable() || this.exportEnCours(),
+  );
 
   private readonly boutonSansTexte =
     viewChild.required<ElementRef<HTMLButtonElement>>('boutonSansTexte');
@@ -212,6 +244,13 @@ export class ReglagesFiche {
     this.ecritures.set(ecritures);
     if (ecritures.length === 0) {
       this.boutonSansTexte().nativeElement.focus();
+    }
+  }
+
+  /** Un bouton `disabledInteractive` reçoit encore les clics : indisponible, il n'émet rien. */
+  protected demanderExport(): void {
+    if (!this.exportIndisponible()) {
+      this.exporter.emit();
     }
   }
 

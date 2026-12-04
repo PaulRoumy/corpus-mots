@@ -99,6 +99,29 @@ describe('ApercuFiche', () => {
     expect(pages()).toHaveLength(2);
   });
 
+  it('Crédits : les mentions, dans l’ordre, en pied de chaque page, en lecture seule', async () => {
+    await monter(PAGES);
+    expect(racine.querySelector('.page-export__credits')).toBeNull();
+
+    fixture.componentRef.setInput('credits', ['Pictogramme : ARASAAC', 'Image : Roule galette']);
+    await fixture.whenStable();
+    for (const page of pages()) {
+      const contenu = page.querySelector('.page-export__contenu')!;
+      const pied = contenu.lastElementChild!;
+      expect(pied.classList).toContain('page-export__credits');
+      expect(pied.getAttribute('aria-label')).toBe('Crédits');
+      expect([...pied.querySelectorAll('li')].map((mention) => texte(mention))).toEqual([
+        'Pictogramme : ARASAAC',
+        'Image : Roule galette',
+      ]);
+      expect(pied.querySelector('input, button, textarea, [contenteditable]')).toBeNull();
+    }
+
+    fixture.componentRef.setInput('credits', []);
+    await fixture.whenStable();
+    expect(racine.querySelector('.page-export__credits')).toBeNull();
+  });
+
   it('Sélection vide : « Aucune image » à la place des pages', async () => {
     await monter([]);
     expect(pages()).toHaveLength(0);

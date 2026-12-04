@@ -299,6 +299,8 @@ $typographie-material: (
   --cm-taille-fiche-mot: 3.4cqi;
   --cm-typo-fiche-mot: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-script);
   --cm-typo-fiche-legende: 400 1.7cqi / 1.2 var(--cm-police-fiche-script);
+  // Crédits (story 4.3) : en pied de chaque page, à 8 pt comme le pied de page du .docx.
+  --cm-typo-fiche-credits: 400 1.34cqi / 1.2 var(--cm-police-fiche-script);
   // Écritures (story 4.2) : une ligne par Écriture sous l'Image, toutes de la taille du Mot (20 pt). Les capitales sont
   // en Andika, le texte étant mis en majuscules par le code (texteEcriture), pas par CSS.
   --cm-police-fiche-cursive: #{meta.inspect($police-fiche-cursive)};

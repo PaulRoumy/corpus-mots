@@ -167,15 +167,18 @@ describe('ReglagesFiche', () => {
 
   it('Clavier : décocher la dernière Écriture met le focus sur « Sans texte », pas sur la page', async () => {
     document.body.appendChild(racine);
-    bouton('Cursive').click();
-    await fixture.whenStable();
-    bouton('Script').focus();
-    bouton('Script').click();
-    await fixture.whenStable();
-    expect(bouton('Script').disabled).toBe(true);
-    expect(document.activeElement).toBe(bouton('Sans texte'));
-    expect(interrupteur().getAttribute('role')).toBe('switch');
-    racine.remove();
+    try {
+      bouton('Cursive').click();
+      await fixture.whenStable();
+      bouton('Script').focus();
+      bouton('Script').click();
+      await fixture.whenStable();
+      expect(bouton('Script').disabled).toBe(true);
+      expect(document.activeElement).toBe(bouton('Sans texte'));
+      expect(interrupteur().getAttribute('role')).toBe('switch');
+    } finally {
+      racine.remove();
+    }
   });
 
   it('Afficher l’article garde sa valeur à travers « Sans texte »', async () => {
@@ -190,5 +193,65 @@ describe('ReglagesFiche', () => {
     expect(interrupteur().disabled).toBe(false);
     expect(interrupteur().getAttribute('aria-checked')).toBe('true');
     expect(fixture.componentInstance.afficherArticle()).toBe(true);
+  });
+
+  const exporter = () => bouton('Exporter en Word');
+  const section = () => racine.querySelector('section')!;
+
+  it('Exporter en Word : en tête des Réglages, avant le titre, indisponible sans carte', async () => {
+    const demandes: void[] = [];
+    fixture.componentInstance.exporter.subscribe(() => demandes.push(undefined));
+    expect(section().querySelector('button')).toBe(exporter());
+    expect(
+      exporter().compareDocumentPosition(champTitre()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(exporter().getAttribute('aria-disabled')).toBe('true');
+    exporter().click();
+    expect(demandes).toHaveLength(0);
+
+    fixture.componentRef.setInput('exportable', true);
+    await fixture.whenStable();
+    expect(exporter().getAttribute('aria-disabled')).not.toBe('true');
+    exporter().click();
+    expect(demandes).toHaveLength(1);
+  });
+
+  it('Export en cours : bouton indisponible, progression indéterminée nommée, Réglages occupés', async () => {
+    const demandes: void[] = [];
+    fixture.componentInstance.exporter.subscribe(() => demandes.push(undefined));
+    fixture.componentRef.setInput('exportable', true);
+    expect(section().hasAttribute('aria-busy')).toBe(false);
+    expect(racine.querySelector('mat-progress-bar')).toBeNull();
+
+    fixture.componentRef.setInput('exportEnCours', true);
+    await fixture.whenStable();
+    expect(exporter().getAttribute('aria-disabled')).toBe('true');
+    expect(section().getAttribute('aria-busy')).toBe('true');
+    const progression = racine.querySelector('mat-progress-bar')!;
+    expect(progression.getAttribute('mode')).toBe('indeterminate');
+    expect(progression.getAttribute('aria-label')).toBe('Export Word en cours');
+    expect(progression.getAttribute('role')).toBe('progressbar');
+    exporter().click();
+    expect(demandes).toHaveLength(0);
+
+    fixture.componentRef.setInput('exportEnCours', false);
+    await fixture.whenStable();
+    expect(racine.querySelector('mat-progress-bar')).toBeNull();
+    expect(section().hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('Clavier : le bouton reste focalisable, indisponible ou non', async () => {
+    document.body.appendChild(racine);
+    try {
+      exporter().focus();
+      expect(document.activeElement).toBe(exporter());
+      expect(exporter().disabled).toBe(false);
+      fixture.componentRef.setInput('exportable', true);
+      fixture.componentRef.setInput('exportEnCours', true);
+      await fixture.whenStable();
+      expect(document.activeElement).toBe(exporter());
+    } finally {
+      racine.remove();
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { LiveAnnouncer } from '@angular/cdk/a11y';
+import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -14,9 +15,11 @@ import {
 import { RouterLink } from '@angular/router';
 import { Api } from '../../api/api';
 import { apercuFiche } from '../../api/fn/fiches-resource/apercu-fiche';
+import { exporterFicheWord } from '../../api/fn/fiches-resource/exporter-fiche-word';
 import { ApercuFicheResultatDto } from '../../api/models/apercu-fiche-resultat-dto';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { BandeauErreur } from '../../commun/bandeau-erreur/bandeau-erreur';
+import { erreurAvecCorpsLu } from '../../commun/erreurs/erreur-blob';
 import { erreurPassagere, messageErreur } from '../../commun/erreurs/message-erreur';
 import { Squelette } from '../../commun/squelette/squelette';
 import { ApercuFiche } from './apercu-fiche';
@@ -35,6 +38,41 @@ export function annonceRetrait(forme: string): string {
 /** Annonce d'un Mot remis dans la Fiche : « « loup » remis dans la fiche. ». */
 export function annonceRetablissement(forme: string): string {
   return `« ${forme} » remis dans la fiche.`;
+}
+
+/** Annonce polie d'un export Word réussi. */
+export const ANNONCE_EXPORT_WORD = 'Fiche Word téléchargée.';
+
+/** Délai avant de révoquer l'URL du fichier téléchargé : la révoquer aussitôt peut annuler le téléchargement. */
+export const DELAI_REVOCATION_URL_EXPORT_MS = 10_000;
+
+/** Nom du fichier exporté quand l'en-tête `Content-Disposition` n'en donne pas. */
+export const NOM_FICHIER_EXPORT_PAR_DEFAUT = 'fiche.docx';
+
+/**
+ * Nom de fichier d'un en-tête `Content-Disposition` (RFC 6266) : `filename*=UTF-8''…` décodé (accents compris), sinon
+ * `filename`, sinon `defaut`.
+ */
+export function nomFichierExport(
+  contentDisposition: string | null,
+  defaut = NOM_FICHIER_EXPORT_PAR_DEFAUT,
+): string {
+  if (!contentDisposition) {
+    return defaut;
+  }
+  const etendu = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(contentDisposition)?.[1]?.trim();
+  if (etendu) {
+    try {
+      const decode = decodeURIComponent(etendu).trim();
+      if (decode) {
+        return decode;
+      }
+    } catch {
+      // Encodage invalide : on retombe sur `filename`.
+    }
+  }
+  const simple = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/i.exec(contentDisposition);
+  return (simple?.[1] ?? simple?.[2])?.trim() || defaut;
 }
 
 /** Aperçu reçu, avec le nombre de cartes par page qui l'a calculé (la grille suit l'Aperçu affiché). */
@@ -56,6 +94,11 @@ interface ErreurAffichee {
  * squelette au premier chargement. Écritures et article changent les lignes des cartes sans requête. Retraits et
  * rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien n'est enregistré. Le
  * compteur `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce plus rien.
+ *
+ * « Exporter en Word » (story 4.3, FR-29) envoie les réglages du clic et télécharge le .docx sous le nom du
+ * `Content-Disposition`. Un seul export à la fois ; un échec ouvre un second Bandeau, celui d'export, dont « Réessayer »
+ * relit les réglages du moment. Export et Aperçu ne se relancent jamais l'un l'autre. Page quittée ou Préparation
+ * changée pendant l'export : ni téléchargement, ni annonce, ni Bandeau.
  */
 @Component({
   selector: 'app-generation-fiche',
@@ -80,6 +123,14 @@ interface ErreurAffichee {
           (fermer)="fermerErreur()"
         />
       }
+      @if (erreurExport(); as affichee) {
+        <app-bandeau-erreur
+          [message]="affichee.message"
+          [reessayable]="affichee.reessayable && exportable()"
+          (reessayer)="exporter()"
+          (fermer)="erreurExport.set(null)"
+        />
+      }
       @if (introuvable()) {
         <a class="generation__retour" routerLink="/preparations">Retour aux préparations</a>
       }
@@ -93,12 +144,16 @@ interface ErreurAffichee {
             [(ecritures)]="ecritures"
             [(afficherArticle)]="afficherArticle"
             [mots]="mots()"
+            [exportable]="exportable()"
+            [exportEnCours]="exportEnCours()"
             (selectionChange)="choisirMot($event)"
+            (exporter)="exporter()"
           />
           <app-apercu-fiche
             class="generation__apercu"
             [titre]="titre()"
             [pages]="affiche.resultat.pages"
+            [credits]="affiche.resultat.credits"
             [cartesParPage]="affiche.cartesParPage"
             [motsExclus]="motsExclus()"
             [ecritures]="ecritures()"
@@ -116,6 +171,7 @@ interface ErreurAffichee {
 export class GenerationFiche {
   private readonly api = inject(Api);
   private readonly annonceur = inject(LiveAnnouncer);
+  private readonly document = inject(DOCUMENT);
 
   /** Préparation source, du paramètre de requête `preparation`. */
   readonly preparation = input<string>();
@@ -124,8 +180,8 @@ export class GenerationFiche {
   protected readonly tri = signal<TriFiche>('saisie');
   protected readonly cartesParPage = signal(4);
   /**
-   * Écritures et article (story 4.2) : appliqués à l'Aperçu affiché, sans le relancer ni partir au back (4.3 les
-   * ajoutera au contrat). Ni l'`effect` ni `charger()` ne les lisent ; « Réessayer » les conserve.
+   * Écritures et article (story 4.2) : appliqués à l'Aperçu affiché, sans le relancer ; seul l'export Word les
+   * envoie au back (story 4.3). Ni l'`effect` ni `charger()` ne les lisent ; « Réessayer » les conserve.
    */
   protected readonly ecritures = signal<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
   protected readonly afficherArticle = signal(false);
@@ -140,6 +196,10 @@ export class GenerationFiche {
    * préparation ». Fermer le Bandeau n'y change rien ; seul un Aperçu reçu l'efface.
    */
   protected readonly introuvable = signal(false);
+  /** Export Word demandé, réponse en attente : bouton indisponible, progression affichée. */
+  protected readonly exportEnCours = signal(false);
+  /** Échec du dernier export : Bandeau d'export, indépendant de celui de l'Aperçu. */
+  protected readonly erreurExport = signal<ErreurAffichee | null>(null);
 
   /** Préparation du lien « Retour à la préparation » : aucune si elle est absente ou introuvable. */
   protected readonly lienPreparation = computed(() =>
@@ -155,16 +215,25 @@ export class GenerationFiche {
     }));
   });
 
+  /** Au moins une carte à exporter : une page reçue, et un Mot encore coché. */
+  protected readonly exportable = computed(
+    () =>
+      (this.apercu()?.resultat.pages.length ?? 0) > 0 && this.mots().some((mot) => mot.selectionne),
+  );
+
   /** Numéro de la dernière lecture lancée : la réponse d'une lecture dépassée n'écrit rien. */
   private derniereLecture = 0;
   /** Le titre n'est prérempli qu'une fois, avec celui du premier Aperçu reçu. */
   private titrePrerempli = false;
+  /** Numéro du dernier export lancé, à part de `derniereLecture` : la page quittée l'invalide. */
+  private dernierExport = 0;
   private detruite = false;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.detruite = true;
       this.derniereLecture++;
+      this.dernierExport++;
     });
     effect(() => {
       this.preparation();
@@ -172,6 +241,15 @@ export class GenerationFiche {
       this.cartesParPage();
       this.motsExclus();
       untracked(() => void this.charger());
+    });
+    // Préparation changée : l'export en cours et le Bandeau d'export concernaient l'ancienne, ils sont abandonnés.
+    effect(() => {
+      this.preparation();
+      untracked(() => {
+        this.dernierExport++;
+        this.exportEnCours.set(false);
+        this.erreurExport.set(null);
+      });
     });
   }
 
@@ -219,6 +297,70 @@ export class GenerationFiche {
       if (erreur instanceof HttpErrorResponse && erreur.status === 404) {
         this.introuvable.set(true);
       }
+    }
+  }
+
+  /**
+   * « Exporter en Word » (aussi « Réessayer » du Bandeau d'export) : réglages lus au moment du clic, un seul export à la
+   * fois. Le fichier reçu est téléchargé même si un réglage a changé depuis le clic ; il ne l'est pas si la page a été
+   * quittée ou la Préparation changée.
+   */
+  async exporter(): Promise<void> {
+    const preparationId = this.preparation();
+    if (this.exportEnCours() || !preparationId || !this.exportable()) {
+      return;
+    }
+    const numero = ++this.dernierExport;
+    this.exportEnCours.set(true);
+    this.erreurExport.set(null);
+    try {
+      const reponse = await this.api.invoke$Response(exporterFicheWord, {
+        body: {
+          preparationId,
+          tri: this.tri(),
+          cartesParPage: this.cartesParPage(),
+          motsExclus: [...this.motsExclus()],
+          titre: this.titre(),
+          ecritures: [...this.ecritures()],
+          afficherArticle: this.afficherArticle(),
+        },
+      });
+      if (!this.exportToujoursAttendu(numero, preparationId)) {
+        return;
+      }
+      this.telecharger(reponse.body, nomFichierExport(reponse.headers.get('Content-Disposition')));
+      this.erreurExport.set(null);
+      void this.annonceur.announce(ANNONCE_EXPORT_WORD, 'polite');
+    } catch (erreur) {
+      const lue = await erreurAvecCorpsLu(erreur);
+      if (!this.exportToujoursAttendu(numero, preparationId)) {
+        return;
+      }
+      this.erreurExport.set({ message: messageErreur(lue), reessayable: erreurPassagere(lue) });
+    } finally {
+      if (numero === this.dernierExport) {
+        this.exportEnCours.set(false);
+      }
+    }
+  }
+
+  private exportToujoursAttendu(numero: number, preparationId: string): boolean {
+    return numero === this.dernierExport && !this.detruite && this.preparation() === preparationId;
+  }
+
+  /** Téléchargement par un lien `download` sur une URL de `Blob`, révoquée après `DELAI_REVOCATION_URL_EXPORT_MS`. */
+  private telecharger(fichier: Blob, nom: string): void {
+    const url = URL.createObjectURL(fichier);
+    const lien = this.document.createElement('a');
+    lien.href = url;
+    lien.download = nom;
+    lien.hidden = true;
+    this.document.body.appendChild(lien);
+    try {
+      lien.click();
+    } finally {
+      lien.remove();
+      setTimeout(() => URL.revokeObjectURL(url), DELAI_REVOCATION_URL_EXPORT_MS);
     }
   }
 
