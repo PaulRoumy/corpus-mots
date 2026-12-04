@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { PageFicheDto } from '../../api/models/page-fiche-dto';
 import { EtatVide } from '../../commun/etat-vide/etat-vide';
-import { CarteFiche } from './carte-fiche';
+import { CarteFiche, DispositionCarte } from './carte-fiche';
 import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
+import { ModeleFiche } from './reglages-fiche';
 
 /** Nom accessible de la vignette de la diapositive de crédits. */
 export const LIBELLE_DIAPOSITIVE_CREDITS = 'Diapositive de crédits (PowerPoint)';
@@ -14,8 +15,20 @@ export const TITRE_DIAPOSITIVE_CREDITS = 'Crédits';
 /** Vignette de la diapositive de crédits sans mention, comme la diapositive finale du .pptx. */
 export const AUCUNE_MENTION = 'Aucune mention.';
 
-/** Colonnes et rangées de la grille de cartes d'une page : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4. */
-export function grilleCartes(cartesParPage: number): { colonnes: number; rangees: number } {
+/** Lignes par page d'une liste illustrée, comme le .docx et le .pptx. */
+export const LIGNES_PAR_PAGE_LISTE = 8;
+
+/**
+ * Colonnes et rangées de la grille d'une page. Cartes : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4. Liste illustrée :
+ * une colonne de 8 lignes, quel que soit `cartesParPage`.
+ */
+export function grilleCartes(
+  cartesParPage: number,
+  modele: ModeleFiche = 'cartes',
+): { colonnes: number; rangees: number } {
+  if (modele === 'liste') {
+    return { colonnes: 1, rangees: LIGNES_PAR_PAGE_LISTE };
+  }
   const colonnes = cartesParPage <= 2 ? 1 : 2;
   return { colonnes, rangees: Math.max(1, Math.ceil(cartesParPage / colonnes)) };
 }
@@ -27,6 +40,7 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
  * .pptx (story 4.4) : « Crédits », puis les mentions, ou « Aucune mention. ». Contrairement à la diapositive, qui reste
  * en 16:9 et réduit ses mentions (de 18 à 8 pt), la vignette garde 18 pt et s'allonge. Sans page, l'État vide
  * « Aucune image », sans vignette.
+ * Liste illustrée (story 4.5) : une ligne par Mot, 8 par page, la carte en disposition « ligne ».
  * Entrées et sorties seulement : la page de Génération de Fiche lit l'Aperçu et applique les retraits.
  */
 @Component({
@@ -57,6 +71,7 @@ export function grilleCartes(cartesParPage: number): { colonnes: number; rangees
                     [retire]="exclus().has(carte.motPreparationId)"
                     [ecritures]="ecritures()"
                     [afficherArticle]="afficherArticle()"
+                    [disposition]="disposition()"
                     (retirer)="retirer.emit($event)"
                   />
                 }
@@ -94,6 +109,8 @@ export class ApercuFiche {
   readonly pages = input.required<readonly PageFicheDto[]>();
   /** Réglage avec lequel les pages ont été calculées : il fixe la grille. */
   readonly cartesParPage = input.required<number>();
+  /** Modèle avec lequel les pages ont été calculées : il fixe la grille et la disposition des cartes. */
+  readonly modele = input<ModeleFiche>('cartes');
   /** Mots déjà retirés de la Fiche, dont la carte reste affichée jusqu'au nouvel Aperçu. */
   readonly motsExclus = input<readonly string[]>([]);
   /** Écritures cochées (story 4.2), appliquées sans nouvel Aperçu ; `[]` pour « Sans texte ». */
@@ -109,6 +126,9 @@ export class ApercuFiche {
   protected readonly libelleDiapositive = LIBELLE_DIAPOSITIVE_CREDITS;
   protected readonly titreDiapositive = TITRE_DIAPOSITIVE_CREDITS;
   protected readonly aucuneMention = AUCUNE_MENTION;
-  protected readonly grille = computed(() => grilleCartes(this.cartesParPage()));
+  protected readonly grille = computed(() => grilleCartes(this.cartesParPage(), this.modele()));
+  protected readonly disposition = computed<DispositionCarte>(() =>
+    this.modele() === 'liste' ? 'ligne' : 'carte',
+  );
   protected readonly exclus = computed(() => new Set(this.motsExclus()));
 }

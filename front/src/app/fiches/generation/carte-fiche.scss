@@ -74,6 +74,57 @@
   font: var(--cm-typo-fiche-mot-arial);
 }
 
+// Ligne de liste illustrée (story 4.5) : une colonne Image de 30 % comme le .docx, l'Image (ou le cadre vide) carrée,
+// de la hauteur de la ligne, calée à gauche ; les Écritures à droite, alignées à gauche et centrées verticalement comme
+// dans Word, réduites selon leur nombre pour tenir dans la ligne. « Retirer » se place sur l'Image, en haut à gauche.
+.carte-fiche--ligne {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--cm-ecart-ligne-fiche);
+
+  .carte-fiche__zone {
+    flex: 0 0 var(--cm-largeur-image-ligne-fiche);
+    justify-content: flex-start;
+    min-width: 0;
+  }
+
+  .carte-fiche__image,
+  .carte-fiche__cadre {
+    width: auto;
+    max-width: 100%;
+    height: 100%;
+    aspect-ratio: var(--cm-rapport-image-ligne-fiche);
+  }
+
+  .carte-fiche__mot {
+    flex: 1;
+    justify-content: center;
+    min-width: 0;
+    text-align: start;
+  }
+
+  .carte-fiche__retirer {
+    right: auto;
+    left: 0;
+  }
+}
+
+.carte-fiche--ligne.carte-fiche--lignes-1 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-ligne-1);
+}
+
+.carte-fiche--ligne.carte-fiche--lignes-2 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-ligne-2);
+}
+
+.carte-fiche--ligne.carte-fiche--lignes-3 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-ligne-3);
+}
+
+.carte-fiche--ligne.carte-fiche--lignes-4 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-ligne-4);
+}
+
 // Discret : invisible tant que la carte n'est ni survolée ni focalisée au clavier.
 .carte-fiche__retirer {
   position: absolute;

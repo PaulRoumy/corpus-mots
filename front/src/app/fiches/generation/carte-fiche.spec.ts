@@ -127,6 +127,63 @@ describe('CarteFiche', () => {
     expect(texte('.carte-fiche__mot')).toBe('four four');
   });
 
+  it('Disposition « ligne » : Image à gauche, Écritures à droite ; « carte » par défaut', async () => {
+    await monter(A_ILLUSTRER);
+    const figure = () => racine.querySelector('figure')!;
+    expect(figure().classList).not.toContain('carte-fiche--ligne');
+
+    fixture.componentRef.setInput('disposition', 'ligne');
+    await stabiliser();
+    expect(figure().classList).toContain('carte-fiche--ligne');
+    const enfants = [...figure().children];
+    expect(enfants[0].classList).toContain('carte-fiche__zone');
+    expect(enfants[1].classList).toContain('carte-fiche__mot');
+    expect(enfants[2].classList).toContain('carte-fiche__retirer');
+    expect(texte('.carte-fiche__mot')).toBe('four four');
+    const styleLigne = getComputedStyle(figure());
+    expect(styleLigne.flexDirection).toBe('row');
+    expect(getComputedStyle(racine.querySelector('.carte-fiche__mot')!).textAlign).toBe('start');
+  });
+
+  it('Disposition « ligne » : la taille des lignes suit le nombre d’Écritures cochées', async () => {
+    await monter(A_ILLUSTRER, { disposition: 'ligne' });
+    const figure = () => racine.querySelector('figure')!;
+    const classeLignes = () =>
+      [...figure().classList].filter((nom) => nom.startsWith('carte-fiche--lignes-'));
+    expect(classeLignes()).toEqual(['carte-fiche--lignes-2']);
+    expect(figure().classList).toContain('carte-fiche');
+    expect(figure().classList).toContain('carte-fiche--ligne');
+
+    fixture.componentRef.setInput('ecritures', ['capitales', 'script', 'cursive', 'arial']);
+    await stabiliser();
+    expect(classeLignes()).toEqual(['carte-fiche--lignes-4']);
+    expect(racine.querySelectorAll('.carte-fiche__ligne')).toHaveLength(4);
+
+    fixture.componentRef.setInput('ecritures', ['capitales', 'script', 'cursive']);
+    await stabiliser();
+    expect(classeLignes()).toEqual(['carte-fiche--lignes-3']);
+    expect(figure().classList).toContain('carte-fiche--ligne');
+  });
+
+  it('Disposition « ligne » : cadre vide, légende, `alt` et « Retirer » inchangés ; « Sans texte » laisse la droite vide', async () => {
+    await monter(SUPPRIMEE, { disposition: 'ligne' });
+    expect(texte('.carte-fiche__legende')).toBe('image supprimée');
+    expect(boutonRetirer().getAttribute('aria-label')).toBe('Retirer « four » de la fiche');
+    boutonRetirer().click();
+    expect(retraits).toEqual([SUPPRIMEE]);
+
+    fixture.componentRef.setInput('ecritures', []);
+    await stabiliser();
+    expect(racine.querySelector('figcaption')).toBeNull();
+    expect(racine.querySelector('.carte-fiche__zone')).not.toBeNull();
+
+    fixture.componentRef.setInput('carte', ILLUSTREE);
+    await stabiliser();
+    serveur.expectOne(URL_FICHIER).flush(new Blob(['png'], { type: 'image/png' }));
+    await stabiliser();
+    expect(racine.querySelector<HTMLImageElement>('img')!.alt).toBe('four');
+  });
+
   it('Retrait : le bouton nommé « Retirer « four » de la fiche » émet la carte', async () => {
     await monter(A_ILLUSTRER);
     expect(boutonRetirer().getAttribute('aria-label')).toBe('Retirer « four » de la fiche');

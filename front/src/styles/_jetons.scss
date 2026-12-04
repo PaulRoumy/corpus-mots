@@ -320,6 +320,33 @@ $typographie-material: (
   --cm-typo-fiche-mot-script: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-script);
   --cm-typo-fiche-mot-cursive: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-cursive);
   --cm-typo-fiche-mot-arial: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-arial);
+  // Liste illustrée (story 4.5) : une ligne par Mot, 8 par page. À gauche, une colonne Image de 30 % de la ligne, comme
+  // le .docx, où l'Image (ou le cadre vide) est un carré de la hauteur de la ligne, calé à gauche ; à droite, les
+  // Écritures, alignées à gauche, avec l'écart des cartes. Comme le .docx, les lignes font 20 pt, réduites pour que
+  // toutes les Écritures cochées (1 à 4) tiennent dans la hauteur d'une ligne : taille = min(20 pt, hauteur de texte /
+  // (n × interligne)). Hauteur de texte d'une ligne : 12 cqi (≈ 25 mm), la hauteur d'une ligne d'une page avec titre et
+  // crédits (≈ 13 cqi), arrondie par défaut comme les marges de cellule du .docx.
+  --cm-rapport-image-ligne-fiche: 1 / 1;
+  --cm-largeur-image-ligne-fiche: 30%;
+  --cm-ecart-ligne-fiche: var(--cm-ecart-cartes-fiche);
+  --cm-interligne-fiche: 1.2;
+  --cm-hauteur-texte-ligne-fiche: 12cqi;
+  --cm-taille-fiche-mot-ligne-1: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-ligne-fiche) / (1 * var(--cm-interligne-fiche))
+  );
+  --cm-taille-fiche-mot-ligne-2: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-ligne-fiche) / (2 * var(--cm-interligne-fiche))
+  );
+  --cm-taille-fiche-mot-ligne-3: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-ligne-fiche) / (3 * var(--cm-interligne-fiche))
+  );
+  --cm-taille-fiche-mot-ligne-4: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-ligne-fiche) / (4 * var(--cm-interligne-fiche))
+  );
 }
 
 /// Thème clair, le seul appliqué : à inclure sur `html`.

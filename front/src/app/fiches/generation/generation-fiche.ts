@@ -26,7 +26,13 @@ import { erreurPassagere, messageErreur } from '../../commun/erreurs/message-err
 import { Squelette } from '../../commun/squelette/squelette';
 import { ApercuFiche } from './apercu-fiche';
 import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
-import { FormatExport, ReglagesFiche, SelectionMotFiche, TriFiche } from './reglages-fiche';
+import {
+  FormatExport,
+  ModeleFiche,
+  ReglagesFiche,
+  SelectionMotFiche,
+  TriFiche,
+} from './reglages-fiche';
 
 /** Page ouverte sans Préparation (paramètre `preparation` absent). */
 export const MESSAGE_PREPARATION_ABSENTE =
@@ -102,9 +108,10 @@ export function nomFichierExport(
   return (simple?.[1] ?? simple?.[2])?.trim() || defaut;
 }
 
-/** Aperçu reçu, avec le nombre de cartes par page qui l'a calculé (la grille suit l'Aperçu affiché). */
+/** Aperçu reçu, avec le Modèle et le nombre de cartes par page qui l'ont calculé (la grille suit l'Aperçu affiché). */
 interface ApercuAffiche {
   resultat: ApercuFicheResultatDto;
+  modele: ModeleFiche;
   cartesParPage: number;
 }
 
@@ -121,11 +128,12 @@ interface ErreurExport extends ErreurAffichee {
 
 /**
  * Génération de Fiche (story 4.1, FR-26, FR-27, UX-DR-33) : ouverte depuis une Préparation
- * (`/fiches/generer?preparation=<id>`), Réglages à gauche et Aperçu à droite. Chaque changement de tri, de cartes par
- * page ou de sélection relance `apercuFiche` ; l'Aperçu précédent reste affiché pendant la requête (`aria-busy`), un
- * squelette au premier chargement. Écritures et article changent les lignes des cartes sans requête. Retraits et
- * rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien n'est enregistré. Le
- * compteur `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce plus rien.
+ * (`/fiches/generer?preparation=<id>`), Réglages à gauche et Aperçu à droite. Chaque changement de Modèle (story 4.5),
+ * de tri, de cartes par page ou de sélection relance `apercuFiche` ; l'Aperçu précédent reste affiché pendant la
+ * requête (`aria-busy`), un squelette au premier chargement. Écritures et article changent les lignes des cartes sans
+ * requête. Retraits et rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien
+ * n'est enregistré. Le compteur `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce
+ * plus rien.
  *
  * « Exporter en Word » (story 4.3, FR-29) et « Exporter en PowerPoint » (story 4.4) envoient les réglages du clic et
  * téléchargent le .docx ou le .pptx sous le nom du `Content-Disposition`. Un seul export à la fois, tous formats
@@ -172,6 +180,7 @@ interface ErreurExport extends ErreurAffichee {
           <app-reglages-fiche
             class="generation__reglages"
             [(titre)]="titre"
+            [(modele)]="modele"
             [(tri)]="tri"
             [(cartesParPage)]="cartesParPage"
             [(ecritures)]="ecritures"
@@ -187,6 +196,7 @@ interface ErreurExport extends ErreurAffichee {
             [titre]="titre()"
             [pages]="affiche.resultat.pages"
             [credits]="affiche.resultat.credits"
+            [modele]="affiche.modele"
             [cartesParPage]="affiche.cartesParPage"
             [motsExclus]="motsExclus()"
             [ecritures]="ecritures()"
@@ -210,6 +220,8 @@ export class GenerationFiche {
   readonly preparation = input<string>();
 
   protected readonly titre = signal('');
+  /** Modèle (story 4.5) : relance l'Aperçu, et part avec les deux exports. */
+  protected readonly modele = signal<ModeleFiche>('cartes');
   protected readonly tri = signal<TriFiche>('saisie');
   protected readonly cartesParPage = signal(4);
   /**
@@ -270,6 +282,7 @@ export class GenerationFiche {
     });
     effect(() => {
       this.preparation();
+      this.modele();
       this.tri();
       this.cartesParPage();
       this.motsExclus();
@@ -296,12 +309,14 @@ export class GenerationFiche {
       this.introuvable.set(true);
       return;
     }
+    const modele = this.modele();
     const cartesParPage = this.cartesParPage();
     this.chargement.set(true);
     try {
       const resultat = await this.api.invoke(apercuFiche, {
         body: {
           preparationId,
+          modele,
           tri: this.tri(),
           cartesParPage,
           motsExclus: [...this.motsExclus()],
@@ -314,7 +329,7 @@ export class GenerationFiche {
         this.titrePrerempli = true;
         this.titre.set(resultat.titre);
       }
-      this.apercu.set({ resultat, cartesParPage });
+      this.apercu.set({ resultat, modele, cartesParPage });
       this.erreur.set(null);
       this.introuvable.set(false);
       this.chargement.set(false);
@@ -352,6 +367,7 @@ export class GenerationFiche {
       const reponse = await this.api.invoke$Response(fonction, {
         body: {
           preparationId,
+          modele: this.modele(),
           tri: this.tri(),
           cartesParPage: this.cartesParPage(),
           motsExclus: [...this.motsExclus()],

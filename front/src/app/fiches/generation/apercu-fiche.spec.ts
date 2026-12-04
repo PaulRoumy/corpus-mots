@@ -10,6 +10,7 @@ import {
   AUCUNE_MENTION,
   grilleCartes,
   LIBELLE_DIAPOSITIVE_CREDITS,
+  LIGNES_PAR_PAGE_LISTE,
   TITRE_DIAPOSITIVE_CREDITS,
 } from './apercu-fiche';
 
@@ -31,12 +32,21 @@ const PAGES: PageFicheDto[] = [
 
 describe('grilleCartes', () => {
   it('dispose 1 en 1×1, 2 en 1×2, 4 en 2×2, 6 en 2×3, 8 en 2×4', () => {
-    expect([1, 2, 4, 6, 8].map(grilleCartes)).toEqual([
+    expect([1, 2, 4, 6, 8].map((nombre) => grilleCartes(nombre))).toEqual([
       { colonnes: 1, rangees: 1 },
       { colonnes: 1, rangees: 2 },
       { colonnes: 2, rangees: 2 },
       { colonnes: 2, rangees: 3 },
       { colonnes: 2, rangees: 4 },
+    ]);
+  });
+
+  it('liste illustrée : une colonne de 8 lignes, quel que soit le nombre de cartes par page', () => {
+    expect(LIGNES_PAR_PAGE_LISTE).toBe(8);
+    expect([1, 4, 8].map((nombre) => grilleCartes(nombre, 'liste'))).toEqual([
+      { colonnes: 1, rangees: 8 },
+      { colonnes: 1, rangees: 8 },
+      { colonnes: 1, rangees: 8 },
     ]);
   });
 });
@@ -48,11 +58,14 @@ describe('ApercuFiche', () => {
 
   const tour = () => new Promise((fin) => setTimeout(fin));
 
-  async function monter(pages: PageFicheDto[], cartesParPage = 4) {
+  async function monter(pages: PageFicheDto[], cartesParPage = 4, modele?: 'cartes' | 'liste') {
     fixture = TestBed.createComponent(ApercuFiche);
     fixture.componentRef.setInput('titre', 'Roule galette');
     fixture.componentRef.setInput('pages', pages);
     fixture.componentRef.setInput('cartesParPage', cartesParPage);
+    if (modele) {
+      fixture.componentRef.setInput('modele', modele);
+    }
     racine = fixture.nativeElement as HTMLElement;
     await tour();
     await fixture.whenStable();
@@ -95,6 +108,58 @@ describe('ApercuFiche', () => {
     const grille = pages()[0].querySelector<HTMLElement>('.page-export__cartes')!;
     expect(grille.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
     expect(grille.style.gridTemplateRows).toBe('repeat(3, minmax(0, 1fr))');
+  });
+
+  it('Cartes par défaut : chaque carte en disposition « carte »', async () => {
+    await monter(PAGES);
+    const figures = [...racine.querySelectorAll('figure')];
+    expect(figures).toHaveLength(6);
+    expect(figures.some((figure) => figure.classList.contains('carte-fiche--ligne'))).toBe(false);
+  });
+
+  it('Liste illustrée : une colonne de 8 lignes, chaque carte en ligne, titre et crédits inchangés', async () => {
+    await monter([{ numero: 1, cartes: PAGES.flatMap((page) => page.cartes) }], 4, 'liste');
+    fixture.componentRef.setInput('credits', ['Pictogramme : ARASAAC']);
+    await fixture.whenStable();
+    const grille = pages()[0].querySelector<HTMLElement>('.page-export__cartes')!;
+    expect(grille.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+    expect(grille.style.gridTemplateRows).toBe('repeat(8, minmax(0, 1fr))');
+    const figures = [...racine.querySelectorAll('figure')];
+    expect(figures).toHaveLength(6);
+    expect(figures.every((figure) => figure.classList.contains('carte-fiche--ligne'))).toBe(true);
+    expect(texte(pages()[0].querySelector('.page-export__titre'))).toBe('Roule galette');
+    expect(texte(pages()[0].querySelector('.page-export__credits'))).toBe('Pictogramme : ARASAAC');
+    expect(racine.querySelector('.diapositive-credits')).not.toBeNull();
+
+    fixture.componentRef.setInput('modele', 'cartes');
+    await fixture.whenStable();
+    expect(grille.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+    expect(racine.querySelector('.carte-fiche--ligne')).toBeNull();
+  });
+
+  it('Liste illustrée de 10 Mots : deux pages, la seconde de 2 lignes, la grille toujours de 8 lignes', async () => {
+    const cartes = Array.from({ length: LIGNES_PAR_PAGE_LISTE + 2 }, (_, rang) =>
+      carte(`mot${rang + 1}`, rang + 1),
+    );
+    await monter(
+      [
+        { numero: 1, cartes: cartes.slice(0, LIGNES_PAR_PAGE_LISTE) },
+        { numero: 2, cartes: cartes.slice(LIGNES_PAR_PAGE_LISTE) },
+      ],
+      4,
+      'liste',
+    );
+    expect(pages()).toHaveLength(2);
+    expect(
+      pages().map((page) => page.querySelectorAll('figure.carte-fiche--ligne').length),
+    ).toEqual([LIGNES_PAR_PAGE_LISTE, 2]);
+    for (const page of pages()) {
+      const grille = page.querySelector<HTMLElement>('.page-export__cartes')!;
+      expect(grille.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+      expect(grille.style.gridTemplateRows).toBe(
+        `repeat(${LIGNES_PAR_PAGE_LISTE}, minmax(0, 1fr))`,
+      );
+    }
   });
 
   it('marque la région occupée pendant un nouvel Aperçu', async () => {

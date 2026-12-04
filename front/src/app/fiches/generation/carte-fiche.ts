@@ -18,6 +18,9 @@ import { ECRITURES_PAR_DEFAUT, EcritureFiche, texteEcriture } from './ecritures-
 /** Légende du cadre vide d'une Image supprimée ; un Mot « à illustrer » n'en a pas (place pour coller ou dessiner). */
 export const LEGENDE_IMAGE_SUPPRIMEE = 'image supprimée';
 
+/** Disposition d'une carte : en carte (Image au-dessus, Mot dessous) ou en ligne de liste illustrée (story 4.5). */
+export type DispositionCarte = 'carte' | 'ligne';
+
 /** Ligne de texte d'une carte : son Écriture (qui fixe la police) et son texte. */
 interface LigneCarte {
   ecriture: EcritureFiche;
@@ -31,6 +34,10 @@ interface LigneCarte {
  * cadre vide au trait fin ; seule l'Image supprimée est légendée. Une Image retirée de la Banque s'affiche normalement,
  * sans badge. Le bouton « Retirer « loup » de la fiche », discret, paraît au survol et au focus ; un second clic avant
  * la nouvelle carte n'émet rien.
+ * En `disposition` « ligne » (liste illustrée, story 4.5), la carte passe en rangée : la zone de l'Image, carrée et de
+ * la hauteur de la ligne, dans une colonne de 30 % à gauche ; les Écritures à droite, alignées à gauche, réduites selon
+ * leur nombre (classe `carte-fiche--lignes-<n>`) pour tenir dans la ligne, comme le .docx ; « Retirer » sur l'Image.
+ * Le reste ne change pas.
  */
 @Component({
   selector: 'app-carte-fiche',
@@ -38,7 +45,11 @@ interface LigneCarte {
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './carte-fiche.scss',
   template: `
-    <figure class="carte-fiche">
+    <figure
+      class="carte-fiche"
+      [class.carte-fiche--ligne]="disposition() === 'ligne'"
+      [class]="'carte-fiche--lignes-' + lignes().length"
+    >
       <div class="carte-fiche__zone">
         @if (chargerImage(); as charger) {
           @if (!echecImage()) {
@@ -91,6 +102,8 @@ export class CarteFiche {
   readonly ecritures = input<readonly EcritureFiche[]>(ECRITURES_PAR_DEFAUT);
   /** « Afficher l'article » : l'article connu du Mot précède la forme. */
   readonly afficherArticle = input(false);
+  /** `carte` (Modèle « cartes ») ou `ligne` (Modèle « liste illustrée »). */
+  readonly disposition = input<DispositionCarte>('carte');
   /** Le Mot de la carte est à retirer de la Fiche. */
   readonly retirer = output<CarteFicheDto>();
 

@@ -29,11 +29,20 @@ import {
 
 export type TriFiche = ApercuFicheDto['tri'];
 
+/** Modèle de Fiche : `cartes` ou `liste` (liste illustrée, story 4.5). */
+export type ModeleFiche = NonNullable<ApercuFicheDto['modele']>;
+
 /** Choix du tri, dans l'ordre des puces. */
 export const CHOIX_TRI: readonly { valeur: TriFiche; libelle: string }[] = [
   { valeur: 'saisie', libelle: 'Ordre de saisie' },
   { valeur: 'alphabetique', libelle: 'Ordre alphabétique' },
   { valeur: 'categorie', libelle: 'Catégorie grammaticale' },
+];
+
+/** Choix du Modèle (story 4.5), dans l'ordre des puces. */
+export const CHOIX_MODELE: readonly { valeur: ModeleFiche; libelle: string }[] = [
+  { valeur: 'cartes', libelle: 'Cartes' },
+  { valeur: 'liste', libelle: 'Liste illustrée' },
 ];
 
 /** Nombres de cartes par page proposés. */
@@ -68,6 +77,8 @@ export interface SelectionMotFiche {
  * progression indéterminée nommée d'après ce format accompagne (Réglages `aria-busy`). Les boutons restent focalisables
  * (`disabledInteractive`), leur état exposé par `aria-disabled`. Entrées et sorties seulement, sans appel HTTP : la
  * page relance l'Aperçu et exporte.
+ * Le Modèle (story 4.5), en puces de choix unique avant les Écritures : « Cartes » ou « Liste illustrée ». Pour la
+ * liste, « Cartes par page » est masqué, sa valeur gardée pour le retour aux cartes.
  */
 @Component({
   selector: 'app-reglages-fiche',
@@ -124,6 +135,27 @@ export interface SelectionMotFiche {
           (input)="titre.set($any($event.target).value)"
         />
       </mat-form-field>
+
+      <div class="reglages__groupe" role="group" aria-labelledby="reglages-modele">
+        <p id="reglages-modele" class="reglages__intitule">Modèle</p>
+        <div class="reglages__puces">
+          @for (choix of choixModele; track choix.valeur) {
+            <span class="puce" [class.puce--choisie]="modele() === choix.valeur">
+              <button
+                class="puce__bouton"
+                type="button"
+                [attr.aria-pressed]="modele() === choix.valeur"
+                (click)="modele.set(choix.valeur)"
+              >
+                @if (modele() === choix.valeur) {
+                  <mat-icon class="puce__coche" svgIcon="coche" aria-hidden="true" />
+                }
+                {{ choix.libelle }}
+              </button>
+            </span>
+          }
+        </div>
+      </div>
 
       <div class="reglages__groupe" role="group" aria-labelledby="reglages-ecritures">
         <p id="reglages-ecritures" class="reglages__intitule">Écritures</p>
@@ -189,26 +221,28 @@ export interface SelectionMotFiche {
         </div>
       </div>
 
-      <div class="reglages__groupe" role="group" aria-labelledby="reglages-cartes">
-        <p id="reglages-cartes" class="reglages__intitule">Cartes par page</p>
-        <div class="reglages__puces">
-          @for (nombre of choixCartesParPage; track nombre) {
-            <span class="puce" [class.puce--choisie]="cartesParPage() === nombre">
-              <button
-                class="puce__bouton"
-                type="button"
-                [attr.aria-pressed]="cartesParPage() === nombre"
-                (click)="cartesParPage.set(nombre)"
-              >
-                @if (cartesParPage() === nombre) {
-                  <mat-icon class="puce__coche" svgIcon="coche" aria-hidden="true" />
-                }
-                {{ nombre }}
-              </button>
-            </span>
-          }
+      @if (modele() === 'cartes') {
+        <div class="reglages__groupe" role="group" aria-labelledby="reglages-cartes">
+          <p id="reglages-cartes" class="reglages__intitule">Cartes par page</p>
+          <div class="reglages__puces">
+            @for (nombre of choixCartesParPage; track nombre) {
+              <span class="puce" [class.puce--choisie]="cartesParPage() === nombre">
+                <button
+                  class="puce__bouton"
+                  type="button"
+                  [attr.aria-pressed]="cartesParPage() === nombre"
+                  (click)="cartesParPage.set(nombre)"
+                >
+                  @if (cartesParPage() === nombre) {
+                    <mat-icon class="puce__coche" svgIcon="coche" aria-hidden="true" />
+                  }
+                  {{ nombre }}
+                </button>
+              </span>
+            }
+          </div>
         </div>
-      </div>
+      }
 
       <div class="reglages__groupe" role="group" aria-labelledby="reglages-mots">
         <p id="reglages-mots" class="reglages__intitule">Mots</p>
@@ -234,6 +268,7 @@ export interface SelectionMotFiche {
 })
 export class ReglagesFiche {
   readonly titre = model('');
+  readonly modele = model<ModeleFiche>('cartes');
   readonly tri = model<TriFiche>('saisie');
   readonly cartesParPage = model(4);
   /** Écritures cochées, dans l'ordre fixe ; `[]` pour « Sans texte ». */
@@ -249,6 +284,7 @@ export class ReglagesFiche {
   /** Clic sur un bouton d'export disponible, avec son format. */
   readonly exporter = output<FormatExport>();
 
+  protected readonly choixModele = CHOIX_MODELE;
   protected readonly choixTri = CHOIX_TRI;
   protected readonly choixCartesParPage = CHOIX_CARTES_PAR_PAGE;
   protected readonly ordreEcritures = ORDRE_ECRITURES;

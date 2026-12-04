@@ -80,6 +80,55 @@ describe('ReglagesFiche', () => {
     expect(bouton('6').getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('Modèle : puces de choix unique avant les Écritures, « Cartes » pressée par défaut', async () => {
+    const intitules = [...racine.querySelectorAll('[role="group"]')].map((element) =>
+      texte(racine.querySelector(`#${element.getAttribute('aria-labelledby')}`)),
+    );
+    expect(intitules.indexOf('Modèle')).toBe(intitules.indexOf('Écritures') - 1);
+    expect(
+      [...groupe('Modèle').querySelectorAll('button')].map((element) => texte(element)),
+    ).toEqual(['Cartes', 'Liste illustrée']);
+    expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('true');
+    expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('false');
+    expect(fixture.componentInstance.modele()).toBe('cartes');
+  });
+
+  it('Liste illustrée : « Cartes par page » masqué sans perdre sa valeur, de retour avec « Cartes »', async () => {
+    bouton('6').click();
+    await fixture.whenStable();
+    bouton('Liste illustrée').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('liste');
+    expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('true');
+    expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('false');
+    expect(groupe('Cartes par page')).toBeUndefined();
+    expect(fixture.componentInstance.cartesParPage()).toBe(6);
+
+    bouton('Cartes').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('cartes');
+    expect(groupe('Cartes par page')).toBeDefined();
+    expect(bouton('6').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Geste concurrent : un double clic sur « Liste illustrée » la laisse pressée', async () => {
+    bouton('Liste illustrée').click();
+    bouton('Liste illustrée').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('liste');
+    expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Clavier : les puces « Modèle » sont focalisables, leur état exposé', () => {
+    for (const libelle of ['Cartes', 'Liste illustrée']) {
+      const puce = bouton(libelle);
+      expect(puce.disabled).toBe(false);
+      puce.focus();
+      expect(racine.ownerDocument.activeElement).toBe(puce);
+      expect(['true', 'false']).toContain(puce.getAttribute('aria-pressed'));
+    }
+  });
+
   it('Rétablir : une case par Mot, cochée selon la sélection ; la cocher ou la décocher émet le choix', async () => {
     expect(caseMot('loup').checked).toBe(true);
     expect(caseMot('four').checked).toBe(false);

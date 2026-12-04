@@ -17,6 +17,7 @@ import { ExportFicheDto } from '../../api/models/export-fiche-dto';
 import {
   AUCUNE_MENTION,
   LIBELLE_DIAPOSITIVE_CREDITS,
+  LIGNES_PAR_PAGE_LISTE,
   TITRE_DIAPOSITIVE_CREDITS,
 } from './apercu-fiche';
 import {
@@ -37,7 +38,10 @@ const FORMES = ['galette', 'four', 'lapin', 'loup', 'ours', 'renard'];
 const idMot = (forme: string) =>
   `0190f0a0-0000-7000-8000-0000000f${String(FORMES.indexOf(forme) + 1).padStart(4, '0')}`;
 
-/** Aperçu de « Roule galette » : les Mots non exclus, en cadres « à illustrer », `cartesParPage` par page. */
+/**
+ * Aperçu de « Roule galette » : les Mots non exclus, en cadres « à illustrer », `cartesParPage` par page
+ * (`LIGNES_PAR_PAGE_LISTE` pour la liste illustrée).
+ */
 function resultat(corps: ApercuFicheDto, ordre: string[] = FORMES): ApercuFicheResultatDto {
   const exclus = new Set(corps.motsExclus ?? []);
   const cartes: CarteFicheDto[] = ordre
@@ -48,11 +52,12 @@ function resultat(corps: ApercuFicheDto, ordre: string[] = FORMES): ApercuFicheR
       article: forme === 'loup' ? 'le' : null,
       cadreVide: 'a_illustrer',
     }));
+  const parPage = corps.modele === 'liste' ? LIGNES_PAR_PAGE_LISTE : corps.cartesParPage;
   const pages = [];
-  for (let debut = 0; debut < cartes.length; debut += corps.cartesParPage) {
+  for (let debut = 0; debut < cartes.length; debut += parPage) {
     pages.push({
       numero: pages.length + 1,
-      cartes: cartes.slice(debut, debut + corps.cartesParPage),
+      cartes: cartes.slice(debut, debut + parPage),
     });
   }
   return {
@@ -146,6 +151,7 @@ describe('GenerationFiche', () => {
     const premiere = requete();
     expect(corps(premiere)).toEqual({
       preparationId: ID,
+      modele: 'cartes',
       tri: 'saisie',
       cartesParPage: 4,
       motsExclus: [],
@@ -436,7 +442,7 @@ describe('GenerationFiche', () => {
     ]);
   });
 
-  it('Échec puis Réessayer : Écritures et article conservés, la requête ne porte que tri, cartes et exclus', async () => {
+  it('Échec puis Réessayer : Écritures et article conservés, la requête ne porte que Modèle, tri, cartes et exclus', async () => {
     await ouvrir();
     await cliquer(bouton('Capitales'));
     await cliquer(interrupteur());
@@ -448,6 +454,7 @@ describe('GenerationFiche', () => {
     const rejouee = requete();
     expect(Object.keys(corps(rejouee)).sort()).toEqual([
       'cartesParPage',
+      'modele',
       'motsExclus',
       'preparationId',
       'tri',
@@ -460,6 +467,157 @@ describe('GenerationFiche', () => {
       'carte-fiche__ligne--script le loup',
       'carte-fiche__ligne--cursive le loup',
     ]);
+  });
+
+  describe('Modèle (liste illustrée)', () => {
+    const groupeCartesParPage = () => racine.querySelector('#reglages-cartes');
+    const grille = () => pages()[0].querySelector<HTMLElement>('.page-export__cartes')!;
+    const figures = () => [...racine.querySelectorAll('app-apercu-fiche figure')];
+    const enLignes = () =>
+      figures().length > 0 &&
+      figures().every((figure) => figure.classList.contains('carte-fiche--ligne'));
+
+    async function choisirListe() {
+      await cliquer(bouton('Liste illustrée'));
+      const liste = requete();
+      expect(corps(liste).modele).toBe('liste');
+      await repondre(liste);
+    }
+
+    it('Défaut : « Cartes » pressée, Aperçu des cartes, « Cartes par page » visible', async () => {
+      await monter();
+      const premiere = requete();
+      expect(corps(premiere).modele).toBe('cartes');
+      await repondre(premiere);
+      expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('true');
+      expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('false');
+      expect(groupeCartesParPage()).not.toBeNull();
+      expect(enLignes()).toBe(false);
+    });
+
+    it('Choisir la liste : nouvel Aperçu `liste`, « Cartes par page » masqué, une colonne de 8 lignes', async () => {
+      await ouvrir();
+      await choisirListe();
+      expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('true');
+      expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('false');
+      expect(groupeCartesParPage()).toBeNull();
+      expect(bouton('4')).toBeUndefined();
+      expect(pages()).toHaveLength(1);
+      expect(grille().style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+      expect(grille().style.gridTemplateRows).toBe('repeat(8, minmax(0, 1fr))');
+      expect(figures()).toHaveLength(FORMES.length);
+      expect(enLignes()).toBe(true);
+    });
+
+    it('Retour aux cartes : `cartesParPage` choisi avant conservé, « Cartes par page » de nouveau visible', async () => {
+      await ouvrir();
+      await cliquer(bouton('6'));
+      await repondre(requete());
+      await choisirListe();
+      expect(groupeCartesParPage()).toBeNull();
+
+      await cliquer(bouton('Cartes'));
+      const cartes = requete();
+      expect(corps(cartes)).toMatchObject({ modele: 'cartes', cartesParPage: 6 });
+      await repondre(cartes);
+      expect(groupeCartesParPage()).not.toBeNull();
+      expect(bouton('6').getAttribute('aria-pressed')).toBe('true');
+      expect(grille().style.gridTemplateRows).toBe('repeat(3, minmax(0, 1fr))');
+      expect(enLignes()).toBe(false);
+    });
+
+    it('Sans texte : Images seules, colonne de droite vide', async () => {
+      await ouvrir();
+      await choisirListe();
+      await cliquer(bouton('Sans texte'));
+      serveur.expectNone(URL_APERCU);
+      expect(enLignes()).toBe(true);
+      expect(racine.querySelectorAll('app-apercu-fiche figcaption')).toHaveLength(0);
+      expect(racine.querySelectorAll('app-apercu-fiche .carte-fiche__zone')).toHaveLength(
+        FORMES.length,
+      );
+    });
+
+    it('Retrait : « Retirer » sur une ligne, annonce et nouvel Aperçu de liste', async () => {
+      await ouvrir();
+      await choisirListe();
+      announce.mockClear();
+
+      await cliquer(bouton('Retirer « four » de la fiche'));
+      const retrait = requete();
+      expect(corps(retrait)).toMatchObject({ modele: 'liste', motsExclus: [idMot('four')] });
+      expect(announce).toHaveBeenCalledExactlyOnceWith(annonceRetrait('four'), 'polite');
+      await repondre(retrait);
+      expect(figures()).toHaveLength(FORMES.length - 1);
+      expect(enLignes()).toBe(true);
+    });
+
+    it('Modèle changé pendant une requête : seul le dernier Aperçu s’affiche, en lignes', async () => {
+      await ouvrir();
+      await cliquer(bouton('8'));
+      await cliquer(bouton('Liste illustrée'));
+      const [huit, liste] = serveur.match({ method: 'POST', url: URL_APERCU });
+      expect(corps(huit)).toMatchObject({ modele: 'cartes', cartesParPage: 8 });
+      expect(corps(liste)).toMatchObject({ modele: 'liste', cartesParPage: 8 });
+
+      await repondre(liste);
+      await repondre(huit);
+      expect(enLignes()).toBe(true);
+      expect(grille().style.gridTemplateRows).toBe('repeat(8, minmax(0, 1fr))');
+      expect(grille().style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+    });
+
+    it('Échec puis Réessayer : la requête rejouée porte le Modèle du moment', async () => {
+      await ouvrir();
+      await cliquer(bouton('Liste illustrée'));
+      requete().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await stabiliser();
+      expect(bandeau()).toBe(MESSAGES_PAR_CODE['erreur.interne']);
+      // La grille suit l'Aperçu affiché (des cartes), pas le Modèle courant.
+      expect(enLignes()).toBe(false);
+      expect(grille().style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+
+      await cliquer(bouton('Réessayer'));
+      const rejouee = requete();
+      expect(corps(rejouee).modele).toBe('liste');
+      await repondre(rejouee);
+      expect(bandeau()).toBeUndefined();
+      expect(enLignes()).toBe(true);
+    });
+
+    it('Geste concurrent : un double clic sur « Liste illustrée » ne fait qu’une requête, la puce reste pressée', async () => {
+      await ouvrir();
+      const liste = bouton('Liste illustrée');
+      liste.click();
+      liste.click();
+      await stabiliser();
+      const attendue = requete();
+      expect(corps(attendue).modele).toBe('liste');
+      await repondre(attendue);
+      expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('true');
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('Clavier : les puces « Modèle » sont des boutons focalisables, dans un groupe nommé, état exposé', async () => {
+      await ouvrir();
+      const groupe = racine.querySelector('[aria-labelledby="reglages-modele"]')!;
+      expect(groupe.getAttribute('role')).toBe('group');
+      expect(texte(racine.querySelector('#reglages-modele'))).toBe('Modèle');
+      const puces = [...groupe.querySelectorAll<HTMLButtonElement>('button')];
+      expect(puces.map((puce) => texte(puce))).toEqual(['Cartes', 'Liste illustrée']);
+      for (const puce of puces) {
+        expect(puce.disabled).toBe(false);
+        expect(puce.tabIndex).toBe(0);
+        puce.focus();
+        expect(racine.ownerDocument.activeElement).toBe(puce);
+        expect(puce.hasAttribute('aria-pressed')).toBe(true);
+      }
+      // Les Modèles précèdent les Écritures.
+      const ecritures = racine.querySelector('[aria-labelledby="reglages-ecritures"]')!;
+      expect(
+        groupe.compareDocumentPosition(ecritures) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
   });
 
   describe('Export Word et PowerPoint', () => {
@@ -535,6 +693,7 @@ describe('GenerationFiche', () => {
       expect(attendue.request.responseType).toBe('blob');
       expect(corpsExport(attendue)).toEqual({
         preparationId: ID,
+        modele: 'cartes',
         tri: 'saisie',
         cartesParPage: 4,
         motsExclus: [idMot('four')],
@@ -844,6 +1003,7 @@ describe('GenerationFiche', () => {
       expect(attendue.request.responseType).toBe('blob');
       expect(corpsExport(attendue)).toEqual({
         preparationId: ID,
+        modele: 'cartes',
         tri: 'saisie',
         cartesParPage: 4,
         motsExclus: [idMot('four')],
@@ -1050,6 +1210,43 @@ describe('GenerationFiche', () => {
       expect(announce).not.toHaveBeenCalled();
       expect(bandeaux()).toEqual([]);
       expect(indisponibles()).toEqual([false, false]);
+    });
+
+    it('Liste illustrée : Word puis PowerPoint portent `modele: liste`', async () => {
+      await ouvrir();
+      await cliquer(bouton('Liste illustrée'));
+      await repondre(requete());
+
+      await cliquer(exporter());
+      const word = requeteExport();
+      expect(corpsExport(word).modele).toBe('liste');
+      await reussir(word);
+
+      await cliquer(exporterPowerPoint());
+      const powerpoint = requetePowerPoint();
+      expect(corpsExport(powerpoint).modele).toBe('liste');
+      await reussirPowerPoint(powerpoint);
+      expect(telechargements.map((fait) => fait.download)).toEqual([
+        'Les animaux de l’école.docx',
+        'Les animaux de l’école.pptx',
+      ]);
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('Modèle changé pendant l’export : le fichier du clic est téléchargé, l’Aperçu se recharge en liste', async () => {
+      await ouvrir();
+      await cliquer(exporter());
+      const attendue = requeteExport();
+      expect(corpsExport(attendue).modele).toBe('cartes');
+
+      await cliquer(bouton('Liste illustrée'));
+      const liste = requete();
+      expect(corps(liste).modele).toBe('liste');
+      await reussir(attendue, null);
+      expect(telechargements.map((fait) => fait.download)).toEqual(['fiche.docx']);
+      await repondre(liste);
+      expect(racine.querySelector('app-apercu-fiche figure.carte-fiche--ligne')).not.toBeNull();
+      serveur.expectNone(URL_EXPORT);
     });
   });
 });
