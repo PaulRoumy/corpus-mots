@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-30-2026 18:50
-last_updated: 12-07-2026 21:19
+last_updated: 12-07-2026 21:22
 project: corpus-mots
 project_key: NOKEY
 tracking_system: file-system
@@ -164,7 +164,7 @@ action_items:
     action: "Inscrire dans AD-17 l'exception du verrou consultatif (décision 1 de
       la story 1.6) (A-6)"
     owner: "Paul"
-    status: open
+    status: done
     ref: "docs/realisation/epic-1-retro-2026-11-05.md"
   - id: "epic-1-retro-item-10-ajouter-à-agents-md-une-story-qui-change"
     epic: 1
@@ -298,7 +298,7 @@ action_items:
     action: "Réconcilier la spine : AD-12 (ThemeSupprime, sélection comme source,
       historique au mieux), verrous consultatifs avec epic-1-retro-item-9, Q-5 tranchée"
     owner: "Paul"
-    status: open
+    status: done
     ref: "docs/realisation/epic-4-retro-2026-12-07.md"
   - id: "epic-4-retro-item-27-trancher-q-2-et-corriger-textes-credits"
     epic: 4
