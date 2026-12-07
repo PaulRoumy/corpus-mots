@@ -933,6 +933,66 @@ components:
       - cartesParPage
       - ecritures
       - afficherArticle
+    FicheHistoriqueDto:
+      type: object
+      required:
+      - id
+      - titre
+      - modele
+      - ecritures
+      - afficherArticle
+      - tri
+      - cartesParPage
+      - consigne
+      - source
+      - sourceDisponible
+      - exporteeLe
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        titre:
+          type: string
+          description: "Titre de la Fiche, nettoyé ; vide si elle n'en avait pas"
+        modele:
+          type: string
+          enum:
+          - cartes
+          - liste
+          - activite
+          - planche
+        ecritures:
+          description: "Écritures, dans l'ordre capitales, script, cursive, arial\
+            \ ; vide : « Sans texte »"
+          type: array
+          items:
+            $ref: "#/components/schemas/EcritureFicheDto"
+        afficherArticle:
+          type: boolean
+        tri:
+          type: string
+          enum:
+          - saisie
+          - alphabetique
+          - categorie
+        cartesParPage:
+          type: integer
+          format: int32
+          description: "1, 2, 4, 6 ou 8"
+        consigne:
+          type: string
+          description: "Consigne de la fiche d'activité, nettoyée ; vide si absente"
+        source:
+          $ref: "#/components/schemas/SourceFicheDto"
+        sourceDisponible:
+          type: boolean
+          description: "Faux si la Préparation source ou le Thème filtré a été supprimé\
+            \ : la Fiche ne peut plus être refaite telle quelle. Une sélection reste\
+            \ toujours disponible : à « Refaire », les Images qui ne sont plus proposables\
+            \ sont écartées"
+        exporteeLe:
+          description: "Date du dernier export identique (même source, mêmes réglages)"
+          type: string
+          $ref: "#/components/schemas/OffsetDateTime"
     FicheImageDto:
       type: object
       required:
@@ -1895,6 +1955,51 @@ components:
         aCompleter:
           type: boolean
           description: Vrai pour le Sens par défaut « à compléter »
+    SourceFicheDto:
+      type: object
+      required:
+      - type
+      properties:
+        type:
+          type: string
+          description: Type de la source ; seul le champ correspondant est renseigné
+          enum:
+          - preparation
+          - filtres
+          - selection
+        preparationId:
+          description: "Préparation source, pour le type preparation"
+          type:
+          - string
+          - "null"
+          anyOf:
+          - $ref: "#/components/schemas/UUID"
+          - type: "null"
+        filtres:
+          description: "Filtres de la Fiche thématique, pour le type filtres"
+          type:
+          - object
+          - "null"
+          anyOf:
+          - $ref: "#/components/schemas/FiltresFicheDto"
+          - type: "null"
+        imageIds:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+            format: uuid
+            pattern: "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+          description: "Images de la sélection, dans l'ordre de la sélection, pour\
+            \ le type selection"
+        libelle:
+          type:
+          - string
+          - "null"
+          description: "Libellé de la source pris à l'export et figé : le nom de la\
+            \ Préparation (le titre de son Album si elle n'a pas de nom), le nom du\
+            \ Thème filtré ; null pour une sélection ou des filtres sans Thème"
     SuggestionArasaacDto:
       type: object
       required:
@@ -2346,6 +2451,25 @@ paths:
                   $ref: "#/components/schemas/EnseignantDto"
       tags:
       - Enseignants Resource
+  /api/fiches:
+    get:
+      summary: "Historique des Fiches de l'enseignant connecté : les 50 plus récentes,\
+        \ de la plus récente à la plus ancienne, avec leur source et leurs réglages,\
+        \ de quoi les refaire ; jamais le fichier. Un export identique au plus ré\
+        cent (même source, mêmes réglages, quel que soit le format) remet seulement\
+        \ sa date à jour ; vide si l'enseignant n'a encore rien exporté"
+      operationId: historiqueFiches
+      responses:
+        "200":
+          description: "Fiches de l'historique, la plus récente d'abord ; 50 au plus"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FicheHistoriqueDto"
+      tags:
+      - Fiches Resource
   /api/fiches/apercu:
     post:
       summary: "Aperçu d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche\
@@ -2380,7 +2504,8 @@ paths:
         \ illustrée : une page par diapositive ; fiche d'activité : une page par diapositive,\
         \ la consigne en haut ; planche de catégorisation : une page de rangées par\
         \ diapositive), une diapositive finale de crédits, polices intégrées ; gé\
-        néré à la demande, jamais stocké"
+        néré à la demande, jamais stocké ; la source et les réglages d'un export ré\
+        ussi entrent dans l'historique (voir historiqueFiches)"
       operationId: exporterFichePowerPoint
       requestBody:
         required: true
@@ -2406,7 +2531,8 @@ paths:
         \ fiche d'activité ou planche de catégorisation) depuis une Préparation, des\
         \ filtres ou une sélection (voir apercuFiche) : la composition de l'Aperç\
         u, polices intégrées, crédits de toutes les Images en pied de page ; géné\
-        ré à la demande, jamais stocké"
+        ré à la demande, jamais stocké ; la source et les réglages d'un export ré\
+        ussi entrent dans l'historique (voir historiqueFiches)"
       operationId: exporterFicheWord
       requestBody:
         required: true

@@ -357,3 +357,12 @@
 - source_spec: `docs/realisation/spec-4-6-2-fiche-thematique-et-selection-cote-front.md`
   summary: Fiche thématique ouverte par une adresse dont le Thème n'existe plus : le back répond 400 « Thème inconnu », la page n'affiche que le Bandeau (sans Réglages ni « Effacer les filtres ») ; proposer d'effacer les filtres ou ignorer le Thème inconnu.
   evidence: Revue de la story 4.6 partie 2 (Verification Gap), 2026-12-07 ; cas rare (lien gardé après la suppression d'un Thème), différé.
+- source_spec: `docs/realisation/spec-4-7-1-historique-des-fiches-cote-back.md`
+  summary: Une Préparation ou un Thème supprimé entre la composition d'un export et l'enregistrement de son historique laisse une Fiche marquée disponible (l'observateur a déjà tourné) ; revérifier la source à l'enregistrement.
+  evidence: Revue de la story 4.7 partie 1 (Blind Hunter), 2026-12-07 ; fenêtre de quelques centaines de millisecondes, différé.
+- source_spec: `docs/realisation/spec-4-7-1-historique-des-fiches-cote-back.md`
+  summary: L'historique des Fiches (table fiche) devra être purgé avec la suppression de compte (AD-18), comme les Notifications.
+  evidence: Revue de la story 4.7 partie 1 (Blind Hunter), 2026-12-07.
+- source_spec: `docs/realisation/spec-4-7-1-historique-des-fiches-cote-back.md`
+  summary: Story 4.7 partie 2 (front) : rubrique Fiches avec Lignes d'historique (titre, Modèle, source, date, « Refaire » tonal ; squelette de liste ; État vide « Fiche thématique » sans Fiche ; source indisponible signalée et « Refaire » désactivé) via GET /fiches ; « Refaire » rouvre la Génération de Fiche avec la même source (adresse) et les mêmes réglages ; une nouvelle Fiche reprend Modèle, Écritures, article, tri et cartes par page de la dernière (GET /fiches, premier élément).
+  evidence: Découpage de la story 4.7 décidé par Paul le 2026-12-07 (4a).

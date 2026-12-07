@@ -1,6 +1,6 @@
 # Restaurer une sauvegarde de corpus-mots
 
-Les sauvegardes sont des `pg_dumpall --clean --if-exists` compressés, écrits chaque nuit par `sauvegarde.sh` (voir [README.md](README.md), section « Sauvegarde »). Un fichier contient les deux bases (`corpusmots` et `keycloak`) et les rôles PostgreSQL : le restaurer remplace **tout** le contenu actuel (comptes, mots de passe, images, préparations) par celui de la date choisie.
+Les sauvegardes sont des `pg_dumpall --clean --if-exists` compressés, écrits chaque nuit par `sauvegarde.sh` (voir [README.md](README.md), section « Sauvegarde »). Un fichier contient les deux bases (`corpusmots` et `keycloak`) et les rôles PostgreSQL : le restaurer remplace **tout** le contenu actuel (comptes, mots de passe, images, préparations, historique des fiches) par celui de la date choisie.
 
 Toutes les commandes se lancent sur le serveur, au nom de l'utilisateur qui fait tourner Podman, depuis le dossier `deploiement` du clone. Elles se copient telles quelles, sauf la ligne de l'étape 1 où il faut choisir le fichier. `/media/sauvegarde/corpus-mots` et `etat-sauvegarde/` sont les valeurs d'exemple : les remplacer par celles de `SAUVEGARDE_DESTINATION` et de `SAUVEGARDE_ETAT` dans `.env` si elles diffèrent.
 

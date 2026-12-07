@@ -8,12 +8,14 @@ import fr.corpusmots.fiches.service.ExportFicheCommande;
 import fr.corpusmots.fiches.service.FichierFicheVue;
 import fr.corpusmots.fiches.service.FiltresFiche;
 import fr.corpusmots.fiches.service.Fiches;
+import fr.corpusmots.fiches.service.HistoriqueFiches;
 import fr.corpusmots.fiches.service.ModeleFiche;
 import fr.corpusmots.fiches.service.TriFiche;
 import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
 import fr.corpusmots.vocabulaire.service.ProvenanceImages;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -34,8 +36,9 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 /**
  * Fiches de l'enseignant connecté (stories 4.1, 4.3, 4.4, 4.5 et 4.6), depuis une Préparation, des filtres de
  * Banque (Fiche thématique) ou une sélection d'Images. L'Aperçu est calculé à chaque appel et l'export
- * généré à la demande : rien n'est stocké (AD-12) ; la Préparation d'un collègue répond
- * {@code 404 ressource.introuvable}, comme un identifiant inexistant.
+ * généré à la demande, jamais stocké (AD-12) ; la Préparation d'un collègue répond
+ * {@code 404 ressource.introuvable}, comme un identifiant inexistant. Chaque export réussi laisse sa source et ses
+ * réglages dans l'historique de l'enseignant, que {@code GET /fiches} rend (story 4.7).
  */
 @Path("/fiches")
 @Produces(MediaType.APPLICATION_JSON)
@@ -43,6 +46,23 @@ public class FichesResource {
 
     @Inject
     Fiches fiches;
+
+    @Inject
+    HistoriqueFiches historique;
+
+    @GET
+    @Operation(operationId = "historiqueFiches",
+            summary = "Historique des Fiches de l'enseignant connecté : les " + HistoriqueFiches.TAILLE_HISTORIQUE
+                    + " plus récentes, de la plus récente à la plus ancienne, avec leur source et leurs réglages, de quoi les refaire ; jamais le fichier. Un"
+                    + " export identique au plus récent (même source, mêmes réglages, quel que soit le format) remet"
+                    + " seulement sa date à jour ; vide si l'enseignant n'a encore rien exporté")
+    @APIResponse(responseCode = "200", description = "Fiches de l'historique, la plus récente d'abord ; "
+            + HistoriqueFiches.TAILLE_HISTORIQUE + " au plus",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(type = SchemaType.ARRAY, implementation = FicheHistoriqueDto.class)))
+    public List<FicheHistoriqueDto> historique() {
+        return historique.recentes().stream().map(FicheHistoriqueDto::de).toList();
+    }
 
     @POST
     @Path("/apercu")
@@ -70,7 +90,8 @@ public class FichesResource {
             summary = "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche"
                     + " de catégorisation) depuis une Préparation, des filtres ou une sélection (voir apercuFiche) :"
                     + " la composition de l'Aperçu, polices intégrées, crédits de toutes les Images en pied de page ;"
-                    + " généré à la demande, jamais stocké")
+                    + " généré à la demande, jamais stocké ; la source et les réglages d'un export réussi entrent dans"
+                    + " l'historique (voir historiqueFiches)")
     @APIResponse(responseCode = "200", description = "Fichier .docx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_DOCX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
     public Response exporterWord(@RequestBody(required = true) ExportFicheDto export) {
@@ -87,7 +108,8 @@ public class FichesResource {
                     + " une carte par diapositive ; liste illustrée : une page par diapositive ; fiche d'activité : une"
                     + " page par diapositive, la consigne en haut ; planche de catégorisation : une page de rangées par"
                     + " diapositive), une diapositive finale de crédits, polices intégrées ; généré à la demande, jamais"
-                    + " stocké")
+                    + " stocké ; la source et les réglages d'un export réussi entrent dans l'historique (voir"
+                    + " historiqueFiches)")
     @APIResponse(responseCode = "200", description = "Fichier .pptx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_PPTX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
     public Response exporterPowerPoint(@RequestBody(required = true) ExportFicheDto export) {

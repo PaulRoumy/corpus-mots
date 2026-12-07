@@ -39,13 +39,15 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jboss.logging.Logger;
 
 /**
  * Fiches de cartes (story 4.1), listes illustrées, fiches d'activité et planches de catégorisation (story 4.5),
  * depuis une Préparation, des filtres de Banque (Fiche thématique) ou une sélection d'Images (story 4.6) : le calcul
- * unique de la composition d'une Fiche, que reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Rien n'est
- * stocké. La Préparation et ses Mots sont lus par {@link PreparationsService} (AD-1), qui répond {@code 404 ressource.introuvable} pour la
- * Préparation d'un collègue ; les Images arrivent telles que {@code vocabulaire} les montre à l'enseignant courant,
+ * unique de la composition d'une Fiche, que reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Seuls la source
+ * et les réglages d'un export réussi sont enregistrés, par {@link HistoriqueFiches} (story 4.7) ; jamais le fichier.
+ * La Préparation et ses Mots sont lus par {@link PreparationsService} (AD-1), qui répond
+ * {@code 404 ressource.introuvable} pour la Préparation d'un collègue ; les Images arrivent telles que {@code vocabulaire} les montre à l'enseignant courant,
  * sans autre filtre ici (AD-2). Pour une planche de catégorisation, les autres Images de chaque rangée sont les Images
  * {@code proposable} du Sens retenu que {@link DetectionMots#imagesProposablesParSens} lit et classe (FR-9), en une
  * seule lecture pour tous les Sens de la Fiche. Une Fiche thématique (filtres) ou une sélection de la Banque (story 4.6)
@@ -108,6 +110,11 @@ public class Fiches {
     @Inject
     EnseignantCourant enseignantCourant;
 
+    @Inject
+    HistoriqueFiches historique;
+
+    private static final Logger LOG = Logger.getLogger(Fiches.class);
+
     /**
      * Aperçu de la Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) depuis l'une des trois
      * sources de {@link ApercuFicheCommande} :
@@ -134,23 +141,46 @@ public class Fiches {
      */
     @Transactional
     public ApercuFicheVue apercu(ApercuFicheCommande commande) {
+        return composition(commande).fiche();
+    }
+
+    /**
+     * L'Aperçu ({@link #apercu}) et, pour l'historique (story 4.7), le libellé de sa source, sans autre lecture : le
+     * nom de la Préparation (le titre de son Album si elle n'a pas de nom), le nom du Thème filtré, sinon {@code null} ;
+     * et la sélection normalisée ({@link #selection}), {@code null} pour une autre source.
+     */
+    record Composition(ApercuFicheVue fiche, String libelleSource, List<UUID> selection) {
+    }
+
+    /** Calcul de {@link #apercu}, avec le libellé de la source. Lecture seule. */
+    @Transactional
+    Composition composition(ApercuFicheCommande commande) {
         valider(commande);
         List<UUID> exclus = commande.motsExclus() == null ? List.of() : commande.motsExclus();
         ApercuFicheVue fiche;
+        String libelle;
+        List<UUID> selection = null;
         if (commande.preparationId() != null) {
-            fiche = apercuPreparation(commande, exclus);
+            PreparationVue preparation = preparations.lire(commande.preparationId());
+            libelle = preparation.nom() != null ? preparation.nom() : preparation.titreAlbum();
+            fiche = apercuPreparation(preparation, commande, exclus);
         } else {
+            if (commande.filtres() == null) {
+                selection = selection(commande.imageIds());
+            }
             SourceImages source = commande.filtres() != null ? sourceFiltres(commande.filtres())
-                    : sourceSelection(selection(commande.imageIds()));
+                    : sourceSelection(selection);
+            libelle = commande.filtres() != null && commande.filtres().themeId() != null ? source.titre() : null;
             fiche = composerImages(source.titre(), source.elements(), commande.tri(), commande.modele(),
                     commande.cartesParPage(), exclus).avecTronquee(source.tronquee());
         }
-        return fiche.avecCredits(CreditsFiche.mentions(cartesIdentite(fiche).values()));
+        return new Composition(fiche.avecCredits(CreditsFiche.mentions(cartesIdentite(fiche).values())), libelle,
+                selection);
     }
 
-    /** Fiche d'une Préparation, sans crédits. */
-    private ApercuFicheVue apercuPreparation(ApercuFicheCommande commande, List<UUID> exclus) {
-        PreparationVue preparation = preparations.lire(commande.preparationId());
+    /** Fiche de la Préparation déjà lue, sans crédits. */
+    private ApercuFicheVue apercuPreparation(PreparationVue preparation, ApercuFicheCommande commande,
+            List<UUID> exclus) {
         List<MotPreparationVue> mots = preparations.motsDe(commande.preparationId());
         Map<UUID, List<ImageVue>> autresParSens = Map.of();
         if (commande.modele() == ModeleFiche.PLANCHE) {
@@ -207,10 +237,12 @@ public class Fiches {
      * Export Word de la Fiche, cartes (story 4.3), liste illustrée, fiche d'activité ou planche de catégorisation
      * (story 4.5) : la composition de l'Aperçu ({@link #apercu}, mêmes cartes, même ordre, mêmes pages et mêmes
      * crédits), écrite en .docx par {@link ExportWord}, une grille de cartes, un tableau de liste, le bandeau de la
-     * consigne puis une grille de cartes, ou un tableau de planche par page, en une requête et sans rien stocker
-     * (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx ne tient aucune connexion. Les fichiers des Images ne
+     * consigne puis une grille de cartes, ou un tableau de planche par page, en une requête et sans stocker le
+     * fichier (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx ne tient aucune connexion. Les fichiers des Images ne
      * sont lus que par {@link FichiersImages#lire} en taille {@code GRANDE} ; un fichier illisible donne un cadre vide
-     * sans légende.
+     * sans légende. Une fois le fichier généré, et seulement alors, l'export est enregistré dans l'historique
+     * ({@link HistoriqueFiches#enregistrer}, story 4.7), au mieux : un échec de l'enregistrement ne retient pas le
+     * fichier.
      *
      * @throws ErreurMetier les refus de {@link #apercu} ; {@code 400 requete.invalide} si les Écritures ou
      *         l'affichage de l'article manquent, si le titre dépasse {@value #LONGUEUR_MAX_TITRE} caractères, ou si la
@@ -221,6 +253,7 @@ public class Fiches {
         byte[] octets = ExportWord.generer(new ExportWord.Contenu(export.titre(), commande.reglages().modele(),
                 export.fiche().pages(), commande.reglages().cartesParPage(), export.ecritures(),
                 commande.afficherArticle(), export.fichiers(), export.fiche().credits(), export.consigne()));
+        enregistrer(commande, export);
         return new FichierFicheVue(nomFichier(export.titre()) + ".docx", FichierFicheVue.TYPE_DOCX, octets);
     }
 
@@ -229,7 +262,8 @@ public class Fiches {
      * de l'Aperçu (mêmes cartes, même ordre, mêmes crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte
      * par diapositive pour le Modèle « cartes », une page par diapositive pour les autres Modèles ;
      * mêmes validations, mêmes refus et même lecture des fichiers que {@link #exporterWord}. Le nombre de cartes par
-     * page est validé, mais ne compte que pour la fiche d'activité (grille de chaque diapositive).
+     * page est validé, mais ne compte que pour la fiche d'activité (grille de chaque diapositive). Comme l'export Word,
+     * enregistré dans l'historique une fois le fichier généré.
      *
      * @throws ErreurMetier les refus de {@link #exporterWord}
      */
@@ -238,15 +272,30 @@ public class Fiches {
         byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(export.titre(),
                 commande.reglages().modele(), export.fiche().pages(), export.ecritures(), commande.afficherArticle(),
                 export.fichiers(), export.fiche().credits(), commande.reglages().cartesParPage(), export.consigne()));
+        enregistrer(commande, export);
         return new FichierFicheVue(nomFichier(export.titre()) + ".pptx", FichierFicheVue.TYPE_PPTX, octets);
     }
 
     /**
      * Ce que les deux exports écrivent : le titre nettoyé, l'Aperçu, les Écritures ordonnées, les fichiers lus et la
-     * consigne nettoyée ({@link #nettoyerConsigne}, vide si absente).
+     * consigne nettoyée ({@link #nettoyerConsigne}, vide si absente), le libellé de la source et la sélection normalisée
+     * pour l'historique.
      */
     private record Export(String titre, ApercuFicheVue fiche, List<EcritureFiche> ecritures,
-            Map<UUID, FichierImageVue> fichiers, String consigne) {
+            Map<UUID, FichierImageVue> fichiers, String consigne, String libelleSource, List<UUID> selection) {
+    }
+
+    /**
+     * Enregistre l'export réussi dans l'historique, au mieux : un échec de l'enregistrement est journalisé (sans donnée
+     * personnelle) et n'empêche pas de rendre le fichier déjà généré.
+     */
+    private void enregistrer(ExportFicheCommande commande, Export export) {
+        try {
+            historique.enregistrer(commande, export.titre(), export.consigne(), export.libelleSource(),
+                    export.selection());
+        } catch (RuntimeException echec) {
+            LOG.warnf("Export de Fiche non enregistré dans l'historique : %s", echec.getClass().getName());
+        }
     }
 
     /**
@@ -274,13 +323,15 @@ public class Fiches {
             throw new ErreurMetier(400, CODE_REQUETE_INVALIDE,
                     "La consigne dépasse " + LONGUEUR_MAX_CONSIGNE + " caractères");
         }
-        ApercuFicheVue fiche = apercu(commande.reglages());
+        Composition composition = composition(commande.reglages());
+        ApercuFicheVue fiche = composition.fiche();
         Map<UUID, FichierImageVue> fichiers = new HashMap<>();
         UUID enseignantId = enseignantCourant.id();
         imagesDesCartes(fiche).forEach(imageId -> fichiersImages.lire(imageId, enseignantId, UsageFichierImage.GRANDE)
                 .ifPresent(fichier -> fichiers.put(imageId, fichier)));
         return new Export(titre, fiche, EcrituresFiche.ordonnees(commande.ecritures()), fichiers,
-                nettoyerConsigne(consigne));
+                nettoyerConsigne(consigne), composition.libelleSource(),
+                composition.selection());
     }
 
     /**

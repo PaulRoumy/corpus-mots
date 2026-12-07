@@ -8,7 +8,8 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 /**
  * Export d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) : les réglages de
  * l'Aperçu, le titre, les Écritures, l'affichage de l'article et la consigne de la fiche d'activité. Source : une
- * Préparation, des filtres de Banque (Fiche thématique) ou une sélection d'Images. Rien n'est stocké.
+ * Préparation, des filtres de Banque (Fiche thématique) ou une sélection d'Images. Le fichier n'est jamais
+ * stocké ; la source et les réglages d'un export réussi entrent dans l'historique (story 4.7).
  */
 public record ExportFicheDto(
         @Schema(nullable = true, description = "Préparation source ; exactement une source parmi preparationId,"
