@@ -15,6 +15,7 @@ import {
   signal,
   untracked,
   viewChild,
+  WritableSignal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { ActivatedRoute, convertToParamMap, Params, Router, RouterLink } from '@angular/router';
@@ -22,9 +23,12 @@ import { Api, ApiFnRequired } from '../../api/api';
 import { apercuFiche } from '../../api/fn/fiches-resource/apercu-fiche';
 import { exporterFichePowerPoint } from '../../api/fn/fiches-resource/exporter-fiche-power-point';
 import { exporterFicheWord } from '../../api/fn/fiches-resource/exporter-fiche-word';
+import { historiqueFiches } from '../../api/fn/fiches-resource/historique-fiches';
 import { ApercuFicheResultatDto } from '../../api/models/apercu-fiche-resultat-dto';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { ExportFicheDto } from '../../api/models/export-fiche-dto';
+import { FicheHistoriqueDto } from '../../api/models/fiche-historique-dto';
+import { SourceFicheDto } from '../../api/models/source-fiche-dto';
 import { FiltresFicheDto } from '../../api/models/filtres-fiche-dto';
 import {
   INDICATION_FICHE_TROP_GRANDE,
@@ -38,8 +42,11 @@ import { erreurAvecCorpsLu } from '../../commun/erreurs/erreur-blob';
 import { erreurPassagere, messageErreur } from '../../commun/erreurs/message-erreur';
 import { Squelette } from '../../commun/squelette/squelette';
 import { ApercuFiche } from './apercu-fiche';
-import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
+import { ECRITURES_PAR_DEFAUT, EcritureFiche, ORDRE_ECRITURES } from './ecritures-fiche';
 import {
+  CHOIX_CARTES_PAR_PAGE,
+  CHOIX_MODELE,
+  CHOIX_TRI,
   CLES_FILTRES_FICHE,
   FormatExport,
   ModeleFiche,
@@ -124,6 +131,28 @@ function memeSource(a: SourceFiche | null, b: SourceFiche | null): boolean {
     a.imageIds.length === b.imageIds.length &&
     a.imageIds.every((id, index) => id === b.imageIds[index])
   );
+}
+
+/** Source d'une Fiche de l'historique, sous la forme de la Génération ; `null` si elle est incomplète. */
+function sourceHistorique(source: SourceFicheDto): SourceFiche | null {
+  if (source.type === 'preparation') {
+    return source.preparationId ? { preparationId: source.preparationId } : null;
+  }
+  if (source.type === 'selection') {
+    return source.imageIds ? { imageIds: source.imageIds.map((id) => id.toLowerCase()) } : null;
+  }
+  return source.filtres ? { filtres: source.filtres } : null;
+}
+
+/**
+ * Titre refait tenu pour saisi : celui d'une Fiche thématique s'il diffère du libellé de la source (le nom du Thème,
+ * qui est le titre prérempli) ; celui d'une Préparation ou d'une sélection s'il n'est pas vide (le titre prérempli d'une
+ * Préparation est celui de l'Album, pas le nom de la Préparation que porte le libellé).
+ */
+function titreRefaitSaisi(fiche: FicheHistoriqueDto): boolean {
+  return fiche.source.type === 'filtres'
+    ? fiche.titre !== (fiche.source.libelle ?? '')
+    : fiche.titre !== '';
 }
 
 /** Genre d'une source : un changement de genre repart d'un titre prérempli. */
@@ -258,6 +287,10 @@ interface ErreurExport extends ErreurAffichee {
  * chaque Aperçu tant que l'enseignant ne l'a pas modifié. En planche, retirer la rangée d'une Fiche thématique ou d'une
  * sélection exclut toutes ses Images. Lien de retour : « Retour à la préparation », « Retour aux fiches » ou « Retour à
  * la Banque ».
+ *
+ * Historique (story 4.7, FR-29) : à l'ouverture, une lecture de `historiqueFiches` pose les réglages de départ avant le
+ * premier Aperçu. « Refaire » (`fiche=<id>`) reprend tous les réglages de cette Fiche, titre et consigne compris ; une
+ * nouvelle Fiche reprend Modèle, Écritures, article, tri et cartes par page de la plus récente.
  */
 @Component({
   selector: 'app-generation-fiche',
@@ -297,12 +330,18 @@ interface ErreurExport extends ErreurAffichee {
             class="generation__reglages"
             [titre]="titre()"
             (titreChange)="saisirTitre($event)"
-            [(consigne)]="consigne"
-            [(modele)]="modele"
-            [(tri)]="tri"
-            [(cartesParPage)]="cartesParPage"
-            [(ecritures)]="ecritures"
-            [(afficherArticle)]="afficherArticle"
+            [consigne]="consigne()"
+            (consigneChange)="regler(consigne, $event)"
+            [modele]="modele()"
+            (modeleChange)="regler(modele, $event)"
+            [tri]="tri()"
+            (triChange)="regler(tri, $event)"
+            [cartesParPage]="cartesParPage()"
+            (cartesParPageChange)="regler(cartesParPage, $event)"
+            [ecritures]="ecritures()"
+            (ecrituresChange)="regler(ecritures, $event)"
+            [afficherArticle]="afficherArticle()"
+            (afficherArticleChange)="regler(afficherArticle, $event)"
             [mots]="mots()"
             [exportable]="exportable()"
             [exportEnCours]="exportEnCours()"
@@ -341,7 +380,7 @@ interface ErreurExport extends ErreurAffichee {
             }
           </app-apercu-fiche>
         </div>
-      } @else if (chargement()) {
+      } @else if (chargement() || !reglagesPrets()) {
         <app-squelette forme="carte" [nombre]="2" />
       }
     </div>
@@ -368,6 +407,8 @@ export class GenerationFiche {
   readonly categorie = input<string>();
   /** Sélection de la Banque : identifiants d'Images séparés par des virgules, dans l'ordre affiché. */
   readonly images = input<string>();
+  /** Fiche de l'historique refaite (story 4.7) : ses réglages sont appliqués avant le premier Aperçu. */
+  readonly fiche = input<string>();
 
   /** Provenance de la Fiche thématique, lue dans l'adresse. */
   protected readonly provenanceFiltre = computed(() => provenanceFicheDeLUrl(this.provenance()));
@@ -492,6 +533,17 @@ export class GenerationFiche {
       (this.apercu()?.resultat.pages.length ?? 0) > 0 && this.mots().some((mot) => mot.selectionne),
   );
 
+  /**
+   * Réglages de départ posés (story 4.7) : faux tant que l'historique n'a pas répondu ; le premier Aperçu attend, pour
+   * ne pas être demandé deux fois.
+   */
+  protected readonly reglagesPrets = signal(false);
+  /**
+   * Un réglage changé par l'enseignant avant la réponse de l'historique : la réponse n'écrase rien. Garde défensive :
+   * les Réglages ne s'affichent qu'après le premier Aperçu, qui attend lui-même l'historique.
+   */
+  private reglageTouche = false;
+
   /** Numéro de la dernière lecture lancée : la réponse d'une lecture dépassée n'écrit rien. */
   private derniereLecture = 0;
   /** Titre saisi par l'enseignant : les Aperçus suivants ne le préremplissent plus, jusqu'au prochain genre de source. */
@@ -521,6 +573,7 @@ export class GenerationFiche {
       this.tri();
       this.cartesParPage();
       this.motsExclus();
+      const prets = this.reglagesPrets();
       untracked(() => {
         if (source !== sourcePrecedente) {
           const precedente = sourcePrecedente;
@@ -540,7 +593,9 @@ export class GenerationFiche {
             }
           }
         }
-        void this.charger();
+        if (prets) {
+          void this.charger();
+        }
       });
     });
     // Source changée : l'export en cours et le Bandeau d'export concernaient l'ancienne, ils sont abandonnés.
@@ -552,6 +607,74 @@ export class GenerationFiche {
         this.erreurExport.set(null);
       });
     });
+    void this.lireHistorique();
+  }
+
+  /**
+   * Historique des Fiches, lu une fois à l'ouverture (story 4.7) : avec `fiche`, les réglages de cette Fiche (Modèle,
+   * Écritures, article, tri, cartes par page, titre et consigne) ; sans `fiche` ou si elle n'est pas parmi les Fiches
+   * rendues, ceux de la plus récente, sans titre ni consigne. Historique vide ou en échec : réglages par défaut, sans
+   * Bandeau. Un réglage changé avant la réponse n'est pas écrasé. Le premier Aperçu part ensuite.
+   */
+  private async lireHistorique(): Promise<void> {
+    let fiches: readonly FicheHistoriqueDto[] = [];
+    try {
+      fiches = await this.api.invoke(historiqueFiches);
+    } catch {
+      // Sans historique, la Génération part des réglages par défaut.
+    }
+    if (this.detruite) {
+      return;
+    }
+    if (!this.reglageTouche && fiches.length > 0) {
+      this.appliquerReglages(fiches);
+    }
+    this.reglagesPrets.set(true);
+    // `fiche` appliquée ou écartée : retirée de l'adresse, pour qu'un rechargement ou un retour ne la réapplique pas.
+    if (this.fiche() !== undefined) {
+      this.naviguer({ fiche: null });
+    }
+  }
+
+  /**
+   * Réglages de départ : ceux de la Fiche `fiche` si elle est rendue et que sa source est celle de l'adresse, sinon ceux
+   * de la plus récente, sans titre ni consigne. Une valeur que le front ne propose pas garde la valeur par défaut.
+   */
+  private appliquerReglages(fiches: readonly FicheHistoriqueDto[]): void {
+    const id = this.fiche();
+    const trouvee = id ? fiches.find((fiche) => fiche.id === id) : undefined;
+    const refaite =
+      trouvee && memeSource(sourceHistorique(trouvee.source), this.sourceCourante())
+        ? trouvee
+        : undefined;
+    const reference = refaite ?? fiches[0];
+    if (CHOIX_MODELE.some((choix) => choix.valeur === reference.modele)) {
+      this.modele.set(reference.modele);
+    }
+    if (CHOIX_TRI.some((choix) => choix.valeur === reference.tri)) {
+      this.tri.set(reference.tri);
+    }
+    if (CHOIX_CARTES_PAR_PAGE.includes(reference.cartesParPage)) {
+      this.cartesParPage.set(reference.cartesParPage);
+    }
+    // Une liste vide est « Sans texte », un réglage valide ; une Écriture inconnue écarte toute la liste.
+    if (reference.ecritures.every((ecriture) => ORDRE_ECRITURES.includes(ecriture))) {
+      this.ecritures.set(
+        ORDRE_ECRITURES.filter((ecriture) => reference.ecritures.includes(ecriture)),
+      );
+    }
+    this.afficherArticle.set(reference.afficherArticle === true);
+    if (refaite) {
+      this.titre.set(refaite.titre);
+      this.consigne.set(refaite.consigne);
+      this.titreModifie = titreRefaitSaisi(refaite);
+    }
+  }
+
+  /** Réglage changé dans les Réglages : il prend la valeur, et la réponse de l'historique ne l'écrasera pas. */
+  protected regler<T>(reglage: WritableSignal<T>, valeur: T): void {
+    this.reglageTouche = true;
+    reglage.set(valeur);
   }
 
   /** Demande l'Aperçu avec les réglages courants (aussi « Réessayer »). */
@@ -699,6 +822,7 @@ export class GenerationFiche {
 
   /** Titre saisi dans les Réglages : il n'est plus prérempli par les Aperçus suivants. */
   protected saisirTitre(titre: string): void {
+    this.reglageTouche = true;
     this.titreModifie = true;
     this.titre.set(titre);
   }

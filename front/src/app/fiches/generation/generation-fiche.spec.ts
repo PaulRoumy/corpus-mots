@@ -5,7 +5,7 @@ import {
   provideHttpClientTesting,
   TestRequest,
 } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
+import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
@@ -19,6 +19,7 @@ import { provideIcones } from '../../commun/icones';
 import { Annuaire } from '../../commun/annuaire';
 import { CompteCourant } from '../../commun/compte-courant';
 import { ExportFicheDto } from '../../api/models/export-fiche-dto';
+import { FicheHistoriqueDto } from '../../api/models/fiche-historique-dto';
 import {
   AUCUNE_MENTION,
   LIBELLE_DIAPOSITIVE_CREDITS,
@@ -43,6 +44,7 @@ import { MESSAGE_FICHE_TRONQUEE } from './reglages-fiche';
 
 const ID = '0190f0a0-0000-7000-8000-00000000d001';
 const URL_APERCU = '/api/fiches/apercu';
+const URL_HISTORIQUE = '/api/fiches';
 const FORMES = ['galette', 'four', 'lapin', 'loup', 'ours', 'renard'];
 const idMot = (forme: string) =>
   `0190f0a0-0000-7000-8000-0000000f${String(FORMES.indexOf(forme) + 1).padStart(4, '0')}`;
@@ -103,13 +105,25 @@ describe('GenerationFiche', () => {
     await tour();
   }
 
-  async function monter(preparation: string | null = ID) {
+  /** Monte la page ; l'historique (story 4.7) répond `historique`, ou reste en attente avec `null`. */
+  async function monter(
+    preparation: string | null = ID,
+    historique: FicheHistoriqueDto[] | null = [],
+    fiche?: string,
+  ) {
     fixture = TestBed.createComponent(GenerationFiche);
     if (preparation !== null) {
       fixture.componentRef.setInput('preparation', preparation);
     }
+    if (fiche !== undefined) {
+      fixture.componentRef.setInput('fiche', fiche);
+    }
     racine = fixture.nativeElement as HTMLElement;
     await stabiliser();
+    if (historique !== null) {
+      serveur.expectOne({ method: 'GET', url: URL_HISTORIQUE }).flush(historique);
+      await stabiliser();
+    }
   }
 
   beforeEach(() => {
@@ -1734,6 +1748,209 @@ describe('GenerationFiche', () => {
       serveur.expectNone(URL_EXPORT);
     });
   });
+  describe('Historique (story 4.7)', () => {
+    const FICHE = '0190f0a0-0000-7000-8000-0000000b0001';
+    const AUTRE = '0190f0a0-0000-7000-8000-0000000b0002';
+    const INCONNUE = '0190f0a0-0000-7000-8000-0000000b0099';
+
+    /** Fiche de Préparation « Roule galette » de l'historique, réglages non par défaut. */
+    function ficheHistorique(reglages: Partial<FicheHistoriqueDto> = {}): FicheHistoriqueDto {
+      return {
+        id: FICHE,
+        titre: 'Mon loup',
+        consigne: 'Entourez le loup.',
+        modele: 'activite',
+        tri: 'alphabetique',
+        cartesParPage: 8,
+        ecritures: ['capitales'],
+        afficherArticle: true,
+        exporteeLe: '2026-12-07T12:00:00Z',
+        sourceDisponible: true,
+        source: { type: 'preparation', preparationId: ID, libelle: 'Roule galette' },
+        ...reglages,
+      };
+    }
+    const etat = <T>(nom: string) =>
+      (fixture.componentInstance as unknown as Record<string, () => T>)[nom]();
+
+    it('Attente de l’historique : squelette, aucun Aperçu avant la réponse', async () => {
+      await monter(ID, null);
+      expect(racine.querySelector('app-squelette')).not.toBeNull();
+      serveur.expectNone(URL_APERCU);
+      serveur.expectOne({ method: 'GET', url: URL_HISTORIQUE }).flush([]);
+      await stabiliser();
+      await repondre(requete());
+      expect(pages()).toHaveLength(2);
+    });
+
+    it('Refaire une Préparation : premier Aperçu aux réglages de la Fiche, Écritures, article, titre et consigne rétablis', async () => {
+      await monter(ID, [ficheHistorique({ id: AUTRE, modele: 'liste' }), ficheHistorique()], FICHE);
+      const premiere = requete();
+      expect(corps(premiere)).toEqual({
+        preparationId: ID,
+        modele: 'activite',
+        tri: 'alphabetique',
+        cartesParPage: 8,
+        motsExclus: [],
+      });
+      await repondre(premiere);
+      serveur.expectNone(URL_APERCU);
+      expect(champTitre().value).toBe('Mon loup');
+      expect(etat<string>('consigne')).toBe('Entourez le loup.');
+      expect(etat<string[]>('ecritures')).toEqual(['capitales']);
+      expect(etat<boolean>('afficherArticle')).toBe(true);
+      expect(bouton('Capitales').getAttribute('aria-pressed')).toBe('true');
+      expect(bouton('Ordre alphabétique').getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('Refaire une Préparation au nom distinct de l’Album : le titre enregistré est gardé', async () => {
+      await monter(
+        ID,
+        [
+          ficheHistorique({
+            titre: 'Roule galette',
+            source: { type: 'preparation', preparationId: ID, libelle: 'Lecture du jeudi' },
+          }),
+        ],
+        FICHE,
+      );
+      const premiere = requete();
+      premiere.flush({ ...resultat(corps(premiere)), titre: 'Roule galette (nouvelle édition)' });
+      await stabiliser();
+      expect(champTitre().value).toBe('Roule galette');
+    });
+
+    it('Refaire une Préparation au titre vide : le titre de l’Aperçu est prérempli', async () => {
+      await monter(ID, [ficheHistorique({ titre: '' })], FICHE);
+      await repondre(requete());
+      expect(champTitre().value).toBe('Roule galette');
+    });
+
+    it('Refaire : une Fiche d’une autre source que l’adresse vaut une nouvelle Fiche', async () => {
+      const autrePreparation = '0190f0a0-0000-7000-8000-00000000d002';
+      await monter(
+        ID,
+        [
+          ficheHistorique({
+            source: { type: 'preparation', preparationId: autrePreparation, libelle: 'Autre' },
+          }),
+        ],
+        FICHE,
+      );
+      const premiere = requete();
+      expect(corps(premiere)).toMatchObject({
+        modele: 'activite',
+        tri: 'alphabetique',
+        cartesParPage: 8,
+      });
+      await repondre(premiere);
+      expect(champTitre().value).toBe('Roule galette');
+      expect(etat<string>('consigne')).toBe('');
+    });
+
+    it('Valeurs que le front ne propose pas : réglage par défaut pour ce champ', async () => {
+      await monter(ID, [
+        ficheHistorique({
+          modele: 'inconnu' as FicheHistoriqueDto['modele'],
+          cartesParPage: 3,
+          ecritures: ['gothique' as 'script'],
+        }),
+      ]);
+      expect(corps(requete())).toMatchObject({
+        modele: 'cartes',
+        tri: 'alphabetique',
+        cartesParPage: 4,
+      });
+      expect(etat<string[]>('ecritures')).toEqual(['script', 'cursive']);
+    });
+
+    it('Nouvelle Fiche : Modèle, tri, cartes par page, Écritures et article de la plus récente ; titre et consigne non repris', async () => {
+      await monter(ID, [
+        ficheHistorique({ modele: 'liste', tri: 'categorie', cartesParPage: 2 }),
+        ficheHistorique({ id: AUTRE, modele: 'planche' }),
+      ]);
+      const premiere = requete();
+      expect(corps(premiere)).toMatchObject({
+        modele: 'liste',
+        tri: 'categorie',
+        cartesParPage: 2,
+      });
+      await repondre(premiere);
+      expect(champTitre().value).toBe('Roule galette');
+      expect(etat<string>('consigne')).toBe('');
+      expect(etat<string[]>('ecritures')).toEqual(['capitales']);
+      expect(etat<boolean>('afficherArticle')).toBe(true);
+    });
+
+    it('Fiche absente : réglages de la plus récente, titre prérempli', async () => {
+      await monter(
+        ID,
+        [ficheHistorique({ id: AUTRE, modele: 'liste' }), ficheHistorique()],
+        INCONNUE,
+      );
+      const premiere = requete();
+      expect(corps(premiere)).toMatchObject({
+        modele: 'liste',
+        tri: 'alphabetique',
+        cartesParPage: 8,
+      });
+      await repondre(premiere);
+      expect(champTitre().value).toBe('Roule galette');
+      expect(etat<string>('consigne')).toBe('');
+    });
+
+    it('Historique vide : réglages par défaut, Aperçu lancé', async () => {
+      await monter(ID, []);
+      expect(corps(requete())).toEqual({
+        preparationId: ID,
+        modele: 'cartes',
+        tri: 'saisie',
+        cartesParPage: 4,
+        motsExclus: [],
+      });
+    });
+
+    it('Historique en échec : réglages par défaut, Aperçu lancé, aucun Bandeau', async () => {
+      await monter(ID, null);
+      serveur
+        .expectOne({ method: 'GET', url: URL_HISTORIQUE })
+        .flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await stabiliser();
+      const premiere = requete();
+      expect(corps(premiere)).toMatchObject({ modele: 'cartes', tri: 'saisie', cartesParPage: 4 });
+      await repondre(premiere);
+      expect(bandeau()).toBeUndefined();
+      expect(etat<string[]>('ecritures')).toEqual(['script', 'cursive']);
+    });
+
+    it('Réglage changé avant la réponse : la réponse n’écrase rien, un seul Aperçu avec le Modèle choisi', async () => {
+      await monter(ID, null);
+      const composant = fixture.componentInstance as unknown as {
+        modele: WritableSignal<string>;
+        regler: (reglage: WritableSignal<string>, valeur: string) => void;
+      };
+      composant.regler(composant.modele, 'planche');
+      await stabiliser();
+      serveur.expectNone(URL_APERCU);
+      serveur
+        .expectOne({ method: 'GET', url: URL_HISTORIQUE })
+        .flush([ficheHistorique({ modele: 'liste', tri: 'categorie' })]);
+      await stabiliser();
+      const premiere = requete();
+      expect(corps(premiere)).toMatchObject({ modele: 'planche', tri: 'saisie', cartesParPage: 4 });
+      await repondre(premiere);
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('Page quittée avant la réponse de l’historique : aucun Aperçu', async () => {
+      await monter(ID, null);
+      const lecture = serveur.expectOne({ method: 'GET', url: URL_HISTORIQUE });
+      fixture.destroy();
+      lecture.flush([ficheHistorique()]);
+      await tour();
+      serveur.expectNone(URL_APERCU);
+    });
+  });
 });
 
 describe('nomFichierExport', () => {
@@ -1848,11 +2065,16 @@ describe('GenerationFiche (Fiche thématique et sélection)', () => {
     vi.restoreAllMocks();
   });
 
-  async function ouvrir(url: string) {
+  /** Ouvre `url` ; l'historique (story 4.7) répond `historique`, ou reste en attente avec `null`. */
+  async function ouvrir(url: string, historique: FicheHistoriqueDto[] | null = []) {
     harnais = await RouterTestingHarness.create();
     await harnais.navigateByUrl(url);
     racine = harnais.routeNativeElement!;
     await stabiliser();
+    if (historique !== null) {
+      serveur.expectOne({ method: 'GET', url: '/api/fiches' }).flush(historique);
+      await stabiliser();
+    }
   }
 
   const texte = (element: Element | null | undefined) =>
@@ -2302,5 +2524,104 @@ describe('GenerationFiche (Fiche thématique et sélection)', () => {
     expect(announce).not.toHaveBeenCalled();
     expect(champTitre().value).toBe(titreAvant);
     expect(racine.querySelectorAll('app-apercu-fiche figure')).toHaveLength(FORMES.length);
+  });
+  describe('Refaire (story 4.7)', () => {
+    const FICHE = '0190f0a0-0000-7000-8000-0000000b0001';
+    const HIVER = '0190f0a0-0000-7000-8000-0000000c0002';
+    const adresseThematique = (theme: string) =>
+      `/fiches/generer?source=thematique&provenance=tout&themeId=${theme}&fiche=${FICHE}`;
+
+    function ficheThematique(titre: string): FicheHistoriqueDto {
+      return {
+        id: FICHE,
+        titre,
+        consigne: '',
+        modele: 'liste',
+        tri: 'alphabetique',
+        cartesParPage: 2,
+        ecritures: ['script'],
+        afficherArticle: false,
+        exporteeLe: '2026-12-07T12:00:00Z',
+        sourceDisponible: true,
+        source: {
+          type: 'filtres',
+          libelle: 'automne',
+          filtres: { provenance: 'tout', themeId: THEME },
+        },
+      };
+    }
+
+    async function refaireAutomne(titre: string) {
+      await ouvrir(adresseThematique(THEME), [ficheThematique(titre)]);
+      const premiere = requete();
+      expect(corps(premiere)).toEqual({
+        filtres: { provenance: 'tout', themeId: THEME },
+        modele: 'liste',
+        tri: 'alphabetique',
+        cartesParPage: 2,
+        motsExclus: [],
+      });
+      await repondre(premiere, { titre: 'automne' });
+      // Thème posé par l'adresse : la barre lit les Thèmes pour le nommer.
+      serveur.expectOne('/api/themes').flush([
+        { id: THEME, nom: 'automne' },
+        { id: HIVER, nom: 'hiver' },
+      ]);
+      await stabiliser();
+      expect(champTitre().value).toBe(titre);
+      // `fiche` appliquée : retirée de l'adresse, un rechargement ne la réappliquerait pas.
+      expect(adresse()).toBe(`/fiches/generer?source=thematique&provenance=tout&themeId=${THEME}`);
+    }
+
+    it('Refaire une thématique « automne » puis Thème « hiver » : nouvel Aperçu, titre « hiver », autres réglages gardés', async () => {
+      await refaireAutomne('automne');
+
+      await harnais.navigateByUrl(
+        `/fiches/generer?source=thematique&provenance=tout&themeId=${HIVER}`,
+      );
+      await stabiliser();
+      const hiver = requete();
+      expect(corps(hiver)).toEqual({
+        filtres: { provenance: 'tout', themeId: HIVER },
+        modele: 'liste',
+        tri: 'alphabetique',
+        cartesParPage: 2,
+        motsExclus: [],
+      });
+      await repondre(hiver, { titre: 'hiver' });
+      expect(champTitre().value).toBe('hiver');
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it('Titre saisi : une Fiche refaite au titre « Mes fruits » le garde quand le Thème change', async () => {
+      await refaireAutomne('Mes fruits');
+
+      await harnais.navigateByUrl(
+        `/fiches/generer?source=thematique&provenance=tout&themeId=${HIVER}`,
+      );
+      await stabiliser();
+      await repondre(requete(), { titre: 'hiver' });
+      expect(champTitre().value).toBe('Mes fruits');
+    });
+
+    it('Refaire une sélection : les Images dans l’ordre, aux réglages de la Fiche', async () => {
+      const ordre = [idImage(3), idImage(1), idImage(2)];
+      await ouvrir(`/fiches/generer?images=${ordre.join(',')}&fiche=${FICHE}`, [
+        {
+          ...ficheThematique('Ma sélection'),
+          source: { type: 'selection', imageIds: ordre },
+        },
+      ]);
+      const premiere = requete();
+      expect(corps(premiere)).toEqual({
+        imageIds: ordre,
+        modele: 'liste',
+        tri: 'alphabetique',
+        cartesParPage: 2,
+        motsExclus: [],
+      });
+      await repondre(premiere);
+      expect(champTitre().value).toBe('Ma sélection');
+    });
   });
 });

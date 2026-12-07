@@ -1,0 +1,52 @@
+// Historique des Fiches (story 4.7, DESIGN.md › ligne-historique-fiche) : Lignes de 56 px au moins, `surface`,
+// `rounded.md`, texte `body` ; « Refaire » à droite.
+.fiches__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.historique {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ligne {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-espace-3);
+  min-height: var(--cm-hauteur-ligne-historique-fiche);
+  padding: var(--cm-espace-2) var(--cm-espace-4);
+  border-radius: var(--cm-arrondi-md);
+  background: var(--mat-sys-surface);
+  font: var(--cm-typo-body);
+  color: var(--mat-sys-on-surface);
+}
+
+.ligne__corps {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ligne__titre {
+  overflow-wrap: anywhere;
+}
+
+.ligne__meta {
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+
+.ligne__indisponible {
+  color: var(--mat-sys-error);
+}
+
+.ligne__refaire {
+  flex: none;
+}

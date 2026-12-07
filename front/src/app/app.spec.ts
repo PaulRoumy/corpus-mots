@@ -128,6 +128,11 @@ describe('App', () => {
 
   it('/fiches : État vide avec « Fiche thématique »', async () => {
     const page = await ouvrir('/fiches');
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api/fiches' })
+      .flush([]);
+    await tour();
+    await tour();
 
     expect(page.querySelector('h1')?.textContent).toBe('Fiches');
     expect(page.querySelector('app-etat-vide .etat-vide__phrase')?.textContent?.trim()).toBe(
@@ -141,6 +146,12 @@ describe('App', () => {
   it('/fiches/generer : Génération de Fiche sur la Préparation, rubrique Fiches active', async () => {
     const id = '0190f0a0-0000-7000-8000-00000000d001';
     const page = await ouvrir(`/fiches/generer?preparation=${id}`);
+    // Historique lu d'abord (story 4.7) : vide, l'Aperçu part aux réglages par défaut.
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api/fiches' })
+      .flush([]);
+    await tour();
+    await tour();
     const apercu = TestBed.inject(HttpTestingController).expectOne({
       method: 'POST',
       url: '/api/fiches/apercu',
