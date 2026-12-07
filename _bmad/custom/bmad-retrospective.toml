@@ -5,4 +5,5 @@
 
 persistent_facts = [
   "Démo de fin d'epic (rétrospective de l'Epic 3, F-5) : une démo de l'epic à Paul, dans l'application lancée, précède la rétrospective. Si elle n'a pas eu lieu, la rétrospective le note dans son inventaire comme preuve manquante et propose de la faire avant de rendre le verdict.",
+  "Vérifications renvoyées à la démo (rétrospective de l'Epic 4, action 28) : la rétrospective relève dans les specs de l'epic les lignes « À la démo de fin d'epic : … » et les points de « Manual checks » ni faits ni renvoyés ; la démo les reprend tous, et la rétrospective note lesquels ont été vus.",
 ]
