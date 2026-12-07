@@ -2,7 +2,13 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MotFicheDto } from '../../api/models/mot-fiche-dto';
 import { provideIcones } from '../../commun/icones';
-import { FormatExport, ReglagesFiche, SelectionMotFiche } from './reglages-fiche';
+import {
+  AIDE_CONSIGNE,
+  FormatExport,
+  LONGUEUR_MAX_CONSIGNE,
+  ReglagesFiche,
+  SelectionMotFiche,
+} from './reglages-fiche';
 
 const LOUP = '0190f0a0-0000-7000-8000-0000000f0001';
 const FOUR = '0190f0a0-0000-7000-8000-0000000f0002';
@@ -87,7 +93,7 @@ describe('ReglagesFiche', () => {
     expect(intitules.indexOf('Modèle')).toBe(intitules.indexOf('Écritures') - 1);
     expect(
       [...groupe('Modèle').querySelectorAll('button')].map((element) => texte(element)),
-    ).toEqual(['Cartes', 'Liste illustrée']);
+    ).toEqual(['Cartes', 'Liste illustrée', "Fiche d'activité"]);
     expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('true');
     expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('false');
     expect(fixture.componentInstance.modele()).toBe('cartes');
@@ -119,8 +125,109 @@ describe('ReglagesFiche', () => {
     expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('true');
   });
 
+  const champConsigne = () =>
+    [...racine.querySelectorAll('mat-form-field')]
+      .find((element) => texte(element.querySelector('mat-label')) === 'Consigne (facultatif)')
+      ?.querySelector<HTMLInputElement>('input');
+
+  it("Fiche d'activité : champ « Consigne (facultatif) » juste après « Titre », « Cartes par page » visible", async () => {
+    expect(champConsigne()).toBeUndefined();
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('activite');
+    expect(bouton("Fiche d'activité").getAttribute('aria-pressed')).toBe('true');
+    const champs = [...racine.querySelectorAll('mat-form-field')].map((element) =>
+      texte(element.querySelector('mat-label')),
+    );
+    expect(champs).toEqual(['Titre', 'Consigne (facultatif)']);
+    expect(groupe('Cartes par page')).toBeDefined();
+    expect(bouton('4').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Consigne : nommée par son libellé, focalisable, limite exposée, saisie remontée au modèle', async () => {
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    const champ = champConsigne()!;
+    const libelle = racine.querySelector(`label[for="${champ.id}"]`);
+    expect(texte(libelle)).toContain('Consigne (facultatif)');
+    expect(champ.getAttribute('maxlength')).toBe(String(LONGUEUR_MAX_CONSIGNE));
+    expect(LONGUEUR_MAX_CONSIGNE).toBe(200);
+    champ.focus();
+    expect(racine.ownerDocument.activeElement).toBe(champ);
+
+    champ.value = 'Colorie les fruits.';
+    champ.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.consigne()).toBe('Colorie les fruits.');
+    expect(fixture.componentInstance.titre()).toBe('Roule galette');
+    expect(selections).toEqual([]);
+  });
+
+  it('Consigne : l’aide « 200 caractères au plus » est reliée au champ', async () => {
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    const champ = champConsigne()!;
+    const aide = racine.querySelector('mat-hint')!;
+    expect(AIDE_CONSIGNE).toBe('200 caractères au plus');
+    expect(texte(aide)).toBe(AIDE_CONSIGNE);
+    expect(champ.getAttribute('aria-describedby')?.split(' ')).toContain(aide.id);
+  });
+
+  it('Consigne : 250 caractères collés, le champ et le modèle en gardent 200', async () => {
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    const champ = champConsigne()!;
+    champ.value = 'a'.repeat(250);
+    champ.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(champ.value).toBe('a'.repeat(200));
+    expect(fixture.componentInstance.consigne()).toBe('a'.repeat(200));
+  });
+
+  it('Consigne : un émoji à cheval sur la limite est retiré entier, jamais coupé', async () => {
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    const champ = champConsigne()!;
+    const debut = 'a'.repeat(LONGUEUR_MAX_CONSIGNE - 1);
+    champ.value = `${debut}🍎fin`;
+    champ.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(champ.value).toBe(debut);
+    expect(fixture.componentInstance.consigne()).toBe(debut);
+    expect(/[\uD800-\uDFFF]/.test(fixture.componentInstance.consigne())).toBe(false);
+  });
+
+  it('Retour aux cartes : champ masqué, consigne intacte en revenant à l’activité', async () => {
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    champConsigne()!.value = 'Colorie les fruits.';
+    champConsigne()!.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+
+    bouton('Cartes').click();
+    await fixture.whenStable();
+    expect(champConsigne()).toBeUndefined();
+    bouton('Liste illustrée').click();
+    await fixture.whenStable();
+    expect(champConsigne()).toBeUndefined();
+    expect(groupe('Cartes par page')).toBeUndefined();
+    expect(fixture.componentInstance.consigne()).toBe('Colorie les fruits.');
+
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    expect(champConsigne()!.value).toBe('Colorie les fruits.');
+  });
+
+  it("Geste concurrent : un double clic sur « Fiche d'activité » la laisse pressée", async () => {
+    bouton("Fiche d'activité").click();
+    bouton("Fiche d'activité").click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('activite');
+    expect(bouton("Fiche d'activité").getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('Clavier : les puces « Modèle » sont focalisables, leur état exposé', () => {
-    for (const libelle of ['Cartes', 'Liste illustrée']) {
+    for (const libelle of ['Cartes', 'Liste illustrée', "Fiche d'activité"]) {
       const puce = bouton(libelle);
       expect(puce.disabled).toBe(false);
       puce.focus();

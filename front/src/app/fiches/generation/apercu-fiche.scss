@@ -38,6 +38,22 @@
   text-align: center;
 }
 
+// Bandeau de consigne (fiche d'activité, story 4.5) : encadré en tête de chaque page, sous le titre de la première,
+// retrait, marge, hauteur minimale et écart du .docx ; il s'allonge si la consigne dépasse et la grille (`flex: 1`)
+// cède la place. Vide, il reste encadré. La marge du bas ramène l'écart de la page (celui des cartes) à celui du .docx.
+.page-export__consigne {
+  box-sizing: border-box;
+  flex: none;
+  min-height: var(--cm-hauteur-consigne-fiche);
+  margin: 0 var(--cm-retrait-consigne-fiche)
+    calc(var(--cm-ecart-consigne-fiche) - var(--cm-ecart-cartes-fiche));
+  padding: var(--cm-marge-consigne-fiche);
+  border: var(--cm-epaisseur-consigne-fiche) solid var(--cm-fiche-trait);
+  font: var(--cm-typo-fiche-consigne);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
 .page-export__cartes {
   display: grid;
   flex: 1;

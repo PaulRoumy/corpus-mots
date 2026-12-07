@@ -29,7 +29,7 @@ import {
 
 export type TriFiche = ApercuFicheDto['tri'];
 
-/** Modèle de Fiche : `cartes` ou `liste` (liste illustrée, story 4.5). */
+/** Modèle de Fiche : `cartes`, `liste` (liste illustrée) ou `activite` (fiche d'activité), story 4.5. */
 export type ModeleFiche = NonNullable<ApercuFicheDto['modele']>;
 
 /** Choix du tri, dans l'ordre des puces. */
@@ -43,7 +43,14 @@ export const CHOIX_TRI: readonly { valeur: TriFiche; libelle: string }[] = [
 export const CHOIX_MODELE: readonly { valeur: ModeleFiche; libelle: string }[] = [
   { valeur: 'cartes', libelle: 'Cartes' },
   { valeur: 'liste', libelle: 'Liste illustrée' },
+  { valeur: 'activite', libelle: "Fiche d'activité" },
 ];
+
+/** Longueur maximale de la consigne d'une fiche d'activité, celle que vérifie le back. */
+export const LONGUEUR_MAX_CONSIGNE = 200;
+
+/** Aide du champ « Consigne (facultatif) », qui annonce sa limite. */
+export const AIDE_CONSIGNE = `${LONGUEUR_MAX_CONSIGNE} caractères au plus`;
 
 /** Nombres de cartes par page proposés. */
 export const CHOIX_CARTES_PAR_PAGE: readonly number[] = [1, 2, 4, 6, 8];
@@ -77,8 +84,10 @@ export interface SelectionMotFiche {
  * progression indéterminée nommée d'après ce format accompagne (Réglages `aria-busy`). Les boutons restent focalisables
  * (`disabledInteractive`), leur état exposé par `aria-disabled`. Entrées et sorties seulement, sans appel HTTP : la
  * page relance l'Aperçu et exporte.
- * Le Modèle (story 4.5), en puces de choix unique avant les Écritures : « Cartes » ou « Liste illustrée ». Pour la
- * liste, « Cartes par page » est masqué, sa valeur gardée pour le retour aux cartes.
+ * Le Modèle (story 4.5), en puces de choix unique avant les Écritures : « Cartes », « Liste illustrée » ou « Fiche
+ * d'activité ». Pour la liste, « Cartes par page » est masqué, sa valeur gardée pour le retour aux cartes. Pour la fiche
+ * d'activité seulement, le champ « Consigne (facultatif) » (200 caractères au plus, annoncés par son aide) suit
+ * « Titre » ; masqué, il garde sa valeur.
  */
 @Component({
   selector: 'app-reglages-fiche',
@@ -125,7 +134,7 @@ export interface SelectionMotFiche {
           <mat-progress-bar mode="indeterminate" [attr.aria-label]="libelleProgression(format)" />
         }
       </div>
-      <mat-form-field class="reglages__titre" subscriptSizing="dynamic">
+      <mat-form-field class="reglages__champ" subscriptSizing="dynamic">
         <mat-label>Titre</mat-label>
         <input
           matInput
@@ -135,6 +144,20 @@ export interface SelectionMotFiche {
           (input)="titre.set($any($event.target).value)"
         />
       </mat-form-field>
+      @if (modele() === 'activite') {
+        <mat-form-field class="reglages__champ" subscriptSizing="dynamic">
+          <mat-label>Consigne (facultatif)</mat-label>
+          <input
+            matInput
+            type="text"
+            autocomplete="off"
+            [attr.maxlength]="longueurMaxConsigne"
+            [value]="consigne()"
+            (input)="saisirConsigne($any($event.target))"
+          />
+          <mat-hint>{{ aideConsigne }}</mat-hint>
+        </mat-form-field>
+      }
 
       <div class="reglages__groupe" role="group" aria-labelledby="reglages-modele">
         <p id="reglages-modele" class="reglages__intitule">Modèle</p>
@@ -221,7 +244,7 @@ export interface SelectionMotFiche {
         </div>
       </div>
 
-      @if (modele() === 'cartes') {
+      @if (modele() !== 'liste') {
         <div class="reglages__groupe" role="group" aria-labelledby="reglages-cartes">
           <p id="reglages-cartes" class="reglages__intitule">Cartes par page</p>
           <div class="reglages__puces">
@@ -268,6 +291,8 @@ export interface SelectionMotFiche {
 })
 export class ReglagesFiche {
   readonly titre = model('');
+  /** Consigne de la fiche d'activité, gardée quand on change de Modèle. */
+  readonly consigne = model('');
   readonly modele = model<ModeleFiche>('cartes');
   readonly tri = model<TriFiche>('saisie');
   readonly cartesParPage = model(4);
@@ -285,6 +310,8 @@ export class ReglagesFiche {
   readonly exporter = output<FormatExport>();
 
   protected readonly choixModele = CHOIX_MODELE;
+  protected readonly longueurMaxConsigne = LONGUEUR_MAX_CONSIGNE;
+  protected readonly aideConsigne = AIDE_CONSIGNE;
   protected readonly choixTri = CHOIX_TRI;
   protected readonly choixCartesParPage = CHOIX_CARTES_PAR_PAGE;
   protected readonly ordreEcritures = ORDRE_ECRITURES;
@@ -309,6 +336,18 @@ export class ReglagesFiche {
     if (ecritures.length === 0) {
       this.boutonSansTexte().nativeElement.focus();
     }
+  }
+
+  /**
+   * Saisie de la consigne : `maxlength` coupe la frappe et le collage ; une valeur plus longue (posée par script) est
+   * aussi ramenée à {@link LONGUEUR_MAX_CONSIGNE} unités UTF-16, dans le champ comme dans le modèle, sans couper une
+   * paire de substitution (émoji) : une moitié haute laissée en fin est retirée.
+   */
+  protected saisirConsigne(champ: HTMLInputElement): void {
+    if (champ.value.length > LONGUEUR_MAX_CONSIGNE) {
+      champ.value = champ.value.slice(0, LONGUEUR_MAX_CONSIGNE).replace(/[\uD800-\uDBFF]$/, '');
+    }
+    this.consigne.set(champ.value);
   }
 
   /** Un bouton `disabledInteractive` reçoit encore les clics : indisponible, il n'émet rien. */

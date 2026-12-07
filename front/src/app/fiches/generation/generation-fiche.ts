@@ -131,9 +131,9 @@ interface ErreurExport extends ErreurAffichee {
  * (`/fiches/generer?preparation=<id>`), Réglages à gauche et Aperçu à droite. Chaque changement de Modèle (story 4.5),
  * de tri, de cartes par page ou de sélection relance `apercuFiche` ; l'Aperçu précédent reste affiché pendant la
  * requête (`aria-busy`), un squelette au premier chargement. Écritures et article changent les lignes des cartes sans
- * requête. Retraits et rétablissements sont annoncés aussitôt. Le titre modifié ne s'affiche que dans l'Aperçu : rien
- * n'est enregistré. Le compteur `derniereLecture` écarte les réponses périmées, et la page quittée n'écrit ni n'annonce
- * plus rien.
+ * requête. Retraits et rétablissements sont annoncés aussitôt. Le titre et la consigne de la fiche d'activité modifiés
+ * ne s'affichent que dans l'Aperçu, sans le relancer : rien n'est enregistré. Le compteur `derniereLecture` écarte les
+ * réponses périmées, et la page quittée n'écrit ni n'annonce plus rien.
  *
  * « Exporter en Word » (story 4.3, FR-29) et « Exporter en PowerPoint » (story 4.4) envoient les réglages du clic et
  * téléchargent le .docx ou le .pptx sous le nom du `Content-Disposition`. Un seul export à la fois, tous formats
@@ -180,6 +180,7 @@ interface ErreurExport extends ErreurAffichee {
           <app-reglages-fiche
             class="generation__reglages"
             [(titre)]="titre"
+            [(consigne)]="consigne"
             [(modele)]="modele"
             [(tri)]="tri"
             [(cartesParPage)]="cartesParPage"
@@ -194,6 +195,7 @@ interface ErreurExport extends ErreurAffichee {
           <app-apercu-fiche
             class="generation__apercu"
             [titre]="titre()"
+            [consigne]="consigne()"
             [pages]="affiche.resultat.pages"
             [credits]="affiche.resultat.credits"
             [modele]="affiche.modele"
@@ -220,6 +222,11 @@ export class GenerationFiche {
   readonly preparation = input<string>();
 
   protected readonly titre = signal('');
+  /**
+   * Consigne de la fiche d'activité (story 4.5) : comme le titre, affichée par l'Aperçu sans le relancer (l'`effect` ne
+   * la lit pas), envoyée avec les exports, gardée quand on change de Modèle.
+   */
+  protected readonly consigne = signal('');
   /** Modèle (story 4.5) : relance l'Aperçu, et part avec les deux exports. */
   protected readonly modele = signal<ModeleFiche>('cartes');
   protected readonly tri = signal<TriFiche>('saisie');
@@ -372,6 +379,7 @@ export class GenerationFiche {
           cartesParPage: this.cartesParPage(),
           motsExclus: [...this.motsExclus()],
           titre: this.titre(),
+          consigne: this.consigne(),
           ecritures: [...this.ecritures()],
           afficherArticle: this.afficherArticle(),
         },

@@ -41,6 +41,12 @@ describe('grilleCartes', () => {
     ]);
   });
 
+  it("fiche d'activité : la grille est celle des cartes", () => {
+    expect([1, 2, 4, 6, 8].map((nombre) => grilleCartes(nombre, 'activite'))).toEqual(
+      [1, 2, 4, 6, 8].map((nombre) => grilleCartes(nombre)),
+    );
+  });
+
   it('liste illustrée : une colonne de 8 lignes, quel que soit le nombre de cartes par page', () => {
     expect(LIGNES_PAR_PAGE_LISTE).toBe(8);
     expect([1, 4, 8].map((nombre) => grilleCartes(nombre, 'liste'))).toEqual([
@@ -58,7 +64,11 @@ describe('ApercuFiche', () => {
 
   const tour = () => new Promise((fin) => setTimeout(fin));
 
-  async function monter(pages: PageFicheDto[], cartesParPage = 4, modele?: 'cartes' | 'liste') {
+  async function monter(
+    pages: PageFicheDto[],
+    cartesParPage = 4,
+    modele?: 'cartes' | 'liste' | 'activite',
+  ) {
     fixture = TestBed.createComponent(ApercuFiche);
     fixture.componentRef.setInput('titre', 'Roule galette');
     fixture.componentRef.setInput('pages', pages);
@@ -160,6 +170,56 @@ describe('ApercuFiche', () => {
         `repeat(${LIGNES_PAR_PAGE_LISTE}, minmax(0, 1fr))`,
       );
     }
+  });
+
+  const enfants = (page: HTMLElement) =>
+    [...page.querySelector('.page-export__contenu')!.children].map((element) => element.className);
+
+  it("Fiche d'activité : sur chaque page, le bandeau de consigne sous le titre, puis la grille des cartes", async () => {
+    await monter(PAGES, 6, 'activite');
+    fixture.componentRef.setInput('consigne', 'Colorie les fruits.');
+    fixture.componentRef.setInput('credits', ['Pictogramme : ARASAAC']);
+    await fixture.whenStable();
+    expect(enfants(pages()[0])).toEqual([
+      'page-export__titre',
+      'page-export__consigne',
+      'page-export__cartes',
+      'page-export__credits',
+    ]);
+    expect(enfants(pages()[1])).toEqual([
+      'page-export__consigne',
+      'page-export__cartes',
+      'page-export__credits',
+    ]);
+    for (const page of pages()) {
+      expect(texte(page.querySelector('.page-export__consigne'))).toBe('Colorie les fruits.');
+      const grille = page.querySelector<HTMLElement>('.page-export__cartes')!;
+      expect(grille.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+      expect(grille.style.gridTemplateRows).toBe('repeat(3, minmax(0, 1fr))');
+    }
+    const figures = [...racine.querySelectorAll('figure')];
+    expect(figures).toHaveLength(6);
+    expect(figures.some((figure) => figure.classList.contains('carte-fiche--ligne'))).toBe(false);
+  });
+
+  it("Fiche d'activité, consigne vide : le bandeau reste, vide, sur chaque page", async () => {
+    await monter(PAGES, 4, 'activite');
+    const bandeaux = [...racine.querySelectorAll('.page-export__consigne')];
+    expect(bandeaux).toHaveLength(2);
+    expect(bandeaux.every((bandeau) => texte(bandeau) === '')).toBe(true);
+  });
+
+  it('Cartes et liste : aucun bandeau, même avec une consigne', async () => {
+    await monter(PAGES, 4, 'cartes');
+    fixture.componentRef.setInput('consigne', 'Colorie les fruits.');
+    await fixture.whenStable();
+    expect(racine.querySelector('.page-export__consigne')).toBeNull();
+    fixture.componentRef.setInput('modele', 'liste');
+    await fixture.whenStable();
+    expect(racine.querySelector('.page-export__consigne')).toBeNull();
+    fixture.componentRef.setInput('modele', 'activite');
+    await fixture.whenStable();
+    expect(racine.querySelectorAll('.page-export__consigne')).toHaveLength(2);
   });
 
   it('marque la région occupée pendant un nouvel Aperçu', async () => {

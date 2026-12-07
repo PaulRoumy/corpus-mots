@@ -19,8 +19,8 @@ export const AUCUNE_MENTION = 'Aucune mention.';
 export const LIGNES_PAR_PAGE_LISTE = 8;
 
 /**
- * Colonnes et rangées de la grille d'une page. Cartes : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4. Liste illustrée :
- * une colonne de 8 lignes, quel que soit `cartesParPage`.
+ * Colonnes et rangées de la grille d'une page. Cartes et fiche d'activité : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4.
+ * Liste illustrée : une colonne de 8 lignes, quel que soit `cartesParPage`.
  */
 export function grilleCartes(
   cartesParPage: number,
@@ -41,6 +41,8 @@ export function grilleCartes(
  * en 16:9 et réduit ses mentions (de 18 à 8 pt), la vignette garde 18 pt et s'allonge. Sans page, l'État vide
  * « Aucune image », sans vignette.
  * Liste illustrée (story 4.5) : une ligne par Mot, 8 par page, la carte en disposition « ligne ».
+ * Fiche d'activité (story 4.5) : chaque page commence, sous le titre de la première, par un bandeau encadré pleine
+ * largeur qui porte la consigne courante (vide : bandeau vide), puis la grille des cartes, comme la page Word.
  * Entrées et sorties seulement : la page de Génération de Fiche lit l'Aperçu et applique les retraits.
  */
 @Component({
@@ -59,6 +61,9 @@ export function grilleCartes(
             <div class="page-export__contenu">
               @if (premiere && titre()) {
                 <p class="page-export__titre">{{ titre() }}</p>
+              }
+              @if (activite()) {
+                <p class="page-export__consigne">{{ consigne() }}</p>
               }
               <div
                 class="page-export__cartes"
@@ -106,6 +111,8 @@ export function grilleCartes(
 })
 export class ApercuFiche {
   readonly titre = input('');
+  /** Consigne de la fiche d'activité (story 4.5), affichée sans nouvel Aperçu ; ignorée par les autres Modèles. */
+  readonly consigne = input('');
   readonly pages = input.required<readonly PageFicheDto[]>();
   /** Réglage avec lequel les pages ont été calculées : il fixe la grille. */
   readonly cartesParPage = input.required<number>();
@@ -130,5 +137,7 @@ export class ApercuFiche {
   protected readonly disposition = computed<DispositionCarte>(() =>
     this.modele() === 'liste' ? 'ligne' : 'carte',
   );
+  /** Bandeau de consigne : selon le Modèle de l'Aperçu affiché, pas celui des Réglages. */
+  protected readonly activite = computed(() => this.modele() === 'activite');
   protected readonly exclus = computed(() => new Set(this.motsExclus()));
 }

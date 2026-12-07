@@ -604,7 +604,11 @@ describe('GenerationFiche', () => {
       expect(groupe.getAttribute('role')).toBe('group');
       expect(texte(racine.querySelector('#reglages-modele'))).toBe('Modèle');
       const puces = [...groupe.querySelectorAll<HTMLButtonElement>('button')];
-      expect(puces.map((puce) => texte(puce))).toEqual(['Cartes', 'Liste illustrée']);
+      expect(puces.map((puce) => texte(puce))).toEqual([
+        'Cartes',
+        'Liste illustrée',
+        "Fiche d'activité",
+      ]);
       for (const puce of puces) {
         expect(puce.disabled).toBe(false);
         expect(puce.tabIndex).toBe(0);
@@ -617,6 +621,157 @@ describe('GenerationFiche', () => {
       expect(
         groupe.compareDocumentPosition(ecritures) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+    });
+  });
+
+  describe("Modèle (fiche d'activité)", () => {
+    const groupeCartesParPage = () => racine.querySelector('#reglages-cartes');
+    const grille = () => pages()[0].querySelector<HTMLElement>('.page-export__cartes')!;
+    const champConsigne = () =>
+      [...racine.querySelectorAll('app-reglages-fiche mat-form-field')]
+        .find((champ) => texte(champ.querySelector('mat-label')) === 'Consigne (facultatif)')
+        ?.querySelector<HTMLInputElement>('input');
+    const bandeauxConsigne = () => [...racine.querySelectorAll('.page-export__consigne')];
+    const enLignes = () =>
+      racine.querySelector('app-apercu-fiche figure.carte-fiche--ligne') !== null;
+
+    async function choisirActivite() {
+      await cliquer(bouton("Fiche d'activité"));
+      const activite = requete();
+      expect(corps(activite).modele).toBe('activite');
+      await repondre(activite);
+    }
+
+    async function saisirConsigne(valeur: string) {
+      const champ = champConsigne()!;
+      champ.value = valeur;
+      champ.dispatchEvent(new Event('input'));
+      await stabiliser();
+    }
+
+    it("Choisir l'activité : nouvel Aperçu `activite`, champ « Consigne », « Cartes par page » visible, bandeau puis grille sur chaque page", async () => {
+      await ouvrir();
+      expect(champConsigne()).toBeUndefined();
+      await cliquer(bouton('6'));
+      await repondre(requete());
+      await choisirActivite();
+      expect(bouton("Fiche d'activité").getAttribute('aria-pressed')).toBe('true');
+      expect(champConsigne()).toBeDefined();
+      expect(groupeCartesParPage()).not.toBeNull();
+      expect(bouton('6').getAttribute('aria-pressed')).toBe('true');
+      expect(pages()).toHaveLength(1);
+      expect(bandeauxConsigne()).toHaveLength(pages().length);
+      for (const page of pages()) {
+        const contenu = [...page.querySelector('.page-export__contenu')!.children];
+        const rangBandeau = contenu.findIndex((element) =>
+          element.classList.contains('page-export__consigne'),
+        );
+        const rangGrille = contenu.findIndex((element) =>
+          element.classList.contains('page-export__cartes'),
+        );
+        expect(rangBandeau).toBeGreaterThanOrEqual(0);
+        expect(rangGrille).toBe(rangBandeau + 1);
+      }
+      expect(grille().style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+      expect(grille().style.gridTemplateRows).toBe('repeat(3, minmax(0, 1fr))');
+      expect(enLignes()).toBe(false);
+    });
+
+    it('Saisir la consigne : le bandeau de chaque page affiche le texte, sans requête', async () => {
+      await ouvrir();
+      await choisirActivite();
+      await cliquer(bouton('2'));
+      await repondre(requete());
+      expect(pages()).toHaveLength(3);
+      await saisirConsigne('Colorie les fruits.');
+      serveur.expectNone(URL_APERCU);
+      expect(bandeauxConsigne().map((element) => texte(element))).toEqual([
+        'Colorie les fruits.',
+        'Colorie les fruits.',
+        'Colorie les fruits.',
+      ]);
+    });
+
+    it('Consigne vide : bandeau vide sur chaque page', async () => {
+      await ouvrir();
+      await choisirActivite();
+      await saisirConsigne('Colorie.');
+      await saisirConsigne('');
+      serveur.expectNone(URL_APERCU);
+      expect(bandeauxConsigne()).toHaveLength(pages().length);
+      expect(bandeauxConsigne().every((element) => texte(element) === '')).toBe(true);
+    });
+
+    it('Limite : 250 caractères collés, le champ et le bandeau en gardent 200', async () => {
+      await ouvrir();
+      await choisirActivite();
+      expect(champConsigne()!.getAttribute('maxlength')).toBe('200');
+      await saisirConsigne('a'.repeat(250));
+      expect(champConsigne()!.value).toHaveLength(200);
+      expect(texte(bandeauxConsigne()[0])).toBe('a'.repeat(200));
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it("Retour aux cartes : champ masqué, pas de bandeau ; en revenant à l'activité, la consigne est intacte", async () => {
+      await ouvrir();
+      await choisirActivite();
+      await saisirConsigne('Colorie les fruits.');
+
+      await cliquer(bouton('Cartes'));
+      await repondre(requete());
+      expect(champConsigne()).toBeUndefined();
+      expect(bandeauxConsigne()).toHaveLength(0);
+
+      await choisirActivite();
+      expect(champConsigne()!.value).toBe('Colorie les fruits.');
+      expect(texte(bandeauxConsigne()[0])).toBe('Colorie les fruits.');
+    });
+
+    it("Modèle changé pendant une requête : seul le dernier Aperçu s'affiche, avec les bandeaux", async () => {
+      await ouvrir();
+      await cliquer(bouton('8'));
+      await cliquer(bouton("Fiche d'activité"));
+      const [huit, activite] = serveur.match({ method: 'POST', url: URL_APERCU });
+      expect(corps(huit)).toMatchObject({ modele: 'cartes', cartesParPage: 8 });
+      expect(corps(activite)).toMatchObject({ modele: 'activite', cartesParPage: 8 });
+
+      await repondre(activite);
+      // Réponse périmée qui, si elle s'affichait, donnerait 6 pages de cartes sans bandeau.
+      huit.flush(resultat({ ...corps(huit), cartesParPage: 1 }));
+      await stabiliser();
+      expect(pages()).toHaveLength(1);
+      expect(bandeauxConsigne()).toHaveLength(1);
+      expect(grille().style.gridTemplateRows).toBe('repeat(4, minmax(0, 1fr))');
+    });
+
+    it('Échec puis Réessayer : la requête rejouée porte `modele: activite`', async () => {
+      await ouvrir();
+      await cliquer(bouton("Fiche d'activité"));
+      requete().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await stabiliser();
+      expect(bandeau()).toBe(MESSAGES_PAR_CODE['erreur.interne']);
+      // Le bandeau suit l'Aperçu affiché (des cartes), pas le Modèle courant.
+      expect(bandeauxConsigne()).toHaveLength(0);
+
+      await cliquer(bouton('Réessayer'));
+      const rejouee = requete();
+      expect(corps(rejouee).modele).toBe('activite');
+      await repondre(rejouee);
+      expect(bandeau()).toBeUndefined();
+      expect(bandeauxConsigne()).toHaveLength(pages().length);
+    });
+
+    it("Geste concurrent : un double clic sur « Fiche d'activité » ne fait qu'une requête, la puce reste pressée", async () => {
+      await ouvrir();
+      const activite = bouton("Fiche d'activité");
+      activite.click();
+      activite.click();
+      await stabiliser();
+      const attendue = requete();
+      expect(corps(attendue).modele).toBe('activite');
+      await repondre(attendue);
+      expect(bouton("Fiche d'activité").getAttribute('aria-pressed')).toBe('true');
+      serveur.expectNone(URL_APERCU);
     });
   });
 
@@ -698,6 +853,7 @@ describe('GenerationFiche', () => {
         cartesParPage: 4,
         motsExclus: [idMot('four')],
         titre: 'Les animaux de l’école',
+        consigne: '',
         ecritures: ['capitales', 'script', 'cursive'],
         afficherArticle: true,
       });
@@ -1008,6 +1164,7 @@ describe('GenerationFiche', () => {
         cartesParPage: 4,
         motsExclus: [idMot('four')],
         titre: 'Les animaux de l’école',
+        consigne: '',
         ecritures: ['capitales', 'script', 'cursive'],
         afficherArticle: true,
       });
@@ -1231,6 +1388,61 @@ describe('GenerationFiche', () => {
         'Les animaux de l’école.pptx',
       ]);
       serveur.expectNone(URL_APERCU);
+    });
+
+    const saisirConsigneExport = async (valeur: string) => {
+      const champ = [...racine.querySelectorAll('app-reglages-fiche mat-form-field')]
+        .find((element) => texte(element.querySelector('mat-label')) === 'Consigne (facultatif)')!
+        .querySelector<HTMLInputElement>('input')!;
+      champ.value = valeur;
+      champ.dispatchEvent(new Event('input'));
+      await stabiliser();
+    };
+
+    it("Fiche d'activité : Word puis PowerPoint portent `modele: activite` et la consigne", async () => {
+      await ouvrir();
+      await cliquer(bouton("Fiche d'activité"));
+      await repondre(requete());
+      await saisirConsigneExport('Colorie les fruits.');
+
+      await cliquer(exporter());
+      const word = requeteExport();
+      expect(corpsExport(word)).toMatchObject({
+        modele: 'activite',
+        consigne: 'Colorie les fruits.',
+      });
+      await reussir(word);
+
+      await cliquer(exporterPowerPoint());
+      const powerpoint = requetePowerPoint();
+      expect(corpsExport(powerpoint)).toMatchObject({
+        modele: 'activite',
+        consigne: 'Colorie les fruits.',
+      });
+      await reussirPowerPoint(powerpoint);
+      expect(telechargements).toHaveLength(2);
+      serveur.expectNone(URL_APERCU);
+    });
+
+    it("Consigne modifiée pendant l'export : le fichier du clic est téléchargé, l'export suivant porte la nouvelle consigne", async () => {
+      await ouvrir();
+      await cliquer(bouton("Fiche d'activité"));
+      await repondre(requete());
+      await saisirConsigneExport('Colorie les fruits.');
+
+      await cliquer(exporter());
+      const premier = requeteExport();
+      expect(corpsExport(premier).consigne).toBe('Colorie les fruits.');
+      await saisirConsigneExport('Entoure les animaux.');
+      serveur.expectNone(URL_APERCU);
+      await reussir(premier, null);
+      expect(telechargements.map((fait) => fait.download)).toEqual(['fiche.docx']);
+
+      await cliquer(exporter());
+      const second = requeteExport();
+      expect(corpsExport(second).consigne).toBe('Entoure les animaux.');
+      await reussir(second, null);
+      expect(telechargements).toHaveLength(2);
     });
 
     it('Modèle changé pendant l’export : le fichier du clic est téléchargé, l’Aperçu se recharge en liste', async () => {

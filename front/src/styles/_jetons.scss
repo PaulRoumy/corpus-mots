@@ -320,6 +320,18 @@ $typographie-material: (
   --cm-typo-fiche-mot-script: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-script);
   --cm-typo-fiche-mot-cursive: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-cursive);
   --cm-typo-fiche-mot-arial: 400 var(--cm-taille-fiche-mot) / 1.2 var(--cm-police-fiche-arial);
+  // Fiche d'activité (story 4.5) : en tête de chaque page, un bandeau encadré qui porte la consigne, aux valeurs du
+  // .docx converties sur ses 11 906 twips de large (1 cqi ≈ 119 twips). Consigne en Script de 16 pt (2,7 cqi). Hauteur
+  // minimale de 2 000 twips (16,8 cqi) : le bandeau s'allonge si la consigne dépasse, et la grille rapetisse d'autant.
+  // Retrait de chaque côté de 2 × 57 twips d'espacement de cellules (0,96 cqi), marge de cellule de 40 twips
+  // (0,34 cqi), trait gris de 0,75 pt (0,13 cqi, jamais sous 1 px). Sous le bandeau, le paragraphe séparateur de
+  // 20 twips suivi de 120 twips d'espace (1,18 cqi).
+  --cm-typo-fiche-consigne: 400 2.7cqi / 1.2 var(--cm-police-fiche-script);
+  --cm-hauteur-consigne-fiche: 16.8cqi;
+  --cm-retrait-consigne-fiche: 0.96cqi;
+  --cm-marge-consigne-fiche: 0.34cqi;
+  --cm-epaisseur-consigne-fiche: max(1px, 0.13cqi);
+  --cm-ecart-consigne-fiche: 1.18cqi;
   // Liste illustrée (story 4.5) : une ligne par Mot, 8 par page. À gauche, une colonne Image de 30 % de la ligne, comme
   // le .docx, où l'Image (ou le cadre vide) est un carré de la hauteur de la ligne, calé à gauche ; à droite, les
   // Écritures, alignées à gauche, avec l'écart des cartes. Comme le .docx, les lignes font 20 pt, réduites pour que
