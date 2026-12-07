@@ -345,3 +345,6 @@
 - source_spec: `docs/realisation/spec-4-5-1-liste-illustree-cote-back.md`
   summary: Story 4.5 partie 2 (liste illustrée), front : puces « Modèle » (« Cartes », « Liste illustrée ») dans les Réglages avant les Écritures, `modele` envoyé à l'Aperçu (qui se recharge) et aux deux exports, « Cartes par page » masqué pour la liste, Aperçu de la liste (une ligne par Mot, petite Image à gauche, Écritures à droite, 8 par page).
   evidence: Découpage back/front de la story 4.5 partie 1 (choix 3a de Paul, 2026-12-04) ; décisions front consignées dans les Design Notes de la partie back.
+- source_spec: `docs/realisation/spec-4-5-3-fiche-activite-cote-back.md`
+  summary: Story 4.5 partie 4 (fiche d'activité), front : puce « Fiche d'activité » dans les puces Modèle, champ « Consigne » (200 caractères au plus) dans les Réglages pour ce Modèle seulement, `modele: "activite"` envoyé à l'Aperçu et aux exports avec `consigne`, Aperçu avec le bandeau encadré de la consigne en tête de chaque page puis la grille des cartes (celle de la page Word : 1 colonne jusqu'à 2 cartes, 2 au-delà).
+  evidence: Découpage back/front de la fiche d'activité (choix 4a de Paul, 2026-12-07) ; décisions dans la partie Intent de la partie back.

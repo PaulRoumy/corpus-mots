@@ -75,6 +75,16 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.STVerticalJc;
  * et centrées verticalement. Les lignes font {@value #TAILLE_LIGNE} pt, réduites (12 pt au moins) pour que toutes les
  * Écritures tiennent dans une rangée ; la même taille vaut pour toute la Fiche.
  *
+ * <p>Fiche d'activité (story 4.5) : même page, même titre, mêmes crédits ; chaque page de l'Aperçu commence par un
+ * bandeau, tableau éditable d'une cellule encadrée sur toute la largeur utile, qui porte la consigne en Andika de
+ * {@value #TAILLE_CONSIGNE} pt, alignée à gauche et en haut (vide si la consigne l'est). Sa rangée fait au moins
+ * {@value #HAUTEUR_BANDEAU} twips, davantage si la consigne estimée ({@value #CARACTERES_PAR_LIGNE_CONSIGNE}
+ * caractères par ligne) en demande plus, et Word l'agrandit encore si l'enseignant écrit plus. La grille de cartes de
+ * la page suit : la même que pour le Modèle « cartes » (1 colonne jusqu'à 2 cartes par page, 2 colonnes au-delà, que
+ * reprend l'Aperçu A4), réduite de la hauteur du bandeau pour garder une page, lignes réduites
+ * ({@value #TAILLE_LIGNE_MIN} pt au moins) si les Images deviennent trop petites. La diapositive 16:9 de
+ * {@link ExportPowerPoint} range ces mêmes cartes autrement (1×1, 2×1, 2×2, 3×2, 4×2).
+ *
  * <p>Polices (décision 2a de Paul) : Andika et Playwrite FR Moderne (OFL), lues dans {@code polices/} du classpath, sont
  * intégrées sous forme de polices TrueType masquées (ECMA-376 Partie 1, § 17.8.1 : partie {@code word/fonts/fontN.odttf},
  * 32 premiers octets combinés par XOR à une clé GUID, {@code w:embedRegular} et {@code w:fontKey} dans
@@ -87,27 +97,26 @@ final class ExportWord {
     private static final String TRAIT = "707070";
 
     // Mesures en vingtièmes de point (twips) : 1 mm ≈ 56,7.
-    private static final int LARGEUR_PAGE = 11906;
-    private static final int HAUTEUR_PAGE = 16838;
-    private static final int MARGE = 680;
-    private static final int DISTANCE_PIED = 340;
-    private static final int LARGEUR_UTILE = LARGEUR_PAGE - 2 * MARGE;
-    private static final int HAUTEUR_UTILE = HAUTEUR_PAGE - 2 * MARGE;
+    static final int LARGEUR_PAGE = 11906;
+    static final int HAUTEUR_PAGE = 16838;
+    static final int MARGE = 680;
+    static final int DISTANCE_PIED = 340;
+    static final int LARGEUR_UTILE = LARGEUR_PAGE - 2 * MARGE;
+    static final int HAUTEUR_UTILE = HAUTEUR_PAGE - 2 * MARGE;
     /** Espacement des cellules ({@code w:tblCellSpacing}) : sépare les cartes et les cadres bordés. */
-    private static final int ESPACEMENT_CELLULES = 57;
-    private static final int MARGE_CELLULE = 40;
+    static final int ESPACEMENT_CELLULES = 57;
+    static final int MARGE_CELLULE = 40;
 
     // Tailles des jetons de l'Aperçu : titre de 24 pt, lignes de 20 pt, légende de 10 pt, crédits de 8 pt, interligne 1,2.
     private static final int TAILLE_TITRE = 24;
-    private static final int TAILLE_LIGNE = 20;
-    private static final int TAILLE_LIGNE_MIN = 12;
+    static final int TAILLE_LIGNE = 20;
+    static final int TAILLE_LIGNE_MIN = 12;
     private static final int TAILLE_LEGENDE = 10;
     private static final int TAILLE_CREDITS = 8;
-    private static final double INTERLIGNE = 1.2;
-    private static final int HAUTEUR_LIGNE = (int) Math.ceil(TAILLE_LIGNE * INTERLIGNE * 20);
+    static final double INTERLIGNE = 1.2;
     private static final int HAUTEUR_LIGNE_CREDITS = (int) Math.ceil(TAILLE_CREDITS * 1.25 * 20);
     /** Paragraphe minuscule (1 pt) : saut de page entre deux grilles, et fin obligatoire du corps du document. */
-    private static final int HAUTEUR_SEPARATEUR = 20;
+    static final int HAUTEUR_SEPARATEUR = 20;
 
     /** Place réservée en tête de page sans titre (séparateur) ; avec un titre, voir {@link #reserveTitre}. */
     private static final int RESERVE_SANS_TITRE = 200;
@@ -128,7 +137,20 @@ final class ExportWord {
     /** Hauteur minimale d'une rangée de liste (≈ 10,6 mm), même avec des crédits très longs. */
     private static final int HAUTEUR_MIN_RANGEE_LISTE = 600;
     /** Marge de sécurité sous les lignes d'Écriture d'une cellule, comme pour la rangée de texte des cartes. */
-    private static final int RESERVE_LIGNES = 40;
+    static final int RESERVE_LIGNES = 40;
+    /** Hauteur minimale (≈ 35 mm) du bandeau de la consigne d'une fiche d'activité. */
+    static final int HAUTEUR_BANDEAU = 2000;
+    /** Taille de la consigne dans le bandeau. */
+    static final int TAILLE_CONSIGNE = 16;
+    /** Espace après le paragraphe qui sépare le bandeau de la grille (deux tableaux collés fusionneraient). */
+    static final int ESPACE_SOUS_BANDEAU = 120;
+    /**
+     * Estimation pessimiste du nombre de caractères d'une ligne de consigne de 16 pt sur la largeur du bandeau
+     * (≈ 0,9 em par caractère : capitales et glyphes larges compris).
+     */
+    static final int CARACTERES_PAR_LIGNE_CONSIGNE = 36;
+    /** Hauteur d'Image visée dans la grille d'une fiche d'activité, en deçà de laquelle les lignes sont réduites. */
+    private static final int HAUTEUR_IMAGE_MIN_ACTIVITE = 1000;
 
     private static final String TYPE_POLICE_MASQUEE = "application/vnd.openxmlformats-officedocument.obfuscatedFont";
     private static final String TYPE_TABLE_POLICES =
@@ -142,7 +164,7 @@ final class ExportWord {
     /** Ce que l'export écrit, déjà composé et lu par le service. */
     record Contenu(String titre, ModeleFiche modele, List<PageFicheVue> pages, int cartesParPage,
             List<EcritureFiche> ecritures,
-            boolean afficherArticle, Map<UUID, FichierImageVue> fichiers, List<String> credits) {
+            boolean afficherArticle, Map<UUID, FichierImageVue> fichiers, List<String> credits, String consigne) {
     }
 
     /** Octets du .docx de cette Fiche. */
@@ -169,6 +191,10 @@ final class ExportWord {
                 }
                 if (liste) {
                     liste(document, contenu, contenu.pages().get(index), miseListe);
+                } else if (contenu.modele() == ModeleFiche.ACTIVITE) {
+                    bandeau(document, contenu);
+                    separateur(document.createParagraph()).setSpacingAfter(ESPACE_SOUS_BANDEAU);
+                    grille(document, contenu, contenu.pages().get(index), mise);
                 } else {
                     grille(document, contenu, contenu.pages().get(index), mise);
                 }
@@ -185,20 +211,54 @@ final class ExportWord {
     }
 
     /** Dimensions d'une grille, communes à toutes les pages de la Fiche. */
-    private record Mise(int colonnes, int rangees, int largeurColonne, int hauteurImage, int hauteurTexte) {
+    private record Mise(int colonnes, int rangees, int largeurColonne, int hauteurImage, int hauteurTexte,
+            int tailleLigne) {
     }
 
+    /**
+     * Grille sous les réserves du titre et du pied, et du bandeau pour une fiche d'activité. Les cartes gardent des
+     * lignes de {@value #TAILLE_LIGNE} pt ; dans une fiche d'activité, elles sont réduites ({@value #TAILLE_LIGNE_MIN}
+     * pt au moins) tant que les Images n'ont pas {@value #HAUTEUR_IMAGE_MIN_ACTIVITE} twips.
+     */
     private static Mise mise(Contenu contenu) {
         int colonnes = contenu.cartesParPage() <= 2 ? 1 : 2;
         int rangees = Math.max(1, (contenu.cartesParPage() + colonnes - 1) / colonnes);
         int lignes = contenu.ecritures().size();
         int rangeesTableau = rangees * (lignes > 0 ? 2 : 1);
         int largeurColonne = (LARGEUR_UTILE - (colonnes + 1) * 2 * ESPACEMENT_CELLULES) / colonnes;
+        boolean activite = contenu.modele() == ModeleFiche.ACTIVITE;
         int disponible = HAUTEUR_UTILE - reserveTitre(contenu.titre()) - reservePied(contenu.credits()) - RESERVE_SECURITE
-                - (rangeesTableau + 1) * 2 * ESPACEMENT_CELLULES;
-        int hauteurTexte = lignes > 0 ? lignes * HAUTEUR_LIGNE + 2 * MARGE_CELLULE + 40 : 0;
+                - (rangeesTableau + 1) * 2 * ESPACEMENT_CELLULES - (activite ? reserveBandeau(contenu.consigne()) : 0);
+        int taille = TAILLE_LIGNE;
+        while (activite && taille > TAILLE_LIGNE_MIN
+                && disponible / rangees - hauteurTexte(lignes, taille) < HAUTEUR_IMAGE_MIN_ACTIVITE) {
+            taille--;
+        }
+        int hauteurTexte = hauteurTexte(lignes, taille);
         int hauteurImage = Math.max(400, disponible / rangees - hauteurTexte);
-        return new Mise(colonnes, rangees, largeurColonne, hauteurImage, hauteurTexte);
+        return new Mise(colonnes, rangees, largeurColonne, hauteurImage, hauteurTexte, taille);
+    }
+
+    /**
+     * Hauteur de la rangée du bandeau : {@value #HAUTEUR_BANDEAU} twips, ou davantage pour que la consigne, estimée à
+     * {@value #CARACTERES_PAR_LIGNE_CONSIGNE} caractères par ligne, y tienne sans que Word agrandisse la rangée.
+     */
+    static int hauteurBandeau(String consigne) {
+        int lignes = (consigne.codePointCount(0, consigne.length()) + CARACTERES_PAR_LIGNE_CONSIGNE - 1)
+                / CARACTERES_PAR_LIGNE_CONSIGNE;
+        int texte = lignes * (int) Math.ceil(TAILLE_CONSIGNE * INTERLIGNE * 20) + 2 * MARGE_CELLULE + RESERVE_LIGNES;
+        return Math.max(HAUTEUR_BANDEAU, texte);
+    }
+
+    /** Place prise par le bandeau : sa rangée, l'espacement de ses cellules, le paragraphe qui le suit. */
+    static int reserveBandeau(String consigne) {
+        return hauteurBandeau(consigne) + 2 * 2 * ESPACEMENT_CELLULES + HAUTEUR_SEPARATEUR + ESPACE_SOUS_BANDEAU;
+    }
+
+    /** Hauteur de la rangée de texte d'une carte : {@code lignes} lignes de {@code taille} pt ; 0 sans Écriture. */
+    private static int hauteurTexte(int lignes, int taille) {
+        int hauteurLigne = (int) Math.ceil(taille * INTERLIGNE * 20);
+        return lignes > 0 ? lignes * hauteurLigne + 2 * MARGE_CELLULE + 40 : 0;
     }
 
     /** Dimensions d'un tableau de liste illustrée, communes à toutes les pages de la Fiche. */
@@ -238,7 +298,7 @@ final class ExportWord {
      * Place réservée en tête de chaque page, pour des grilles identiques : le titre sur la première (ses lignes
      * estimées d'après sa longueur, plus l'espace après), le séparateur sur les suivantes.
      */
-    private static int reserveTitre(String titre) {
+    static int reserveTitre(String titre) {
         if (titre.isEmpty()) {
             return RESERVE_SANS_TITRE;
         }
@@ -248,7 +308,7 @@ final class ExportWord {
     }
 
     /** Hauteur que le pied de page prend au corps de la page, au-delà de la marge du bas. */
-    private static int reservePied(List<String> credits) {
+    static int reservePied(List<String> credits) {
         int lignes = credits.stream()
                 .mapToInt(mention -> Math.max(1, (mention.length() + CARACTERES_PAR_LIGNE_CREDITS - 1)
                         / CARACTERES_PAR_LIGNE_CREDITS))
@@ -325,7 +385,7 @@ final class ExportWord {
                     image(celluleImage, carte, contenu.fichiers(), mise.largeurColonne(), mise.hauteurImage());
                     if (celluleTexte != null) {
                         lignes(celluleTexte, carte, contenu, ParagraphAlignment.CENTER, STVerticalJc.TOP,
-                                TAILLE_LIGNE);
+                                mise.tailleLigne());
                     }
                 }
             }
@@ -357,6 +417,47 @@ final class ExportWord {
                 lignes(celluleTexte, carte, contenu, ParagraphAlignment.LEFT, STVerticalJc.CENTER,
                         mise.tailleLigne());
             }
+        }
+    }
+
+    /**
+     * Bandeau d'une page de fiche d'activité : un tableau d'une cellule encadrée, sur toute la largeur utile, de la
+     * hauteur de {@link #hauteurBandeau} au moins, qui porte la consigne alignée à gauche et en haut. Une consigne vide
+     * laisse la cellule vide, mais son paragraphe garde la police et la taille de la consigne pour ce qu'y écrira
+     * l'enseignant.
+     */
+    private static void bandeau(XWPFDocument document, Contenu contenu) {
+        XWPFTable tableau = document.createTable(1, 1);
+        preparerTableau(tableau, LARGEUR_UTILE - 2 * 2 * ESPACEMENT_CELLULES);
+        XWPFTableRow rangee = tableau.getRow(0);
+        hauteur(rangee, hauteurBandeau(contenu.consigne()), TableRowHeightRule.AT_LEAST);
+        XWPFTableCell cellule = rangee.getCell(0);
+        largeur(cellule, LARGEUR_UTILE - 2 * 2 * ESPACEMENT_CELLULES);
+        proprietes(cellule).addNewVAlign().setVal(STVerticalJc.TOP);
+        encadrer(cellule);
+        XWPFParagraph paragraphe = cellule.getParagraphs().get(0);
+        paragraphe.setAlignment(ParagraphAlignment.LEFT);
+        paragraphe.setSpacingBefore(0);
+        paragraphe.setSpacingAfter(0);
+        paragraphe.setSpacingBetween(TAILLE_CONSIGNE * INTERLIGNE, LineSpacingRule.EXACT);
+        var marque = paragraphe.getCTP().isSetPPr() ? paragraphe.getCTP().getPPr() : paragraphe.getCTP().addNewPPr();
+        var proprietesMarque = marque.isSetRPr() ? marque.getRPr() : marque.addNewRPr();
+        var policeMarque = proprietesMarque.addNewRFonts();
+        policeMarque.setAscii(POLICE_SCRIPT);
+        policeMarque.setHAnsi(POLICE_SCRIPT);
+        proprietesMarque.addNewSz().setVal(BigInteger.valueOf(TAILLE_CONSIGNE * 2L));
+        texte(paragraphe.createRun(), contenu.consigne(), POLICE_SCRIPT, TAILLE_CONSIGNE);
+    }
+
+    /** Bordure simple grise sur les quatre côtés de la cellule. */
+    private static void encadrer(XWPFTableCell cellule) {
+        CTTcBorders bordures = proprietes(cellule).addNewTcBorders();
+        for (CTBorder bordure : List.of(bordures.addNewTop(), bordures.addNewLeft(), bordures.addNewBottom(),
+                bordures.addNewRight())) {
+            bordure.setVal(STBorder.SINGLE);
+            bordure.setSz(BigInteger.valueOf(6));
+            bordure.setSpace(BigInteger.ZERO);
+            bordure.setColor(TRAIT);
         }
     }
 
@@ -424,14 +525,7 @@ final class ExportWord {
             return;
         }
         // Cadre vide : Mot à illustrer, Image supprimée, ou fichier illisible (sans légende, comme dans l'Aperçu).
-        CTTcBorders bordures = proprietes(cellule).addNewTcBorders();
-        for (CTBorder bordure : List.of(bordures.addNewTop(), bordures.addNewLeft(), bordures.addNewBottom(),
-                bordures.addNewRight())) {
-            bordure.setVal(STBorder.SINGLE);
-            bordure.setSz(BigInteger.valueOf(6));
-            bordure.setSpace(BigInteger.ZERO);
-            bordure.setColor(TRAIT);
-        }
+        encadrer(cellule);
         if (carte.cadreVide() == CadreVideFiche.IMAGE_SUPPRIMEE) {
             XWPFRun legende = texte(paragraphe.createRun(), LEGENDE_IMAGE_SUPPRIMEE, POLICE_SCRIPT, TAILLE_LEGENDE);
             legende.setColor(TRAIT);

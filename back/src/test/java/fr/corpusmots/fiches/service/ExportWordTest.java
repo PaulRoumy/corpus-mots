@@ -2,6 +2,7 @@ package fr.corpusmots.fiches.service;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import fr.corpusmots.vocabulaire.service.EtatImage;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.TableRowHeightRule;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -30,7 +32,10 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageSz;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSectPr;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STVerticalJc;
 
-/** Export Word sans base (stories 4.3 et 4.5) : cadre vide légendé, mise en page A4, masquage des polices, liste. */
+/**
+ * Export Word sans base (stories 4.3 et 4.5) : cadre vide légendé, mise en page A4, masquage des polices, liste
+ * illustrée et fiche d'activité.
+ */
 class ExportWordTest {
 
     @Test
@@ -303,10 +308,196 @@ class ExportWordTest {
         }
     }
 
+    // --- Story 4.5, partie 3 : fiche d'activité ---
+
+    @Test
+    void lActiviteDonneParPageUnBandeauEncadreQuiPorteLaConsignePuisLaGrille() throws IOException {
+        List<CarteFicheVue> quatre = List.of(aIllustrer("loup"), aIllustrer("four"), aIllustrer("ours"),
+                aIllustrer("lapin"));
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, quatre),
+                new PageFicheVue(2, List.of(aIllustrer("chat"), aIllustrer("vache"))));
+
+        try (XWPFDocument docx = relireActivite(pages, 4, List.of(EcritureFiche.SCRIPT), "Titre",
+                List.of("Photos : Claire M."), "Colorie les fruits.")) {
+            assertEquals("Titre", docx.getParagraphs().get(0).getText());
+            assertEquals(4, docx.getTables().size());
+            for (int page = 0; page < 2; page++) {
+                XWPFTable bandeau = docx.getTables().get(2 * page);
+                assertEquals(1, bandeau.getRows().size());
+                assertEquals(1, bandeau.getRow(0).getTableCells().size());
+                XWPFTableRow rangee = bandeau.getRow(0);
+                assertEquals(TableRowHeightRule.AT_LEAST, rangee.getHeightRule());
+                assertEquals(ExportWord.HAUTEUR_BANDEAU, rangee.getHeight());
+                assertEquals(BigInteger.valueOf(ExportWord.LARGEUR_UTILE),
+                        new BigInteger(bandeau.getCTTbl().getTblPr().getTblW().getW().toString()));
+                XWPFTableCell cellule = rangee.getCell(0);
+                assertTrue(borde(cellule));
+                assertEquals("Colorie les fruits.", cellule.getText());
+                assertEquals(STVerticalJc.TOP, cellule.getCTTc().getTcPr().getVAlign().getVal());
+                XWPFParagraph consigne = cellule.getParagraphs().get(0);
+                assertEquals(ParagraphAlignment.LEFT, consigne.getAlignment());
+                assertEquals("Andika", consigne.getRuns().get(0).getFontFamily());
+                assertEquals(16.0, consigne.getRuns().get(0).getFontSizeAsDouble());
+            }
+            assertEquals(4, docx.getTables().get(1).getRows().size());
+            assertEquals("loup", docx.getTables().get(1).getRow(1).getCell(0).getText());
+            assertEquals(2, docx.getTables().get(3).getRows().size());
+            assertEquals("vache", docx.getTables().get(3).getRow(1).getCell(1).getText());
+            assertEquals(1, docx.getParagraphs().stream().filter(XWPFParagraph::isPageBreak).count());
+            // Le bandeau et sa grille sont séparés par un paragraphe : collés, Word fusionnerait les deux tableaux.
+            List<IBodyElement> corps = docx.getBodyElements();
+            for (int index = 1; index < corps.size(); index++) {
+                assertFalse(corps.get(index) instanceof XWPFTable && corps.get(index - 1) instanceof XWPFTable,
+                        "tableaux collés en " + index);
+            }
+            assertEquals("Photos : Claire M.", docx.getFooterList().get(0).getText().strip());
+        }
+    }
+
+    @Test
+    void sansConsigneLeBandeauResteEncadreEtVide() throws IOException {
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, List.of(aIllustrer("loup"))));
+
+        try (XWPFDocument docx = relireActivite(pages, 4, List.of(EcritureFiche.SCRIPT), "", List.of(), "")) {
+            XWPFTableCell cellule = docx.getTables().get(0).getRow(0).getCell(0);
+            assertTrue(borde(cellule));
+            assertEquals("", cellule.getText());
+            assertEquals(ExportWord.HAUTEUR_BANDEAU, docx.getTables().get(0).getRow(0).getHeight());
+            assertEquals(2, docx.getTables().size());
+        }
+    }
+
+    @Test
+    void avecUneConsigneDeDeuxCentsCaracteresHuitCartesEtUnTitreLongChaquePageResteUnePage() throws IOException {
+        String titre = "Un titre très long ".repeat(11).substring(0, 200);
+        List<String> consignes = List.of(
+                "Découpe les images et colle-les sous le bon mot. ".repeat(5).substring(0, 200),
+                "DÉCOUPE LES IMAGES ET COLLE-LES SOUS LE BON MOT. ".repeat(5).substring(0, 200),
+                "W".repeat(200));
+        List<CarteFicheVue> huit = new ArrayList<>();
+        for (int numero = 1; numero <= 8; numero++) {
+            huit.add(aIllustrer("mot" + numero));
+        }
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, huit), new PageFicheVue(2, huit));
+        List<String> credits = List.of("Photos : Claire M.", "Pictogrammes : Sergio Palao.");
+        double largeurCellule = (ExportWord.LARGEUR_UTILE - 4 * ExportWord.ESPACEMENT_CELLULES
+                - 2 * ExportWord.MARGE_CELLULE) / 20.0;
+
+        for (String consigne : consignes) {
+            for (List<EcritureFiche> ecritures : List.of(List.of(EcritureFiche.SCRIPT), List.of(
+                    EcritureFiche.CAPITALES, EcritureFiche.SCRIPT, EcritureFiche.CURSIVE, EcritureFiche.ARIAL))) {
+                try (XWPFDocument docx = relireActivite(pages, 8, ecritures, titre, credits, consigne)) {
+                    assertEquals(4, docx.getTables().size());
+                    XWPFTable bandeau = docx.getTables().get(0);
+                    XWPFTable grille = docx.getTables().get(1);
+                    // La consigne tient dans la rangée du bandeau, même en glyphes larges (0,9 em par caractère) :
+                    // Word n'a pas à l'agrandir.
+                    int lignesConsigne = (int) Math.ceil(200 * 0.9 * ExportWord.TAILLE_CONSIGNE / largeurCellule);
+                    double texteConsigne = lignesConsigne * ExportWord.TAILLE_CONSIGNE * ExportWord.INTERLIGNE * 20
+                            + 2 * ExportWord.MARGE_CELLULE;
+                    assertTrue(texteConsigne <= bandeau.getRow(0).getHeight(),
+                            "consigne sur " + lignesConsigne + " lignes, rangée " + bandeau.getRow(0).getHeight());
+                    // Titre et pied tels que l'export les réserve ; bandeau, séparateur et grille tels qu'écrits.
+                    int hauteurBandeau = bandeau.getRow(0).getHeight() + 2 * 2 * ExportWord.ESPACEMENT_CELLULES
+                            + ExportWord.HAUTEUR_SEPARATEUR + ExportWord.ESPACE_SOUS_BANDEAU;
+                    int hauteurGrille = grille.getRows().stream().mapToInt(XWPFTableRow::getHeight).sum()
+                            + (grille.getRows().size() + 1) * 2 * ExportWord.ESPACEMENT_CELLULES;
+                    int total = ExportWord.reserveTitre(titre) + hauteurBandeau + hauteurGrille;
+                    assertTrue(total <= ExportWord.HAUTEUR_UTILE - ExportWord.reservePied(credits),
+                            "page de " + total + " twips, " + ecritures + ", " + consigne);
+                    // Les lignes d'Écriture tiennent dans leur rangée, et les Images gardent une taille utile.
+                    double taille = grille.getRow(1).getCell(0).getParagraphs().get(0).getRuns().get(0)
+                            .getFontSizeAsDouble();
+                    assertTrue(taille >= ExportWord.TAILLE_LIGNE_MIN && taille <= ExportWord.TAILLE_LIGNE,
+                            "taille " + taille);
+                    assertTrue(ecritures.size() * taille * ExportWord.INTERLIGNE * 20 < grille.getRow(1).getHeight());
+                    assertTrue(grille.getRow(0).getHeight() >= 400, "image " + grille.getRow(0).getHeight());
+                }
+            }
+        }
+    }
+
+    @Test
+    void lesCartesGardentDesLignesDeVingtPointsMemeSurUnePageChargee() throws IOException {
+        String titre = "Un titre très long ".repeat(11).substring(0, 200);
+        List<CarteFicheVue> huit = new ArrayList<>();
+        for (int numero = 1; numero <= 8; numero++) {
+            huit.add(aIllustrer("mot" + numero));
+        }
+        List<EcritureFiche> quatre = List.of(EcritureFiche.CAPITALES, EcritureFiche.SCRIPT, EcritureFiche.CURSIVE,
+                EcritureFiche.ARIAL);
+
+        try (XWPFDocument docx = relire(List.of(new PageFicheVue(1, huit)), 8, quatre, titre,
+                List.of("Photos : Claire M.", "Pictogrammes : Sergio Palao."))) {
+            XWPFTable grille = docx.getTables().get(0);
+            for (int rangee = 1; rangee < grille.getRows().size(); rangee += 2) {
+                for (XWPFTableCell cellule : grille.getRow(rangee).getTableCells()) {
+                    for (XWPFParagraph paragraphe : cellule.getParagraphs()) {
+                        assertEquals(ExportWord.TAILLE_LIGNE, paragraphe.getRuns().get(0).getFontSizeAsDouble(),
+                                "rangée " + rangee);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void lActiviteReduitLaGrilleDesCartesDeLaHauteurDuBandeau() throws IOException {
+        List<CarteFicheVue> huit = new ArrayList<>();
+        for (int numero = 1; numero <= 8; numero++) {
+            huit.add(aIllustrer("mot" + numero));
+        }
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, huit));
+
+        try (XWPFDocument cartes = relire(pages, 8, List.of(EcritureFiche.SCRIPT), "t", List.of());
+                XWPFDocument activite = relireActivite(pages, 8, List.of(EcritureFiche.SCRIPT), "t", List.of(),
+                        "Colorie.")) {
+            int imageCartes = cartes.getTables().get(0).getRow(0).getHeight();
+            int imageActivite = activite.getTables().get(1).getRow(0).getHeight();
+            assertTrue(imageActivite < imageCartes, imageActivite + " < " + imageCartes);
+            assertEquals(cartes.getTables().get(0).getRows().size(), activite.getTables().get(1).getRows().size());
+        }
+    }
+
+    @Test
+    void laConsigneEstIgnoreeParLesCartesEtLaListe() throws IOException {
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, List.of(aIllustrer("loup"), aIllustrer("four"))));
+
+        for (ModeleFiche modele : List.of(ModeleFiche.CARTES, ModeleFiche.LISTE)) {
+            try (XWPFDocument sans = new XWPFDocument(new ByteArrayInputStream(ExportWord.generer(
+                    new ExportWord.Contenu("t", modele, pages, 2, List.of(EcritureFiche.SCRIPT), false, Map.of(),
+                            List.of(), ""))));
+                    XWPFDocument avec = new XWPFDocument(new ByteArrayInputStream(ExportWord.generer(
+                            new ExportWord.Contenu("t", modele, pages, 2, List.of(EcritureFiche.SCRIPT), false,
+                                    Map.of(), List.of(), "Colorie."))))) {
+                assertEquals(sans.getDocument().getBody().xmlText(), avec.getDocument().getBody().xmlText());
+                assertFalse(avec.getDocument().getBody().xmlText().contains("Colorie"));
+            }
+        }
+    }
+
+    private static XWPFDocument relireActivite(List<PageFicheVue> pages, int cartesParPage,
+            List<EcritureFiche> ecritures, String titre, List<String> credits, String consigne) throws IOException {
+        byte[] octets = ExportWord.generer(new ExportWord.Contenu(titre, ModeleFiche.ACTIVITE, pages, cartesParPage,
+                ecritures, false, Map.of(), credits, consigne));
+        return new XWPFDocument(new ByteArrayInputStream(octets));
+    }
+
+    private static CarteFicheVue aIllustrer(String forme) {
+        return new CarteFicheVue(UUID.randomUUID(), forme, null, null, CadreVideFiche.A_ILLUSTRER);
+    }
+
+    private static boolean borde(XWPFTableCell cellule) {
+        var proprietes = cellule.getCTTc().getTcPr();
+        return proprietes != null && proprietes.isSetTcBorders() && proprietes.getTcBorders().isSetTop()
+                && proprietes.getTcBorders().isSetBottom() && proprietes.getTcBorders().isSetLeft()
+                && proprietes.getTcBorders().isSetRight();
+    }
+
     private static XWPFDocument relireListe(List<PageFicheVue> pages, List<EcritureFiche> ecritures, String titre,
             List<String> credits, Map<UUID, FichierImageVue> fichiers) throws IOException {
         byte[] octets = ExportWord.generer(new ExportWord.Contenu(titre, ModeleFiche.LISTE, pages, 4, ecritures, false,
-                fichiers, credits));
+                fichiers, credits, ""));
         return new XWPFDocument(new ByteArrayInputStream(octets));
     }
 
@@ -331,7 +522,7 @@ class ExportWordTest {
     private static XWPFDocument relire(List<PageFicheVue> pages, int cartesParPage, List<EcritureFiche> ecritures,
             String titre, List<String> credits, Map<UUID, FichierImageVue> fichiers) throws IOException {
         byte[] octets = ExportWord.generer(new ExportWord.Contenu(titre, ModeleFiche.CARTES, pages, cartesParPage,
-                ecritures, false, fichiers, credits));
+                ecritures, false, fichiers, credits, ""));
         return new XWPFDocument(new ByteArrayInputStream(octets));
     }
 }

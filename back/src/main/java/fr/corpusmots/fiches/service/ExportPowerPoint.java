@@ -57,6 +57,17 @@ import org.apache.poi.xslf.usermodel.XSLFTextShape;
  * occupe un carré de la hauteur de la ligne, suivi d'une zone de texte par Écriture, alignée à gauche. La taille du
  * texte suit la règle de {@link #tailleLigne}, rapportée à la hauteur et à la largeur de texte d'une ligne.
  *
+ * <p>Fiche d'activité (story 4.5) : même diapositive de titre et même diapositive de crédits, et une diapositive par
+ * page de l'Aperçu. En haut, une zone de texte bordée sur toute la largeur utile, haute de {@value #PART_CONSIGNE} de
+ * la hauteur utile, porte la consigne en Andika, alignée à gauche (vide si la consigne l'est), de
+ * {@value #TAILLE_CONSIGNE} pt au plus, réduite ({@value #TAILLE_CONSIGNE_MIN} pt au moins) pour que ses lignes
+ * estimées tiennent dans la boîte ({@link #tailleConsigne}) ; dessous, les cartes de la page en grille selon le
+ * nombre de cartes par page (1 : 1×1, 2 : 2×1, 4 : 2×2, 6 : 3×2, 8 : 4×2, colonnes × rangées), remplie rangée par
+ * rangée. Cette grille est propre à la diapositive 16:9 : la page A4 de {@link ExportWord}, que reprend l'Aperçu, garde
+ * la grille des cartes (1 colonne jusqu'à 2 cartes par page, 2 colonnes au-delà). Dans chaque cellule, l'Image (ou le
+ * cadre vide) occupe un carré, suivi des Écritures centrées ; la taille du texte suit la règle de {@link #tailleLigne}, rapportée
+ * à {@value #PART_TEXTE_ACTIVITE} de la hauteur et à la largeur d'une cellule, la même pour toute la Fiche.
+ *
  * <p>Polices : Andika et Playwrite FR Moderne (OFL) sont intégrées par {@link XSLFFontInfo#addFontToSlideShow}, qui
  * attend une police au format EOT (Embedded OpenType, soumission W3C de 2008) : chaque TTF y est enveloppé d'un en-tête
  * EOT version 0x00020002, comme ceux qu'écrit PowerPoint, mais sans compression MTX, sans chiffrement ni sous-ensemble
@@ -68,15 +79,15 @@ final class ExportPowerPoint {
     private static final Color TRAIT = new Color(0x70, 0x70, 0x70);
 
     // Mesures en points : 16:9, 33,867 × 19,05 cm.
-    private static final int LARGEUR = 960;
-    private static final int HAUTEUR = 540;
-    private static final double MARGE = 0.6 * 72 / 2.54;
-    private static final double LARGEUR_UTILE = LARGEUR - 2 * MARGE;
-    private static final double HAUTEUR_UTILE = HAUTEUR - 2 * MARGE;
+    static final int LARGEUR = 960;
+    static final int HAUTEUR = 540;
+    static final double MARGE = 0.6 * 72 / 2.54;
+    static final double LARGEUR_UTILE = LARGEUR - 2 * MARGE;
+    static final double HAUTEUR_UTILE = HAUTEUR - 2 * MARGE;
     /** Part maximale de la hauteur de la diapositive prise par les lignes d'Écriture. */
     private static final double PART_TEXTE = 0.30;
     private static final double ESPACE_IMAGE_TEXTE = 0.3 * 72 / 2.54;
-    private static final double INTERLIGNE = 1.2;
+    static final double INTERLIGNE = 1.2;
     private static final double CHASSE = MiseEnFormeFiche.CHASSE;
     /** Taille native d'une Image : un pixel à 96 ppp vaut 0,75 point ; une Image n'est jamais agrandie au-delà. */
     private static final double POINTS_PAR_PIXEL = 0.75;
@@ -94,6 +105,18 @@ final class ExportPowerPoint {
     static final double HAUTEUR_LIGNE_LISTE = (HAUTEUR_UTILE - (LIGNES_PAR_COLONNE_LISTE - 1) * ESPACE_LISTE)
             / LIGNES_PAR_COLONNE_LISTE;
     static final double LARGEUR_TEXTE_LISTE = LARGEUR_COLONNE_LISTE - HAUTEUR_LIGNE_LISTE - ESPACE_LISTE;
+    /** Part de la hauteur utile prise par la boîte de la consigne d'une fiche d'activité. */
+    static final double PART_CONSIGNE = 0.20;
+    static final double HAUTEUR_CONSIGNE = HAUTEUR_UTILE * PART_CONSIGNE;
+    static final double TAILLE_CONSIGNE = 20;
+    static final double TAILLE_CONSIGNE_MIN = 12;
+    /** Retrait du texte de la consigne dans sa boîte bordée. */
+    static final double RETRAIT_CONSIGNE = 6;
+    /** Haut de la grille des cartes d'une fiche d'activité, sous la boîte de la consigne. */
+    static final double HAUT_GRILLE_ACTIVITE = MARGE + HAUTEUR_CONSIGNE + ESPACE_IMAGE_TEXTE;
+    static final double HAUTEUR_GRILLE_ACTIVITE = HAUTEUR - MARGE - HAUT_GRILLE_ACTIVITE;
+    /** Part maximale de la hauteur d'une cellule d'activité prise par les lignes d'Écriture. */
+    private static final double PART_TEXTE_ACTIVITE = 0.35;
     private static final double TAILLE_TITRE = 54;
     private static final double TAILLE_TITRE_CREDITS = 32;
     private static final double TAILLE_CREDITS_MAX = 18;
@@ -110,7 +133,8 @@ final class ExportPowerPoint {
 
     /** Ce que l'export écrit, déjà composé et lu par le service. */
     record Contenu(String titre, ModeleFiche modele, List<PageFicheVue> pages, List<EcritureFiche> ecritures,
-            boolean afficherArticle, Map<UUID, FichierImageVue> fichiers, List<String> credits) {
+            boolean afficherArticle, Map<UUID, FichierImageVue> fichiers, List<String> credits, int cartesParPage,
+            String consigne) {
     }
 
     /** Octets du .pptx de cette Fiche. */
@@ -125,6 +149,13 @@ final class ExportPowerPoint {
                 double tailleLigne = tailleLigne(cartes, contenu, HAUTEUR_LIGNE_LISTE, LARGEUR_TEXTE_LISTE);
                 for (PageFicheVue page : contenu.pages()) {
                     diapositiveListe(presentation, page, contenu, tailleLigne);
+                }
+            } else if (contenu.modele() == ModeleFiche.ACTIVITE) {
+                GrilleActivite grille = GrilleActivite.de(contenu.cartesParPage());
+                double tailleLigne = tailleLigne(cartes, contenu,
+                        grille.hauteurCellule() * PART_TEXTE_ACTIVITE, grille.largeurCellule());
+                for (PageFicheVue page : contenu.pages()) {
+                    diapositiveActivite(presentation, page, contenu, grille, tailleLigne);
                 }
             } else {
                 double tailleLigne = tailleLigne(cartes, contenu);
@@ -229,6 +260,80 @@ final class ExportPowerPoint {
         }
     }
 
+    /**
+     * Grille d'une diapositive d'activité : {@code colonnes} × {@code rangees} cellules sous la boîte de la consigne,
+     * séparées de {@link #ESPACE_LISTE}.
+     */
+    record GrilleActivite(int colonnes, int rangees) {
+
+        static GrilleActivite de(int cartesParPage) {
+            return switch (cartesParPage) {
+                case 1 -> new GrilleActivite(1, 1);
+                case 2 -> new GrilleActivite(2, 1);
+                case 4 -> new GrilleActivite(2, 2);
+                case 6 -> new GrilleActivite(3, 2);
+                case 8 -> new GrilleActivite(4, 2);
+                default -> throw new IllegalStateException("Nombre de cartes par page inattendu : " + cartesParPage);
+            };
+        }
+
+        double largeurCellule() {
+            return (LARGEUR_UTILE - (colonnes - 1) * ESPACE_LISTE) / colonnes;
+        }
+
+        double hauteurCellule() {
+            return (HAUTEUR_GRILLE_ACTIVITE - (rangees - 1) * ESPACE_LISTE) / rangees;
+        }
+
+        /** Cellule de la carte de rang {@code index} dans la page, rangée par rangée. */
+        Rectangle2D cellule(int index) {
+            int colonne = index % colonnes;
+            int rangee = index / colonnes;
+            return new Rectangle2D.Double(MARGE + colonne * (largeurCellule() + ESPACE_LISTE),
+                    HAUT_GRILLE_ACTIVITE + rangee * (hauteurCellule() + ESPACE_LISTE), largeurCellule(),
+                    hauteurCellule());
+        }
+    }
+
+    /**
+     * Diapositive d'une page de fiche d'activité : la boîte bordée de la consigne en haut, puis une cellule par carte ;
+     * dans chaque cellule, l'Image dans un carré puis une zone de texte par Écriture, centrées ensemble.
+     */
+    private static void diapositiveActivite(XMLSlideShow presentation, PageFicheVue page, Contenu contenu,
+            GrilleActivite grille, double tailleLigne) {
+        XSLFSlide diapositive = presentation.createSlide();
+        XSLFTextBox consigne = boite(diapositive, new Rectangle2D.Double(MARGE, MARGE, LARGEUR_UTILE,
+                HAUTEUR_CONSIGNE));
+        consigne.setLineColor(TRAIT);
+        consigne.setLineWidth(0.75);
+        consigne.setInsets(new Insets2D(RETRAIT_CONSIGNE, RETRAIT_CONSIGNE, RETRAIT_CONSIGNE, RETRAIT_CONSIGNE));
+        consigne.setVerticalAlignment(VerticalAlignment.TOP);
+        texte(paragraphe(consigne, TextAlign.LEFT), contenu.consigne(), POLICE_SCRIPT,
+                tailleConsigne(contenu.consigne()));
+        double hauteurLigneTexte = tailleLigne * INTERLIGNE;
+        int lignes = contenu.ecritures().size();
+        double hauteurTexte = lignes * hauteurLigneTexte;
+        for (int index = 0; index < page.cartes().size(); index++) {
+            CarteFicheVue carte = page.cartes().get(index);
+            Rectangle2D cellule = grille.cellule(index);
+            double texteEtEspace = lignes > 0 ? hauteurTexte + ESPACE_IMAGE_TEXTE : 0;
+            double cote = Math.max(0, Math.min(cellule.getWidth(), cellule.getHeight() - texteEtEspace));
+            double haut = cellule.getY() + (cellule.getHeight() - cote - texteEtEspace) / 2;
+            image(presentation, diapositive, carte, contenu.fichiers(),
+                    new Rectangle2D.Double(cellule.getCenterX() - cote / 2, haut, cote, cote), TAILLE_LEGENDE_LISTE);
+            double hautTexte = haut + cote + ESPACE_IMAGE_TEXTE;
+            for (EcritureFiche ecriture : contenu.ecritures()) {
+                XSLFTextBox boite = boite(diapositive,
+                        new Rectangle2D.Double(cellule.getX(), hautTexte, cellule.getWidth(), hauteurLigneTexte));
+                boite.setVerticalAlignment(VerticalAlignment.MIDDLE);
+                texte(paragraphe(boite, TextAlign.CENTER),
+                        EcrituresFiche.texte(carte.forme(), carte.article(), ecriture, contenu.afficherArticle()),
+                        police(ecriture), tailleLigne);
+                hautTexte += hauteurLigneTexte;
+            }
+        }
+    }
+
     /** L'Image réduite à la zone, ou un cadre vide bordé, légendé (à {@code tailleLegende}) pour une Image supprimée. */
     private static void image(XMLSlideShow presentation, XSLFSlide diapositive, CarteFicheVue carte,
             Map<UUID, FichierImageVue> fichiers, Rectangle2D zone, double tailleLegende) {
@@ -301,6 +406,25 @@ final class ExportPowerPoint {
             paragraphe.setSpaceAfter(taille * ESPACE_APRES_MENTION);
             texte(paragraphe, mention, POLICE_SCRIPT, taille);
         }
+    }
+
+    /**
+     * Taille de la consigne : {@value #TAILLE_CONSIGNE} pt, réduite tant que ses lignes, estimées à
+     * {@link MiseEnFormeFiche#CHASSE_LARGE} em par caractère (capitales et cursive comprises), débordent de la boîte ;
+     * {@value #TAILLE_CONSIGNE_MIN} pt au moins.
+     */
+    static double tailleConsigne(String consigne) {
+        double largeur = LARGEUR_UTILE - 2 * RETRAIT_CONSIGNE;
+        double hauteur = HAUTEUR_CONSIGNE - 2 * RETRAIT_CONSIGNE;
+        int caracteres = consigne.codePointCount(0, consigne.length());
+        for (double taille = TAILLE_CONSIGNE; taille > TAILLE_CONSIGNE_MIN; taille--) {
+            int caracteresParLigne = Math.max(1, (int) (largeur / (taille * MiseEnFormeFiche.CHASSE_LARGE)));
+            int lignes = Math.max(1, (caracteres + caracteresParLigne - 1) / caracteresParLigne);
+            if (lignes * taille * INTERLIGNE <= hauteur) {
+                return taille;
+            }
+        }
+        return TAILLE_CONSIGNE_MIN;
     }
 
     /** Taille des mentions : {@value #TAILLE_CREDITS_MAX} pt, réduite tant qu'elles débordent (estimation prudente). */

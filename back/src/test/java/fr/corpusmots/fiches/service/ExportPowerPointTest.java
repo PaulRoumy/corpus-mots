@@ -15,6 +15,7 @@ import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.apache.poi.common.usermodel.fonts.FontHeader;
+import org.apache.poi.sl.usermodel.TextParagraph.TextAlign;
 import org.apache.poi.sl.usermodel.TextShape.TextAutofit;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
 import org.apache.poi.xslf.usermodel.XSLFAutoShape;
@@ -37,7 +39,10 @@ import org.apache.poi.xslf.usermodel.XSLFTextRun;
 import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.junit.jupiter.api.Test;
 
-/** Export PowerPoint sans base (stories 4.4 et 4.5) : diapositives 16:9, cadre vide légendé, Images, polices EOT intégrées. */
+/**
+ * Export PowerPoint sans base (stories 4.4 et 4.5) : diapositives 16:9, cadre vide légendé, Images, polices EOT
+ * intégrées, liste illustrée et fiche d'activité.
+ */
 class ExportPowerPointTest {
 
     @Test
@@ -239,7 +244,8 @@ class ExportPowerPointTest {
     }
 
     private static ExportPowerPoint.Contenu contenu(List<EcritureFiche> ecritures) {
-        return new ExportPowerPoint.Contenu("", ModeleFiche.CARTES, List.of(), ecritures, false, Map.of(), List.of());
+        return new ExportPowerPoint.Contenu("", ModeleFiche.CARTES, List.of(), ecritures, false, Map.of(), List.of(), 4,
+                "");
     }
 
     @Test
@@ -377,7 +383,206 @@ class ExportPowerPointTest {
     private static XMLSlideShow relireListe(List<PageFicheVue> pages, List<EcritureFiche> ecritures, String titre,
             List<String> credits, Map<UUID, FichierImageVue> fichiers) throws IOException {
         byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(titre, ModeleFiche.LISTE, pages,
-                ecritures, false, fichiers, credits));
+                ecritures, false, fichiers, credits, 4, ""));
+        return new XMLSlideShow(new ByteArrayInputStream(octets));
+    }
+
+    // --- Story 4.5, partie 3 : fiche d'activité ---
+
+    @Test
+    void lActiviteDonneTitrePuisUneDiapositiveParPageConsigneEnHautPuisCredits() throws IOException {
+        List<CarteFicheVue> sept = IntStream.rangeClosed(1, 7).mapToObj(numero -> aIllustrer("mot" + numero)).toList();
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, sept.subList(0, 6)),
+                new PageFicheVue(2, sept.subList(6, 7)));
+
+        try (XMLSlideShow pptx = relireActivite(pages, 6, List.of(EcritureFiche.SCRIPT), "Le loup",
+                List.of("Photos : Claire M."), Map.of(), "Colorie les fruits.")) {
+            assertEquals(4, pptx.getSlides().size());
+            assertEquals(List.of("Le loup"), textes(pptx.getSlides().get(0)));
+            XSLFSlide premiere = pptx.getSlides().get(1);
+            assertEquals(List.of("Colorie les fruits.", "mot1", "mot2", "mot3", "mot4", "mot5", "mot6"),
+                    textes(premiere));
+            assertEquals(6, cadres(premiere).size());
+            XSLFTextBox consigne = (XSLFTextBox) premiere.getShapes().get(0);
+            assertTrue(consigne.getLineColor() != null);
+            Rectangle2D boite = consigne.getAnchor();
+            assertEquals(ExportPowerPoint.MARGE, boite.getMinX(), 0.1);
+            assertEquals(ExportPowerPoint.LARGEUR - ExportPowerPoint.MARGE, boite.getMaxX(), 0.1);
+            assertEquals(ExportPowerPoint.MARGE, boite.getMinY(), 0.1);
+            assertEquals(ExportPowerPoint.PART_CONSIGNE * ExportPowerPoint.HAUTEUR_UTILE, boite.getHeight(), 0.5);
+            XSLFTextParagraph paragraphe = consigne.getTextParagraphs().get(0);
+            assertEquals(TextAlign.LEFT, paragraphe.getTextAlign());
+            assertEquals(20.0, paragraphe.getTextRuns().get(0).getFontSize());
+            assertEquals("Andika", paragraphe.getTextRuns().get(0).getFontFamily());
+            XSLFSlide seconde = pptx.getSlides().get(2);
+            assertEquals(List.of("Colorie les fruits.", "mot7"), textes(seconde));
+            assertEquals(1, cadres(seconde).size());
+            assertEquals(List.of("Crédits", "Photos : Claire M."), textes(pptx.getSlides().get(3)));
+        }
+    }
+
+    @Test
+    void sansTitreNiMotLActiviteNaQueLaDiapositiveDeCredits() throws IOException {
+        try (XMLSlideShow pptx = relireActivite(List.of(), 6, List.of(EcritureFiche.SCRIPT), "", List.of(),
+                Map.of(), "Colorie.")) {
+            assertEquals(1, pptx.getSlides().size());
+            assertEquals(List.of("Crédits", "Aucune mention."), textes(pptx.getSlides().get(0)));
+        }
+    }
+
+    @Test
+    void sansConsigneLaBoiteResteBordeeEtVide() throws IOException {
+        try (XMLSlideShow pptx = relireActivite(List.of(new PageFicheVue(1, List.of(aIllustrer("loup")))), 4,
+                List.of(EcritureFiche.SCRIPT), "", List.of(), Map.of(), "")) {
+            XSLFSlide page = pptx.getSlides().get(0);
+            XSLFTextBox consigne = (XSLFTextBox) page.getShapes().get(0);
+            assertTrue(consigne.getLineColor() != null);
+            assertEquals("", consigne.getText());
+            assertEquals(List.of("loup"), textes(page));
+        }
+    }
+
+    @Test
+    void lesCellulesDUneDiapositiveDActiviteRestentDansLaDiapositiveSousLaConsigneSansSeChevaucher()
+            throws IOException {
+        Map<Integer, Integer> colonnes = Map.of(1, 1, 2, 2, 4, 2, 6, 3, 8, 4);
+        List<EcritureFiche> ecritures = List.of(EcritureFiche.CAPITALES, EcritureFiche.SCRIPT);
+        for (int parPage : List.of(1, 2, 4, 6, 8)) {
+            List<CarteFicheVue> cartes = IntStream.rangeClosed(1, parPage)
+                    .mapToObj(numero -> illustree("papillon" + numero)).toList();
+            Map<UUID, FichierImageVue> fichiers = new HashMap<>();
+            cartes.forEach(carte -> fichiers.put(carte.image().id(),
+                    new FichierImageVue(FichiersDeTest.png(1600, 1200), "image/png", 1)));
+            try (XMLSlideShow pptx = relireActivite(List.of(new PageFicheVue(1, cartes)), parPage, ecritures, "",
+                    List.of(), fichiers, "Colorie les papillons.")) {
+                XSLFSlide page = pptx.getSlides().get(0);
+                List<XSLFShape> formes = page.getShapes();
+                Rectangle2D consigne = formes.get(0).getAnchor();
+                // Après la consigne, chaque carte : son Image puis une zone de texte par Écriture.
+                assertEquals(1 + parPage * (1 + ecritures.size()), formes.size());
+                List<Rectangle2D> cellules = new ArrayList<>();
+                for (int index = 0; index < parPage; index++) {
+                    int debut = 1 + index * (1 + ecritures.size());
+                    assertTrue(formes.get(debut) instanceof XSLFPictureShape, "image " + index);
+                    Rectangle2D carte = formes.get(debut).getAnchor().getBounds2D();
+                    for (int ligne = 1; ligne <= ecritures.size(); ligne++) {
+                        Rectangle2D zone = formes.get(debut + ligne).getAnchor();
+                        assertTrue(zone.getMinY() >= formes.get(debut).getAnchor().getMaxY() - 0.01,
+                                "texte sous l'image " + index);
+                        Rectangle2D.union(carte, zone, carte);
+                    }
+                    assertTrue(carte.getMinX() >= 0 && carte.getMaxX() <= ExportPowerPoint.LARGEUR
+                            && carte.getMaxY() <= ExportPowerPoint.HAUTEUR,
+                            parPage + " par page, carte " + index + " hors de la diapositive : " + carte);
+                    assertTrue(carte.getMinY() > consigne.getMaxY(),
+                            parPage + " par page, carte " + index + " sur la consigne : " + carte);
+                    cellules.add(carte);
+                }
+                for (int une = 0; une < cellules.size(); une++) {
+                    for (int autre = une + 1; autre < cellules.size(); autre++) {
+                        Rectangle2D intersection = cellules.get(une).createIntersection(cellules.get(autre));
+                        assertTrue(intersection.isEmpty() || intersection.getWidth() < 0.01
+                                || intersection.getHeight() < 0.01,
+                                parPage + " par page : " + une + " et " + autre + " se chevauchent");
+                    }
+                }
+                long colonnesVues = page.getShapes().stream().filter(XSLFPictureShape.class::isInstance)
+                        .map(forme -> Math.round(forme.getAnchor().getCenterX())).distinct().count();
+                assertEquals((long) colonnes.get(parPage), colonnesVues, parPage + " par page");
+                assertEquals(1, tailles(page).stream().skip(1).distinct().count());
+            }
+        }
+    }
+
+    @Test
+    void uneConsigneDeDeuxCentsCapitalesEstReduitePourTenirDansSaBoite() throws IOException {
+        String consigne = "DÉCOUPE LES IMAGES ET COLLE-LES SOUS LE BON MOT. ".repeat(5).substring(0, 200);
+
+        try (XMLSlideShow pptx = relireActivite(List.of(new PageFicheVue(1, List.of(aIllustrer("loup")))), 4,
+                List.of(EcritureFiche.SCRIPT), "", List.of(), Map.of(), consigne)) {
+            XSLFTextBox boite = (XSLFTextBox) pptx.getSlides().get(0).getShapes().get(0);
+            double taille = boite.getTextParagraphs().get(0).getTextRuns().get(0).getFontSize();
+            assertTrue(taille <= ExportPowerPoint.TAILLE_CONSIGNE && taille >= ExportPowerPoint.TAILLE_CONSIGNE_MIN,
+                    "taille " + taille);
+            assertTrue(taille < ExportPowerPoint.TAILLE_CONSIGNE, "réduite : " + taille);
+            // Lignes estimées en capitales, retraits de la boîte déduits.
+            double largeur = boite.getAnchor().getWidth() - 2 * ExportPowerPoint.RETRAIT_CONSIGNE;
+            int parLigne = (int) (largeur / (taille * MiseEnFormeFiche.CHASSE_LARGE));
+            int lignes = (200 + parLigne - 1) / parLigne;
+            double hauteur = lignes * taille * ExportPowerPoint.INTERLIGNE;
+            assertTrue(hauteur <= boite.getAnchor().getHeight() - 2 * ExportPowerPoint.RETRAIT_CONSIGNE,
+                    lignes + " lignes de " + taille + " pt");
+        }
+        assertEquals(ExportPowerPoint.TAILLE_CONSIGNE, ExportPowerPoint.tailleConsigne("Colorie les fruits."));
+        assertEquals(ExportPowerPoint.TAILLE_CONSIGNE, ExportPowerPoint.tailleConsigne(""));
+    }
+
+    @Test
+    void auPireHuitCartesQuatreEcrituresEtUnMotLongRestentChacuneDansSaCelluleEtLaDiapositive() throws IOException {
+        List<EcritureFiche> quatre = List.of(EcritureFiche.CAPITALES, EcritureFiche.SCRIPT, EcritureFiche.CURSIVE,
+                EcritureFiche.ARIAL);
+        List<CarteFicheVue> cartes = IntStream.rangeClosed(1, 8)
+                .mapToObj(numero -> illustree(numero == 3 ? "anticonstitutionnellement" : "mot" + numero)).toList();
+        Map<UUID, FichierImageVue> fichiers = new HashMap<>();
+        cartes.forEach(carte -> fichiers.put(carte.image().id(),
+                new FichierImageVue(FichiersDeTest.png(800, 1600), "image/png", 1)));
+        ExportPowerPoint.GrilleActivite grille = ExportPowerPoint.GrilleActivite.de(8);
+
+        try (XMLSlideShow pptx = relireActivite(List.of(new PageFicheVue(1, cartes)), 8, quatre, "", List.of(),
+                fichiers, "Colorie les papillons.")) {
+            List<XSLFShape> formes = pptx.getSlides().get(0).getShapes();
+            assertEquals(1 + 8 * 5, formes.size());
+            Rectangle2D consigne = formes.get(0).getAnchor();
+            for (int index = 0; index < 8; index++) {
+                Rectangle2D cellule = grille.cellule(index);
+                assertTrue(cellule.getMinY() > consigne.getMaxY(), "cellule " + index + " sous la consigne");
+                assertTrue(cellule.getMinX() >= 0 && cellule.getMaxX() <= ExportPowerPoint.LARGEUR
+                        && cellule.getMaxY() <= ExportPowerPoint.HAUTEUR, "cellule " + index + " : " + cellule);
+                for (int forme = 1; forme <= 5; forme++) {
+                    XSLFShape dessin = formes.get(1 + index * 5 + forme - 1);
+                    Rectangle2D ancre = dessin.getAnchor();
+                    assertTrue(ancre.getMinX() >= cellule.getMinX() - 0.01
+                            && ancre.getMaxX() <= cellule.getMaxX() + 0.01
+                            && ancre.getMinY() >= cellule.getMinY() - 0.01
+                            && ancre.getMaxY() <= cellule.getMaxY() + 0.01,
+                            "forme " + forme + " de la carte " + index + " hors de sa cellule : " + ancre);
+                    if (dessin instanceof XSLFTextBox zone) {
+                        XSLFTextRun run = zone.getTextParagraphs().get(0).getTextRuns().get(0);
+                        String texte = run.getRawText();
+                        // Estimation large (capitales et cursive) : la ligne tient sur la largeur de la cellule.
+                        double largeur = texte.codePointCount(0, texte.length()) * MiseEnFormeFiche.CHASSE_LARGE
+                                * run.getFontSize();
+                        assertTrue(largeur <= cellule.getWidth() + 0.01, "« " + texte + " » trop large : " + largeur);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void laConsigneEtLesCartesParPageSontIgnoreesParLesCartesEtLaListe() throws IOException {
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, List.of(aIllustrer("loup"), aIllustrer("four"))));
+        for (ModeleFiche modele : List.of(ModeleFiche.CARTES, ModeleFiche.LISTE)) {
+            try (XMLSlideShow sans = new XMLSlideShow(new ByteArrayInputStream(ExportPowerPoint.generer(
+                    new ExportPowerPoint.Contenu("t", modele, pages, List.of(EcritureFiche.SCRIPT), false, Map.of(),
+                            List.of(), 4, ""))));
+                    XMLSlideShow avec = new XMLSlideShow(new ByteArrayInputStream(ExportPowerPoint.generer(
+                            new ExportPowerPoint.Contenu("t", modele, pages, List.of(EcritureFiche.SCRIPT), false,
+                                    Map.of(), List.of(), 8, "Colorie."))))) {
+                assertEquals(sans.getSlides().size(), avec.getSlides().size());
+                for (int index = 0; index < sans.getSlides().size(); index++) {
+                    assertEquals(sans.getSlides().get(index).getXmlObject().xmlText(),
+                            avec.getSlides().get(index).getXmlObject().xmlText());
+                }
+            }
+        }
+    }
+
+    private static XMLSlideShow relireActivite(List<PageFicheVue> pages, int cartesParPage,
+            List<EcritureFiche> ecritures, String titre, List<String> credits, Map<UUID, FichierImageVue> fichiers,
+            String consigne) throws IOException {
+        byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(titre, ModeleFiche.ACTIVITE, pages,
+                ecritures, false, fichiers, credits, cartesParPage, consigne));
         return new XMLSlideShow(new ByteArrayInputStream(octets));
     }
 
@@ -440,7 +645,7 @@ class ExportPowerPointTest {
     private static XMLSlideShow relire(List<PageFicheVue> pages, List<EcritureFiche> ecritures, String titre,
             List<String> credits, Map<UUID, FichierImageVue> fichiers, boolean afficherArticle) throws IOException {
         byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(titre, ModeleFiche.CARTES, pages,
-                ecritures, afficherArticle, fichiers, credits));
+                ecritures, afficherArticle, fichiers, credits, 4, ""));
         return new XMLSlideShow(new ByteArrayInputStream(octets));
     }
 }

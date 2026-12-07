@@ -73,9 +73,10 @@ import org.junit.jupiter.api.Test;
  * ne renvoie qu'à partir de l'Epic 6) et le dimensionnement des Images sont couverts sans base par
  * {@code ExportWordTest}. {@code POST /fiches/export-powerpoint} (story 4.4, partie 1) : une ligne de test par ligne de
  * la matrice, avec relecture du .pptx par POI ; la légende « image supprimée », le dimensionnement des Images et l'en-tête
- * EOT des polices sont couverts sans base par {@code ExportPowerPointTest}. Liste illustrée (story 4.5, partie 1) : une
- * ligne de test par ligne de la matrice, avec relecture du .docx et du .pptx par POI ; la mise en page fine de la liste
- * est couverte sans base par {@code ExportWordTest} et {@code ExportPowerPointTest}.
+ * EOT des polices sont couverts sans base par {@code ExportPowerPointTest}. Liste illustrée (story 4.5, partie 1) et
+ * fiche d'activité (story 4.5, partie 3) : une ligne de test par ligne de la matrice, avec relecture du .docx et du
+ * .pptx par POI ; la mise en page fine est couverte sans base par {@code ExportWordTest} et
+ * {@code ExportPowerPointTest}.
  */
 @QuarkusTest
 @TestSecurity(user = FichesResourceTest.CLAIRE)
@@ -1041,6 +1042,182 @@ class FichesResourceTest {
         }
     }
 
+    // --- Story 4.5, partie 3 : fiche d'activité ---
+
+    private static final String CONSIGNE = "Colorie les fruits.";
+
+    @Test
+    void lApercuDActiviteALesPagesDesCartes() {
+        List.of("loup", "four", "ours", "lapin", "chat", "vache").forEach(this::ajouter);
+
+        String activite = apercu("activite", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages", hasSize(2))
+                .body("pages[0].cartes", hasSize(4))
+                .body("pages[1].cartes", hasSize(2))
+                .extract().asString();
+        assertEquals(apercu("cartes", preparation, "saisie", 4, List.of()).statusCode(200).extract().asString(),
+                activite);
+    }
+
+    @Test
+    void lActiviteEnWordDonneParPageLeBandeauDeLaConsignePuisLaGrille() throws IOException {
+        for (int numero = 0; numero < 6; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.png(40 + numero, 30));
+        }
+
+        try (XWPFDocument docx = docx(exporter(WORD, "activite", preparation, 4, List.of(), "Fruits",
+                List.of("script"), CONSIGNE))) {
+            assertEquals("Fruits", docx.getParagraphs().get(0).getText());
+            assertEquals(4, docx.getTables().size());
+            for (int page = 0; page < 2; page++) {
+                XWPFTable bandeau = docx.getTables().get(2 * page);
+                assertEquals(1, bandeau.getRows().size());
+                assertEquals(1, bandeau.getRow(0).getTableCells().size());
+                XWPFTableCell cellule = bandeau.getRow(0).getCell(0);
+                assertTrue(borde(cellule));
+                assertEquals(CONSIGNE, cellule.getText());
+                assertEquals("Andika", cellule.getParagraphs().get(0).getRuns().get(0).getFontFamily());
+            }
+            assertEquals(4, images(docx.getTables().get(1)));
+            assertEquals(2, images(docx.getTables().get(3)));
+            assertEquals(List.of(CONSIGNE, "mot0", "mot1", "mot2", "mot3", CONSIGNE, "mot4", "mot5"), lignes(docx));
+            assertEquals(1, docx.getParagraphs().stream().filter(XWPFParagraph::isPageBreak).count());
+            assertEquals(List.of("Photos : Claire M."), pied(docx));
+        }
+    }
+
+    @Test
+    void uneConsigneAbsenteVideOuBlancheLaisseLeBandeauEncadreEtVide() throws IOException {
+        ajouter("loup");
+
+        for (String consigne : Arrays.asList(null, "", "  \t\n ")) {
+            try (XWPFDocument docx = docx(exporter(WORD, "activite", preparation, 4, List.of(), "t",
+                    List.of("script"), consigne))) {
+                assertEquals(2, docx.getTables().size());
+                XWPFTableCell cellule = docx.getTables().get(0).getRow(0).getCell(0);
+                assertTrue(borde(cellule));
+                assertEquals("", cellule.getText());
+            }
+            try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "activite", preparation, 4, List.of(), "t",
+                    List.of("script"), consigne))) {
+                XSLFSlide page = pptx.getSlides().get(1);
+                XSLFTextBox boite = (XSLFTextBox) page.getShapes().get(0);
+                assertTrue(boite.getLineColor() != null);
+                assertEquals("", boite.getText());
+                assertEquals(List.of("loup"), textesPptx(page));
+            }
+        }
+    }
+
+    @Test
+    void uneConsigneDePlusDeDeuxCentsCaracteresEstRefusee() throws IOException {
+        ajouter("loup");
+
+        for (String route : List.of(WORD, POWERPOINT)) {
+            for (String modele : List.of("activite", "cartes", "liste")) {
+                // La longueur est vérifiée pour tout Modèle, même ceux qui n'écrivent pas la consigne.
+                refus(exporter(route, modele, preparation, 4, List.of(), "t", List.of("script"), "a".repeat(201))
+                        .then(), 400, "requete.invalide");
+            }
+            exporter(route, "activite", preparation, 4, List.of(), "t", List.of("script"),
+                    " " + "a".repeat(200) + " ").then().statusCode(200);
+        }
+        // Contrôles, caractères de format et séparateurs Unicode deviennent des espaces, réduites à une seule.
+        try (XWPFDocument docx = docx(exporter(WORD, "activite", preparation, 4, List.of(), "t", List.of("script"),
+                "​Colorie\r\n\tles  fruits‮\u0007  rouges.\u0085"))) {
+            assertEquals("Colorie les fruits rouges.", docx.getTables().get(0).getRow(0).getCell(0).getText());
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "activite", preparation, 4, List.of(), "t",
+                List.of("script"), "Colorie les​ fruits."))) {
+            assertEquals(List.of("Colorie les fruits.", "loup"), textesPptx(pptx.getSlides().get(1)));
+        }
+    }
+
+    @Test
+    void laConsigneEstSansEffetSurLesCartesEtLaListe() throws IOException {
+        illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null, "Claire M.", null,
+                FichiersDeTest.png(40, 30));
+        ajouter("four");
+
+        for (String modele : List.of("cartes", "liste")) {
+            try (XWPFDocument sans = docx(exporter(WORD, modele, preparation, 2, List.of(), "t", List.of("script"),
+                    null));
+                    XWPFDocument avec = docx(exporter(WORD, modele, preparation, 2, List.of(), "t",
+                            List.of("script"), CONSIGNE))) {
+                assertEquals(sans.getTables().size(), avec.getTables().size());
+                assertEquals(lignes(sans), lignes(avec));
+                assertEquals(texteDuCorps(sans), texteDuCorps(avec));
+                assertFalse(texteDuCorps(avec).contains("Colorie"));
+            }
+            try (XMLSlideShow sans = pptx(exporter(POWERPOINT, modele, preparation, 2, List.of(), "t",
+                    List.of("script"), null));
+                    XMLSlideShow avec = pptx(exporter(POWERPOINT, modele, preparation, 2, List.of(), "t",
+                            List.of("script"), CONSIGNE))) {
+                assertEquals(sans.getSlides().size(), avec.getSlides().size());
+                for (int index = 0; index < sans.getSlides().size(); index++) {
+                    assertEquals(textesPptx(sans.getSlides().get(index)), textesPptx(avec.getSlides().get(index)));
+                }
+            }
+        }
+    }
+
+    @Test
+    void lActiviteEnPowerPointDonneTitreDeuxPagesEtCredits() throws IOException {
+        for (int numero = 0; numero < 7; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.png(40 + numero, 30));
+        }
+
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "activite", preparation, 6, List.of(), "Fruits",
+                List.of("script"), CONSIGNE))) {
+            List<XSLFSlide> diapositives = pptx.getSlides();
+            assertEquals(4, diapositives.size());
+            assertEquals(List.of("Fruits"), textesPptx(diapositives.get(0)));
+            assertEquals(List.of(CONSIGNE, "mot0", "mot1", "mot2", "mot3", "mot4", "mot5"),
+                    textesPptx(diapositives.get(1)));
+            assertEquals(6, imagesPptx(diapositives.get(1)));
+            assertEquals(List.of(CONSIGNE, "mot6"), textesPptx(diapositives.get(2)));
+            assertEquals(1, imagesPptx(diapositives.get(2)));
+            assertEquals(List.of("Photos : Claire M."), creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void sansTitreNiMotLActiviteEnPowerPointNaQueLesCredits() throws IOException {
+        String loup = ajouter("loup");
+
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "activite", preparation, 6, List.of(loup), "",
+                List.of("script"), CONSIGNE))) {
+            assertEquals(1, pptx.getSlides().size());
+            assertEquals(List.of("Crédits", "Aucune mention."), textesPptx(pptx.getSlides().get(0)));
+        }
+    }
+
+    @Test
+    void leModeleActiviteAccentueEstRefuse() {
+        ajouter("loup");
+
+        refus(apercu("activité", preparation, "saisie", 4, List.of()), 400, "requete.invalide");
+        for (String route : List.of(WORD, POWERPOINT)) {
+            refus(exporter(route, "activité", preparation, 4, List.of(), "t", List.of("script"), CONSIGNE).then(),
+                    400, "requete.invalide");
+        }
+    }
+
+    /** Texte des paragraphes et des tableaux du corps, dans l'ordre du document. */
+    private static String texteDuCorps(XWPFDocument docx) {
+        StringBuilder texte = new StringBuilder();
+        docx.getBodyElements().forEach(element -> {
+            if (element instanceof XWPFParagraph paragraphe) {
+                texte.append(paragraphe.getText()).append('\n');
+            } else if (element instanceof XWPFTable tableau) {
+                texte.append(tableau.getText()).append('\n');
+            }
+        });
+        return texte.toString();
+    }
+
     private static long imagesPptx(XSLFSlide diapositive) {
         return diapositive.getShapes().stream().filter(XSLFPictureShape.class::isInstance).count();
     }
@@ -1068,6 +1245,24 @@ class FichesResourceTest {
     private static Response exporter(String route, String modele, UUID preparationId, String tri,
             Integer cartesParPage, List<String> motsExclus, String titre, List<String> ecritures,
             boolean afficherArticle) {
+        return given().contentType(ContentType.JSON)
+                .body(corps(modele, preparationId, tri, cartesParPage, motsExclus, titre, ecritures, afficherArticle))
+                .when().post(route);
+    }
+
+    /** Export par cette route avec ce Modèle et cette consigne ({@code null} : champ {@code consigne} absent). */
+    private static Response exporter(String route, String modele, UUID preparationId, Integer cartesParPage,
+            List<String> motsExclus, String titre, List<String> ecritures, String consigne) {
+        Map<String, Object> corps = corps(modele, preparationId, "saisie", cartesParPage, motsExclus, titre,
+                ecritures, false);
+        if (consigne != null) {
+            corps.put("consigne", consigne);
+        }
+        return given().contentType(ContentType.JSON).body(corps).when().post(route);
+    }
+
+    private static Map<String, Object> corps(String modele, UUID preparationId, String tri, Integer cartesParPage,
+            List<String> motsExclus, String titre, List<String> ecritures, boolean afficherArticle) {
         Map<String, Object> corps = new HashMap<>();
         if (modele != null) {
             corps.put("modele", modele);
@@ -1079,8 +1274,7 @@ class FichesResourceTest {
         corps.put("titre", titre);
         corps.put("ecritures", ecritures);
         corps.put("afficherArticle", afficherArticle);
-        return given().contentType(ContentType.JSON).body(corps)
-                .when().post(route);
+        return corps;
     }
 
     private static XMLSlideShow pptx(Response reponse) throws IOException {

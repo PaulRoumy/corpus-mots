@@ -175,6 +175,33 @@ class FichesTest {
         assertEquals(Optional.of(ModeleFiche.LISTE), ModeleFiche.deValeur("liste"));
     }
 
+    @Test
+    void laFicheDActiviteALesPagesDesCartes() {
+        List<MotPreparationVue> six = IntStream.rangeClosed(1, 6)
+                .mapToObj(ordre -> mot("mot" + ordre, ordre, "nom", image())).toList();
+
+        ApercuFicheVue activite = Fiches.composer("t", six, TriFiche.SAISIE, ModeleFiche.ACTIVITE, 4, List.of());
+
+        assertEquals(List.of(4, 2), activite.pages().stream().map(page -> page.cartes().size()).toList());
+        for (int parPage : List.of(1, 2, 4, 6, 8)) {
+            ApercuFicheVue cartes = Fiches.composer("t", six, TriFiche.SAISIE, ModeleFiche.CARTES, parPage, List.of());
+            ApercuFicheVue fiche = Fiches.composer("t", six, TriFiche.SAISIE, ModeleFiche.ACTIVITE, parPage,
+                    List.of());
+            assertEquals(cartes.pages(), fiche.pages());
+        }
+        assertEquals(Optional.of(ModeleFiche.ACTIVITE), ModeleFiche.deValeur("activite"));
+        assertEquals("activite", ModeleFiche.ACTIVITE.valeur());
+        assertEquals(Optional.empty(), ModeleFiche.deValeur("activité"));
+    }
+
+    @Test
+    void laConsigneNettoyeeTientSurUneLigneSansControleNiFormat() {
+        assertEquals("Colorie les fruits rouges.",
+                Fiches.nettoyerConsigne("​Colorie\r\n\tles  fruits‮\u0007  rouges.\u0085"));
+        assertEquals("", Fiches.nettoyerConsigne(" \t​ "));
+        assertEquals("Colorie les fruits.", Fiches.nettoyerConsigne("Colorie les fruits."));
+    }
+
     // --- Outils ---
 
     private static List<String> formes(ApercuFicheVue fiche) {

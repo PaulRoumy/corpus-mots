@@ -94,13 +94,15 @@ components:
           - categorie
         modele:
           type: string
-          description: "Modèle : cartes (une Image grande par carte, le Mot dessous)\
-            \ ou liste illustrée (une ligne par Mot, 8 par page, Image à gauche et\
-            \ Écritures à droite) ; absent : cartes"
+          description: "Modèle : cartes (une Image grande par carte, le Mot dessous),\
+            \ liste illustrée (une ligne par Mot, 8 par page, Image à gauche et É\
+            critures à droite) ou fiche d'activité (sur chaque page, un bandeau encadré\
+            \ qui porte la consigne, puis les cartes en grille) ; absent : cartes"
           default: cartes
           enum:
           - cartes
           - liste
+          - activite
         cartesParPage:
           type: integer
           format: int32
@@ -785,13 +787,15 @@ components:
           - categorie
         modele:
           type: string
-          description: "Modèle : cartes (une Image grande par carte, le Mot dessous)\
-            \ ou liste illustrée (une ligne par Mot, 8 par page, Image à gauche et\
-            \ Écritures à droite) ; absent : cartes"
+          description: "Modèle : cartes (une Image grande par carte, le Mot dessous),\
+            \ liste illustrée (une ligne par Mot, 8 par page, Image à gauche et É\
+            critures à droite) ou fiche d'activité (sur chaque page, un bandeau encadré\
+            \ qui porte la consigne, puis les cartes en grille) ; absent : cartes"
           default: cartes
           enum:
           - cartes
           - liste
+          - activite
         cartesParPage:
           type: integer
           format: int32
@@ -822,6 +826,16 @@ components:
         afficherArticle:
           type: boolean
           description: Vrai pour écrire l'article connu du Mot devant sa forme
+        consigne:
+          type:
+          - string
+          - "null"
+          maxLength: 200
+          description: "Consigne écrite dans le bandeau encadré en tête de chaque\
+            \ page de la fiche d'activité, caractères de contrôle, de format et sauts\
+            \ de ligne remplacés par des espaces, espaces consécutives réduites ;\
+            \ vide ou null : bandeau vide. 200 caractères au plus, vérifié pour tout\
+            \ Modèle ; les autres Modèles ne l'écrivent pas"
     FicheImageDto:
       type: object
       required:
@@ -2193,9 +2207,9 @@ paths:
       - Enseignants Resource
   /api/fiches/apercu:
     post:
-      summary: "Aperçu d'une Fiche (cartes ou liste illustrée) depuis une Préparation\
-        \ de l'enseignant connecté : mêmes cartes, même ordre, mêmes pages et mêmes\
-        \ crédits que les exports ; rien n'est stocké"
+      summary: "Aperçu d'une Fiche (cartes, liste illustrée ou fiche d'activité) depuis\
+        \ une Préparation de l'enseignant connecté : mêmes cartes, même ordre, mê\
+        mes pages et mêmes crédits que les exports ; rien n'est stocké"
       operationId: apercuFiche
       requestBody:
         required: true
@@ -2216,9 +2230,10 @@ paths:
       - Fiches Resource
   /api/fiches/export-powerpoint:
     post:
-      summary: "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche (cartes ou liste\
-        \ illustrée) depuis une Préparation de l'enseignant connecté : une diapositive\
-        \ de titre, une carte (ou une page de liste illustrée) par diapositive, une\
+      summary: "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche (cartes, liste\
+        \ illustrée ou fiche d'activité) depuis une Préparation de l'enseignant connecté\
+        \ : une diapositive de titre, une carte par diapositive (une page par diapositive\
+        \ pour la liste illustrée et la fiche d'activité, la consigne en haut), une\
         \ diapositive finale de crédits, polices intégrées ; généré à la demande,\
         \ jamais stocké"
       operationId: exporterFichePowerPoint
@@ -2242,10 +2257,10 @@ paths:
       - Fiches Resource
   /api/fiches/export-word:
     post:
-      summary: "Export Word (.docx éditable) d'une Fiche (cartes ou liste illustré\
-        e) depuis une Préparation de l'enseignant connecté : la composition de l'Aperç\
-        u, polices intégrées, crédits en pied de page ; généré à la demande, jamais\
-        \ stocké"
+      summary: "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée\
+        \ ou fiche d'activité) depuis une Préparation de l'enseignant connecté : la\
+        \ composition de l'Aperçu, polices intégrées, crédits en pied de page ; gé\
+        néré à la demande, jamais stocké"
       operationId: exporterFicheWord
       requestBody:
         required: true

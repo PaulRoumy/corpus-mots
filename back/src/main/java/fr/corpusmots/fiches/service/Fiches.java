@@ -31,10 +31,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Fiches de cartes (story 4.1) et listes illustrées (story 4.5) : le calcul unique de la composition d'une Fiche, que
- * reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Rien n'est stocké. La Préparation et ses Mots sont lus par
- * {@link PreparationsService} (AD-1), qui répond {@code 404 ressource.introuvable} pour la Préparation d'un collègue ;
- * les Images arrivent telles que {@code vocabulaire} les montre à l'enseignant courant, sans autre filtre ici (AD-2).
+ * Fiches de cartes (story 4.1), listes illustrées et fiches d'activité (story 4.5) : le calcul unique de la
+ * composition d'une Fiche, que reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Rien n'est stocké. La Préparation
+ * et ses Mots sont lus par {@link PreparationsService} (AD-1), qui répond {@code 404 ressource.introuvable} pour la
+ * Préparation d'un collègue ; les Images arrivent telles que {@code vocabulaire} les montre à l'enseignant courant,
+ * sans autre filtre ici (AD-2).
  */
 @ApplicationScoped
 public class Fiches {
@@ -52,6 +53,9 @@ public class Fiches {
 
     /** Longueur maximale du titre d'une Fiche exportée. */
     static final int LONGUEUR_MAX_TITRE = 200;
+
+    /** Longueur maximale de la consigne d'une fiche d'activité. */
+    static final int LONGUEUR_MAX_CONSIGNE = 200;
 
     /** Nom du fichier exporté quand le titre est vide ou n'a aucun caractère permis. */
     static final String NOM_PAR_DEFAUT = "fiche";
@@ -75,9 +79,11 @@ public class Fiches {
     EnseignantCourant enseignantCourant;
 
     /**
-     * Aperçu de la Fiche (cartes ou liste illustrée) de la Préparation {@code commande.preparationId()} de l'enseignant
-     * courant. Un Modèle {@code null} vaut {@link ModeleFiche#CARTES} ; une valeur inconnue est refusée en amont par la
-     * ressource ({@code 400 requete.invalide}). Dans une liste illustrée, chaque ligne est une carte de l'Aperçu.
+     * Aperçu de la Fiche (cartes, liste illustrée ou fiche d'activité) de la Préparation
+     * {@code commande.preparationId()} de l'enseignant courant. Un Modèle {@code null} vaut
+     * {@link ModeleFiche#CARTES} ; une valeur inconnue est refusée en amont par la ressource
+     * ({@code 400 requete.invalide}). Dans une liste illustrée, chaque ligne est une carte de l'Aperçu ; une fiche
+     * d'activité a les pages des cartes.
      *
      * @throws ErreurMetier {@code 400 requete.invalide} si la Préparation ou le tri manquent, ou si le nombre de
      *         cartes par page n'est pas 1, 2, 4, 6 ou 8 ; {@code 404 ressource.introuvable} si la Préparation n'existe
@@ -94,28 +100,32 @@ public class Fiches {
     }
 
     /**
-     * Export Word de la Fiche, cartes (story 4.3) ou liste illustrée (story 4.5) : la composition de l'Aperçu
-     * ({@link #apercu}, mêmes cartes, même ordre, mêmes pages et mêmes crédits), écrite en .docx par {@link ExportWord},
-     * une grille de cartes ou un tableau de liste par page, en une requête et sans rien stocker (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx
-     * ne tient aucune connexion. Les fichiers des Images ne sont lus que par {@link FichiersImages#lire} en taille
-     * {@code GRANDE} ; un fichier illisible donne un cadre vide sans légende.
+     * Export Word de la Fiche, cartes (story 4.3), liste illustrée ou fiche d'activité (story 4.5) : la composition de
+     * l'Aperçu ({@link #apercu}, mêmes cartes, même ordre, mêmes pages et mêmes crédits), écrite en .docx par
+     * {@link ExportWord}, une grille de cartes, un tableau de liste, ou le bandeau de la consigne puis une grille de
+     * cartes par page, en une requête et sans rien stocker (AD-12). Sans transaction propre : l'Aperçu et chaque
+     * lecture de fichier ont la leur, et la génération du .docx ne tient aucune connexion. Les fichiers des Images ne
+     * sont lus que par {@link FichiersImages#lire} en taille {@code GRANDE} ; un fichier illisible donne un cadre vide
+     * sans légende.
      *
      * @throws ErreurMetier les refus de {@link #apercu} ; {@code 400 requete.invalide} si les Écritures ou
-     *         l'affichage de l'article manquent, ou si le titre dépasse {@value #LONGUEUR_MAX_TITRE} caractères
+     *         l'affichage de l'article manquent, si le titre dépasse {@value #LONGUEUR_MAX_TITRE} caractères, ou si la
+     *         consigne dépasse {@value #LONGUEUR_MAX_CONSIGNE} caractères (quel que soit le Modèle)
      */
     public FichierFicheVue exporterWord(ExportFicheCommande commande) {
         Export export = preparerExport(commande);
         byte[] octets = ExportWord.generer(new ExportWord.Contenu(export.titre(), commande.reglages().modele(),
                 export.fiche().pages(), commande.reglages().cartesParPage(), export.ecritures(),
-                commande.afficherArticle(), export.fichiers(), export.fiche().credits()));
+                commande.afficherArticle(), export.fichiers(), export.fiche().credits(), export.consigne()));
         return new FichierFicheVue(nomFichier(export.titre()) + ".docx", FichierFicheVue.TYPE_DOCX, octets);
     }
 
     /**
-     * Export PowerPoint de la Fiche (story 4.4, liste illustrée en 4.5) : la composition de l'Aperçu (mêmes cartes, même ordre, mêmes
-     * crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte par diapositive pour le Modèle « cartes », une
-     * page par diapositive pour la liste illustrée (story 4.5) ; mêmes validations, mêmes refus et même lecture des
-     * fichiers que {@link #exporterWord}. Le nombre de cartes par page est validé mais sans effet.
+     * Export PowerPoint de la Fiche (story 4.4, liste illustrée et fiche d'activité en 4.5) : la composition de
+     * l'Aperçu (mêmes cartes, même ordre, mêmes crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte par
+     * diapositive pour le Modèle « cartes », une page par diapositive pour la liste illustrée et la fiche d'activité ;
+     * mêmes validations, mêmes refus et même lecture des fichiers que {@link #exporterWord}. Le nombre de cartes par
+     * page est validé, mais ne compte que pour la fiche d'activité (grille de chaque diapositive).
      *
      * @throws ErreurMetier les refus de {@link #exporterWord}
      */
@@ -123,13 +133,16 @@ public class Fiches {
         Export export = preparerExport(commande);
         byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(export.titre(),
                 commande.reglages().modele(), export.fiche().pages(), export.ecritures(), commande.afficherArticle(),
-                export.fichiers(), export.fiche().credits()));
+                export.fichiers(), export.fiche().credits(), commande.reglages().cartesParPage(), export.consigne()));
         return new FichierFicheVue(nomFichier(export.titre()) + ".pptx", FichierFicheVue.TYPE_PPTX, octets);
     }
 
-    /** Ce que les deux exports écrivent : le titre nettoyé, l'Aperçu, les Écritures ordonnées et les fichiers lus. */
+    /**
+     * Ce que les deux exports écrivent : le titre nettoyé, l'Aperçu, les Écritures ordonnées, les fichiers lus et la
+     * consigne nettoyée ({@link #nettoyerConsigne}, vide si absente).
+     */
     private record Export(String titre, ApercuFicheVue fiche, List<EcritureFiche> ecritures,
-            Map<UUID, FichierImageVue> fichiers) {
+            Map<UUID, FichierImageVue> fichiers, String consigne) {
     }
 
     /** Validations communes aux exports, puis l'Aperçu et la lecture des fichiers {@code GRANDE} de ses cartes. */
@@ -149,12 +162,28 @@ public class Fiches {
             throw new ErreurMetier(400, CODE_REQUETE_INVALIDE,
                     "Le titre dépasse " + LONGUEUR_MAX_TITRE + " caractères");
         }
+        String consigne = commande.consigne() == null ? "" : commande.consigne().strip();
+        if (consigne.codePointCount(0, consigne.length()) > LONGUEUR_MAX_CONSIGNE) {
+            throw new ErreurMetier(400, CODE_REQUETE_INVALIDE,
+                    "La consigne dépasse " + LONGUEUR_MAX_CONSIGNE + " caractères");
+        }
         ApercuFicheVue fiche = apercu(commande.reglages());
         Map<UUID, FichierImageVue> fichiers = new HashMap<>();
         UUID enseignantId = enseignantCourant.id();
         imagesDesCartes(fiche).forEach(imageId -> fichiersImages.lire(imageId, enseignantId, UsageFichierImage.GRANDE)
                 .ifPresent(fichier -> fichiers.put(imageId, fichier)));
-        return new Export(titre, fiche, EcrituresFiche.ordonnees(commande.ecritures()), fichiers);
+        return new Export(titre, fiche, EcrituresFiche.ordonnees(commande.ecritures()), fichiers,
+                nettoyerConsigne(consigne));
+    }
+
+    /**
+     * Consigne sur une ligne : caractères de contrôle C0 et C1 (sauts de ligne, tabulations, U+0085…), de format
+     * (U+200B, U+202E…) et
+     * séparateurs de ligne ou de paragraphe Unicode remplacés par une espace, espaces consécutives réduites à une
+     * seule, ni espace en tête ni en fin.
+     */
+    static String nettoyerConsigne(String consigne) {
+        return consigne.replaceAll("[\\p{Cc}\\p{Cf}\\u2028\\u2029]", " ").replaceAll("\\s+", " ").strip();
     }
 
     /**
@@ -211,7 +240,8 @@ public class Fiches {
 
     /**
      * Composition de la Fiche : exclut les Mots {@code exclus} (identifiants inconnus ou nuls ignorés), trie les autres,
-     * transforme chacun en carte et découpe en pages de {@code cartesParPage} cartes pour le Modèle « cartes », de
+     * transforme chacun en carte et découpe en pages de {@code cartesParPage} cartes pour les Modèles « cartes » et
+     * « fiche d'activité », de
      * {@value #LIGNES_PAR_PAGE_LISTE} cartes (une par ligne) pour la liste illustrée. Seules les cartes retenues
      * comptent dans {@code nombreImagesSupprimees}.
      *
