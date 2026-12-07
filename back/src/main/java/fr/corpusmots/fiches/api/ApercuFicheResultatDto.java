@@ -5,8 +5,8 @@ import java.util.List;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
- * Aperçu d'une Fiche, cartes ou liste illustrée (une carte par ligne) : même composition que les exports, rien n'est
- * stocké.
+ * Aperçu d'une Fiche, cartes, liste illustrée ou planche de catégorisation (une carte par ligne ou par rangée), ou
+ * fiche d'activité : même composition que les exports, rien n'est stocké.
  */
 public record ApercuFicheResultatDto(
         @Schema(required = true, description = "Titre prérempli : le titre de l'Album") String titre,
@@ -14,11 +14,13 @@ public record ApercuFicheResultatDto(
         List<MotFicheDto> mots,
         @Schema(required = true, description = "Pages de la Fiche ; vide si aucun Mot n'est retenu")
         List<PageFicheDto> pages,
-        @Schema(required = true, description = "Nombre de cartes (ou de lignes de liste illustrée) dont l'Image"
-                + " est supprimée, en cadre vide")
+        @Schema(required = true, description = "Nombre de cartes (ou de lignes de liste illustrée, ou de rangées de"
+                + " planche) dont l'Image liée est supprimée, en cadre vide ; dans une planche, une Image liée"
+                + " supprimée est comptée même quand d'autres Images remplissent sa rangée")
         int nombreImagesSupprimees,
-        @Schema(required = true, description = "Mentions de crédits des Images des cartes (ou lignes) retenues,"
-                + " dans l'ordre d'affichage ; les mêmes que le pied de page de l'export Word")
+        @Schema(required = true, description = "Mentions de crédits des Images des cartes (ou lignes, ou rangées)"
+                + " retenues, autres Images d'une planche comprises, dans l'ordre d'affichage ; les mêmes que le pied"
+                + " de page de l'export Word")
         List<String> credits) {
 
     static ApercuFicheResultatDto de(ApercuFicheVue vue) {

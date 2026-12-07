@@ -15,6 +15,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,7 +35,7 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.STVerticalJc;
 
 /**
  * Export Word sans base (stories 4.3 et 4.5) : cadre vide légendé, mise en page A4, masquage des polices, liste
- * illustrée et fiche d'activité.
+ * illustrée, fiche d'activité et planche de catégorisation.
  */
 class ExportWordTest {
 
@@ -474,6 +475,174 @@ class ExportWordTest {
                 assertFalse(avec.getDocument().getBody().xmlText().contains("Colorie"));
             }
         }
+    }
+
+    // --- Story 4.5, partie 5 : planche de catégorisation ---
+
+    @Test
+    void laPlancheDonneParPageUnTableauDeRangeesMotPuisQuatreImagesSansTexte() throws IOException {
+        CarteFicheVue loup = carteDePlanche("loup", 4);
+        CarteFicheVue four = carteDePlanche("four", 2);
+        CarteFicheVue ours = carteDePlanche("ours", 1);
+        CarteFicheVue lapin = new CarteFicheVue(UUID.randomUUID(), "lapin", null, null, CadreVideFiche.A_ILLUSTRER);
+        CarteFicheVue chat = new CarteFicheVue(UUID.randomUUID(), "chat", null, null, CadreVideFiche.IMAGE_SUPPRIMEE);
+        CarteFicheVue vache = carteDePlanche("vache", 3);
+        Map<UUID, FichierImageVue> fichiers = fichiersDe(List.of(loup, four, ours, vache));
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, List.of(loup, four, ours, lapin)),
+                new PageFicheVue(2, List.of(chat, vache)));
+
+        try (XWPFDocument docx = relirePlanche(pages, List.of(EcritureFiche.SCRIPT, EcritureFiche.CURSIVE), "Titre",
+                List.of("Photos : Claire M.", "Pictogrammes : Sergio Palao."), fichiers)) {
+            assertEquals("Titre", docx.getParagraphs().get(0).getText());
+            assertEquals(2, docx.getTables().size());
+            XWPFTable premier = docx.getTables().get(0);
+            assertEquals(4, premier.getRows().size());
+            assertEquals(2, docx.getTables().get(1).getRows().size());
+            assertTrue(premier.getRows().stream().allMatch(rangee -> rangee.getTableCells().size() == 5));
+            // Colonne du Mot : 25 % de la largeur des cellules ; 4 colonnes d'Image de même largeur.
+            var grille = premier.getCTTbl().getTblGrid();
+            double mot = new BigInteger(grille.getGridColArray(0).getW().toString()).doubleValue();
+            double total = mot;
+            for (int colonne = 1; colonne < 5; colonne++) {
+                assertEquals(grille.getGridColArray(1).getW().toString(), grille.getGridColArray(colonne).getW()
+                        .toString());
+                total += new BigInteger(grille.getGridColArray(colonne).getW().toString()).doubleValue();
+            }
+            assertEquals(0.25, mot / total, 0.01);
+            XWPFTableCell ecritures = premier.getRow(0).getCell(0);
+            assertEquals(List.of("loup", "loup"), ecritures.getParagraphs().stream().map(XWPFParagraph::getText)
+                    .toList());
+            assertTrue(ecritures.getParagraphs().stream()
+                    .allMatch(paragraphe -> paragraphe.getAlignment() == ParagraphAlignment.LEFT));
+            // Rangée complète : 4 Images, aucun texte sous elles.
+            for (int colonne = 1; colonne < 5; colonne++) {
+                XWPFTableCell cellule = premier.getRow(0).getCell(colonne);
+                assertEquals("", cellule.getText());
+                assertEquals(1, dessins(cellule), "colonne " + colonne);
+                assertEquals(1, cellule.getParagraphs().size());
+            }
+            // Rangée de 2 Images : les cellules suivantes restent vides, sans cadre.
+            assertEquals(1, dessins(premier.getRow(1).getCell(2)));
+            assertEquals(0, dessins(premier.getRow(1).getCell(3)));
+            assertFalse(borde(premier.getRow(1).getCell(3)));
+            // Rangée sans Image : le cadre vide habituel dans la première cellule d'Image.
+            XWPFTableCell aIllustrer = premier.getRow(3).getCell(1);
+            assertTrue(borde(aIllustrer));
+            assertEquals("", aIllustrer.getText());
+            assertFalse(borde(premier.getRow(3).getCell(2)));
+            XWPFTableCell supprimee = docx.getTables().get(1).getRow(0).getCell(1);
+            assertTrue(borde(supprimee));
+            assertEquals("image supprimée", supprimee.getText());
+            assertEquals("Photos : Claire M.\nPictogrammes : Sergio Palao.",
+                    docx.getFooterList().get(0).getText().strip());
+        }
+    }
+
+    @Test
+    void chaquePageDePlancheResteUnePageAvecQuatreRangeesDeQuatreImages() throws IOException {
+        String titre = "Un titre très long ".repeat(11).substring(0, 200);
+        List<CarteFicheVue> quatre = new ArrayList<>();
+        for (int numero = 1; numero <= 4; numero++) {
+            quatre.add(carteDePlanche("mot" + numero, 4));
+        }
+        Map<UUID, FichierImageVue> fichiers = fichiersDe(quatre);
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, quatre), new PageFicheVue(2, quatre));
+        List<String> credits = List.of("Photos : Claire M.", "Pictogrammes : Sergio Palao.");
+        List<EcritureFiche> ecritures = List.of(EcritureFiche.CAPITALES, EcritureFiche.SCRIPT, EcritureFiche.CURSIVE,
+                EcritureFiche.ARIAL);
+
+        try (XWPFDocument docx = relirePlanche(pages, ecritures, titre, credits, fichiers)) {
+            assertEquals(2, docx.getTables().size());
+            XWPFTable tableau = docx.getTables().get(0);
+            int hauteurTableau = tableau.getRows().stream().mapToInt(XWPFTableRow::getHeight).sum()
+                    + (tableau.getRows().size() + 1) * 2 * ExportWord.ESPACEMENT_CELLULES;
+            int total = ExportWord.reserveTitre(titre) + hauteurTableau;
+            assertTrue(total <= ExportWord.HAUTEUR_UTILE - ExportWord.reservePied(credits), "page de " + total);
+            for (XWPFTableRow rangee : tableau.getRows()) {
+                // Les lignes d'Écriture tiennent dans la rangée, à une seule taille.
+                List<Double> tailles = rangee.getCell(0).getParagraphs().stream()
+                        .map(paragraphe -> paragraphe.getRuns().get(0).getFontSizeAsDouble()).toList();
+                assertEquals(1, tailles.stream().distinct().count());
+                double taille = tailles.get(0);
+                assertTrue(taille >= ExportWord.TAILLE_LIGNE_MIN && taille <= ExportWord.TAILLE_LIGNE);
+                assertTrue(4 * taille * ExportWord.INTERLIGNE * 20 < rangee.getHeight(), "lignes " + taille);
+                // Chaque Image tient dans sa rangée et dans sa colonne (1 twip = 635 EMU).
+                long colonne = new BigInteger(tableau.getCTTbl().getTblGrid().getGridColArray(1).getW().toString())
+                        .longValue() * 635L;
+                for (int index = 1; index < 5; index++) {
+                    CTPositiveSize2D etendue = etendue(rangee.getCell(index));
+                    assertTrue(etendue.getCy() < rangee.getHeight() * 635L, "hauteur " + etendue.getCy());
+                    assertTrue(etendue.getCx() < colonne, "largeur " + etendue.getCx());
+                    assertEquals(etendue.getCx(), etendue.getCy());
+                }
+            }
+        }
+    }
+
+    @Test
+    void sansImageLieeLaRangeeDePlancheMontreSesAutresImagesSansCadreVide() throws IOException {
+        CarteFicheVue four = new CarteFicheVue(UUID.randomUUID(), "four", null, null, CadreVideFiche.A_ILLUSTRER,
+                List.of(imageDeTest(), imageDeTest()));
+
+        try (XWPFDocument docx = relirePlanche(List.of(new PageFicheVue(1, List.of(four))),
+                List.of(EcritureFiche.SCRIPT), "t", List.of(), fichiersDe(List.of(four)))) {
+            XWPFTableRow rangee = docx.getTables().get(0).getRow(0);
+            assertEquals(1, dessins(rangee.getCell(1)));
+            assertEquals(1, dessins(rangee.getCell(2)));
+            assertEquals(0, dessins(rangee.getCell(3)));
+            for (int colonne = 1; colonne < 5; colonne++) {
+                assertFalse(borde(rangee.getCell(colonne)), "colonne " + colonne);
+                assertEquals("", rangee.getCell(colonne).getText());
+            }
+        }
+    }
+
+    @Test
+    void sansTexteLaPlancheGardeSesCinqColonnesEtLaColonneDuMotResteVide() throws IOException {
+        CarteFicheVue loup = carteDePlanche("loup", 3);
+
+        try (XWPFDocument docx = relirePlanche(List.of(new PageFicheVue(1, List.of(loup))), List.of(), "",
+                List.of(), fichiersDe(List.of(loup)))) {
+            XWPFTableRow rangee = docx.getTables().get(0).getRow(0);
+            assertEquals(5, rangee.getTableCells().size());
+            assertEquals("", rangee.getCell(0).getText());
+            assertEquals(STVerticalJc.CENTER, rangee.getCell(0).getCTTc().getTcPr().getVAlign().getVal());
+            assertEquals(3, dessins(rangee.getCell(1)) + dessins(rangee.getCell(2)) + dessins(rangee.getCell(3)));
+            assertEquals("", docx.getTables().get(0).getText().strip());
+        }
+    }
+
+    private static XWPFDocument relirePlanche(List<PageFicheVue> pages, List<EcritureFiche> ecritures, String titre,
+            List<String> credits, Map<UUID, FichierImageVue> fichiers) throws IOException {
+        byte[] octets = ExportWord.generer(new ExportWord.Contenu(titre, ModeleFiche.PLANCHE, pages, 8, ecritures,
+                false, fichiers, credits, ""));
+        return new XWPFDocument(new ByteArrayInputStream(octets));
+    }
+
+    /** Carte de planche de {@code nombre} Images (1 à 4) : la liée puis les autres. */
+    static CarteFicheVue carteDePlanche(String forme, int nombre) {
+        List<ImageVue> autres = new ArrayList<>();
+        for (int index = 1; index < nombre; index++) {
+            autres.add(imageDeTest());
+        }
+        return new CarteFicheVue(UUID.randomUUID(), forme, null, imageDeTest(), null, autres);
+    }
+
+    static Map<UUID, FichierImageVue> fichiersDe(List<CarteFicheVue> cartes) {
+        Map<UUID, FichierImageVue> fichiers = new HashMap<>();
+        cartes.forEach(carte -> carte.imagesRangee().forEach(image -> fichiers.put(image.id(),
+                new FichierImageVue(FichiersDeTest.jpeg(800, 800), "image/jpeg", 1))));
+        return fichiers;
+    }
+
+    private static ImageVue imageDeTest() {
+        return new ImageVue(UUID.randomUUID(), UUID.randomUUID(), EtatImage.VERSEE, null, true,
+                TypeImage.IMAGE_LIBRE, false, null);
+    }
+
+    private static long dessins(XWPFTableCell cellule) {
+        return cellule.getParagraphs().stream().flatMap(paragraphe -> paragraphe.getRuns().stream())
+                .filter(run -> run.getCTR().sizeOfDrawingArray() > 0).count();
     }
 
     private static XWPFDocument relireActivite(List<PageFicheVue> pages, int cartesParPage,

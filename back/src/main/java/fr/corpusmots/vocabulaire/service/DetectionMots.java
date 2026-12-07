@@ -19,6 +19,7 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.text.Collator;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -270,6 +271,36 @@ public class DetectionMots {
                             imageDetectee(image, enseignant, albums, sensParId, dejaUtilisees));
                 })
                 .toList();
+    }
+
+    /**
+     * Images {@link VisibiliteImages#proposable proposables} à l'enseignant courant de chacun des Sens {@code sensIds},
+     * classées comme la détection (FR-9) pour une Préparation de l'Album {@code albumId} et de la Section
+     * {@code section}, {@code max} au plus par Sens (planche de catégorisation, story 4.5) : une seule lecture pour tous
+     * les Sens. Un Sens sans Image proposable est absent de la table. Lecture seule ; Map vide sans enseignant, sans
+     * Sens ou si {@code max} n'est pas positif.
+     */
+    @Transactional
+    public Map<UUID, List<ImageVue>> imagesProposablesParSens(Collection<UUID> sensIds, UUID albumId,
+            Section section, int max) {
+        UUID enseignant = enseignantCourant.id();
+        Set<UUID> ids = sensIds == null ? Set.of()
+                : sensIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        if (enseignant == null || ids.isEmpty() || max <= 0) {
+            return Map.of();
+        }
+        List<Image> proposables = images.deSensAvecSections(ids).stream()
+                .filter(image -> visibilite.proposable(image, enseignant))
+                .toList();
+        if (proposables.isEmpty()) {
+            return Map.of();
+        }
+        Comparator<Image> classement = classement(section,
+                liens.lieesHorsAlbum(proposables.stream().map(Image::id).toList(), albumId), enseignant);
+        return proposables.stream()
+                .collect(Collectors.groupingBy(Image::sensId, Collectors.collectingAndThen(Collectors.toList(),
+                        duSens -> duSens.stream().sorted(classement).limit(max)
+                                .map(image -> Images.vue(image, enseignant, visibilite)).toList())));
     }
 
     /**

@@ -41,7 +41,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Export PowerPoint sans base (stories 4.4 et 4.5) : diapositives 16:9, cadre vide légendé, Images, polices EOT
- * intégrées, liste illustrée et fiche d'activité.
+ * intégrées, liste illustrée, fiche d'activité et planche de catégorisation.
  */
 class ExportPowerPointTest {
 
@@ -576,6 +576,138 @@ class ExportPowerPointTest {
                 }
             }
         }
+    }
+
+    // --- Story 4.5, partie 5 : planche de catégorisation ---
+
+    @Test
+    void laPlancheDonneTitrePuisUneDiapositiveDeRangeesParPagePuisCredits() throws IOException {
+        List<CarteFicheVue> six = new ArrayList<>();
+        for (int numero = 1; numero <= 5; numero++) {
+            six.add(ExportWordTest.carteDePlanche("mot" + numero, numero == 2 ? 2 : 4));
+        }
+        six.add(new CarteFicheVue(UUID.randomUUID(), "chat", null, null, CadreVideFiche.IMAGE_SUPPRIMEE));
+        Map<UUID, FichierImageVue> fichiers = ExportWordTest.fichiersDe(six);
+        List<PageFicheVue> pages = List.of(new PageFicheVue(1, six.subList(0, 4)),
+                new PageFicheVue(2, six.subList(4, 6)));
+
+        try (XMLSlideShow pptx = relirePlanche(pages, List.of(EcritureFiche.SCRIPT), "Le loup",
+                List.of("Photos : Claire M."), fichiers)) {
+            assertEquals(4, pptx.getSlides().size());
+            assertEquals(List.of("Le loup"), textes(pptx.getSlides().get(0)));
+            XSLFSlide premiere = pptx.getSlides().get(1);
+            assertEquals(List.of("mot1", "mot2", "mot3", "mot4"), textes(premiere));
+            assertEquals(4 + 2 + 4 + 4, premiere.getShapes().stream().filter(XSLFPictureShape.class::isInstance)
+                    .count());
+            assertEquals(0, cadres(premiere).size());
+            XSLFSlide seconde = pptx.getSlides().get(2);
+            assertEquals(List.of("mot5", "chat"), textes(seconde));
+            assertEquals(4, seconde.getShapes().stream().filter(XSLFPictureShape.class::isInstance).count());
+            assertEquals(1, cadres(seconde).size());
+            assertEquals("image supprimée", cadres(seconde).get(0).getText());
+            assertEquals(List.of("Crédits", "Photos : Claire M."), textes(pptx.getSlides().get(3)));
+        }
+    }
+
+    @Test
+    void lesAncresDUneDiapositiveDePlancheRestentDansLaDiapositiveSansSeChevaucher() throws IOException {
+        List<EcritureFiche> quatre = List.of(EcritureFiche.CAPITALES, EcritureFiche.SCRIPT, EcritureFiche.CURSIVE,
+                EcritureFiche.ARIAL);
+        List<CarteFicheVue> cartes = IntStream.rangeClosed(1, 4).mapToObj(numero -> ExportWordTest.carteDePlanche(
+                numero == 3 ? "anticonstitutionnellement" : "mot" + numero, 4)).toList();
+        Map<UUID, FichierImageVue> fichiers = new HashMap<>();
+        cartes.forEach(carte -> carte.imagesRangee().forEach(image -> fichiers.put(image.id(),
+                new FichierImageVue(FichiersDeTest.png(800, 1600), "image/png", 1))));
+
+        try (XMLSlideShow pptx = relirePlanche(List.of(new PageFicheVue(1, cartes)), quatre, "", List.of(),
+                fichiers)) {
+            XSLFSlide page = pptx.getSlides().get(0);
+            List<XSLFShape> formes = page.getShapes();
+            assertEquals(4 * (4 + 4), formes.size());
+            for (XSLFShape forme : formes) {
+                Rectangle2D ancre = forme.getAnchor();
+                assertTrue(ancre.getMinX() >= ExportPowerPoint.MARGE - 0.01
+                        && ancre.getMaxX() <= ExportPowerPoint.LARGEUR - ExportPowerPoint.MARGE + 0.01
+                        && ancre.getMinY() >= ExportPowerPoint.MARGE - 0.01
+                        && ancre.getMaxY() <= ExportPowerPoint.HAUTEUR - ExportPowerPoint.MARGE + 0.01,
+                        "hors de la diapositive : " + ancre);
+            }
+            for (int une = 0; une < formes.size(); une++) {
+                for (int autre = une + 1; autre < formes.size(); autre++) {
+                    Rectangle2D intersection = formes.get(une).getAnchor()
+                            .createIntersection(formes.get(autre).getAnchor());
+                    assertTrue(intersection.isEmpty() || intersection.getWidth() < 0.01
+                            || intersection.getHeight() < 0.01, une + " et " + autre + " se chevauchent");
+                }
+            }
+            // Une seule taille de texte, et la ligne la plus large tient dans la colonne du Mot.
+            assertEquals(1, tailles(page).stream().distinct().count());
+            for (XSLFTextRun run : runs(page)) {
+                String texte = run.getRawText();
+                double largeur = texte.codePointCount(0, texte.length()) * MiseEnFormeFiche.CHASSE_LARGE
+                        * run.getFontSize();
+                assertTrue(largeur <= ExportPowerPoint.LARGEUR_MOT_PLANCHE + 0.01, "« " + texte + " » : " + largeur);
+            }
+            // Quatre colonnes d'Images, toutes à droite de la colonne du Mot.
+            assertEquals(4, formes.stream().filter(XSLFPictureShape.class::isInstance)
+                    .map(forme -> Math.round(forme.getAnchor().getCenterX())).distinct().count());
+        }
+    }
+
+    @Test
+    void sansImageLieeLaRangeeDePlancheMontreSesAutresImagesSansCadreVide() throws IOException {
+        ImageVue une = new ImageVue(UUID.randomUUID(), UUID.randomUUID(), EtatImage.VERSEE, null, true,
+                TypeImage.IMAGE_LIBRE, false, null);
+        ImageVue deux = new ImageVue(UUID.randomUUID(), UUID.randomUUID(), EtatImage.VERSEE, null, true,
+                TypeImage.IMAGE_LIBRE, false, null);
+        CarteFicheVue four = new CarteFicheVue(UUID.randomUUID(), "four", null, null, CadreVideFiche.A_ILLUSTRER,
+                List.of(une, deux));
+
+        try (XMLSlideShow pptx = relirePlanche(List.of(new PageFicheVue(1, List.of(four))),
+                List.of(EcritureFiche.SCRIPT), "", List.of(), ExportWordTest.fichiersDe(List.of(four)))) {
+            XSLFSlide page = pptx.getSlides().get(0);
+            List<XSLFShape> images = page.getShapes().stream().filter(XSLFPictureShape.class::isInstance).toList();
+            assertEquals(2, images.size());
+            assertEquals(0, cadres(page).size());
+            // Les deux premières zones d'Image, juste à droite de la colonne du Mot.
+            // Chaque zone, précédée de son espace, occupe un quart de ce que laisse la colonne du Mot.
+            double pas = (ExportPowerPoint.LARGEUR_UTILE - ExportPowerPoint.LARGEUR_MOT_PLANCHE) / 4;
+            double premiere = ExportPowerPoint.MARGE + ExportPowerPoint.LARGEUR_MOT_PLANCHE + pas
+                    - ExportPowerPoint.COTE_IMAGE_PLANCHE / 2;
+            assertEquals(premiere, images.get(0).getAnchor().getCenterX(), 0.5);
+            assertEquals(premiere + pas, images.get(1).getAnchor().getCenterX(), 0.5);
+        }
+    }
+
+    @Test
+    void uneFormeDeQuaranteCaracteresResteDansSaRangeeDePlanche() throws IOException {
+        List<EcritureFiche> quatre = List.of(EcritureFiche.CAPITALES, EcritureFiche.SCRIPT, EcritureFiche.CURSIVE,
+                EcritureFiche.ARIAL);
+        List<CarteFicheVue> cartes = List.of(aIllustrer("a".repeat(40)), aIllustrer("loup"));
+
+        try (XMLSlideShow pptx = relirePlanche(List.of(new PageFicheVue(1, cartes)), quatre, "", List.of(),
+                Map.of())) {
+            XSLFSlide page = pptx.getSlides().get(0);
+            List<XSLFTextBox> boites = page.getShapes().stream().filter(XSLFTextBox.class::isInstance)
+                    .map(XSLFTextBox.class::cast).toList();
+            assertEquals(8, boites.size());
+            double haut = ExportPowerPoint.MARGE;
+            double bas = haut + ExportPowerPoint.HAUTEUR_RANGEE_PLANCHE;
+            for (XSLFTextBox boite : boites.subList(0, 4)) {
+                Rectangle2D ancre = boite.getAnchor();
+                assertTrue(ancre.getMinY() >= haut - 0.01 && ancre.getMaxY() <= bas + 0.01, "ancre " + ancre);
+                assertTrue(ancre.getMaxX() <= ExportPowerPoint.MARGE + ExportPowerPoint.LARGEUR_MOT_PLANCHE + 0.01);
+                assertEquals(TextAutofit.NORMAL, boite.getTextAutofit());
+            }
+            assertTrue(boites.get(4).getAnchor().getMinY() > bas, "rangée suivante sous la première");
+        }
+    }
+
+    private static XMLSlideShow relirePlanche(List<PageFicheVue> pages, List<EcritureFiche> ecritures, String titre,
+            List<String> credits, Map<UUID, FichierImageVue> fichiers) throws IOException {
+        byte[] octets = ExportPowerPoint.generer(new ExportPowerPoint.Contenu(titre, ModeleFiche.PLANCHE, pages,
+                ecritures, false, fichiers, credits, 4, ""));
+        return new XMLSlideShow(new ByteArrayInputStream(octets));
     }
 
     private static XMLSlideShow relireActivite(List<PageFicheVue> pages, int cartesParPage,

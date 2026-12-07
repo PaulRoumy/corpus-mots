@@ -7,6 +7,7 @@ import fr.corpusmots.preparations.service.PreparationVue;
 import fr.corpusmots.preparations.service.PreparationsService;
 import fr.corpusmots.vocabulaire.service.CarteIdentiteImageVue;
 import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
+import fr.corpusmots.vocabulaire.service.DetectionMots;
 import fr.corpusmots.vocabulaire.service.FichierImageVue;
 import fr.corpusmots.vocabulaire.service.FichiersImages;
 import fr.corpusmots.vocabulaire.service.ImageVue;
@@ -31,11 +32,13 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Fiches de cartes (story 4.1), listes illustrées et fiches d'activité (story 4.5) : le calcul unique de la
- * composition d'une Fiche, que reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Rien n'est stocké. La Préparation
- * et ses Mots sont lus par {@link PreparationsService} (AD-1), qui répond {@code 404 ressource.introuvable} pour la
+ * Fiches de cartes (story 4.1), listes illustrées, fiches d'activité et planches de catégorisation (story 4.5) : le
+ * calcul unique de la composition d'une Fiche, que reprennent l'Aperçu et les exports (AD-12, UX-DR-34). Rien n'est
+ * stocké. La Préparation et ses Mots sont lus par {@link PreparationsService} (AD-1), qui répond {@code 404 ressource.introuvable} pour la
  * Préparation d'un collègue ; les Images arrivent telles que {@code vocabulaire} les montre à l'enseignant courant,
- * sans autre filtre ici (AD-2).
+ * sans autre filtre ici (AD-2). Pour une planche de catégorisation, les autres Images de chaque rangée sont les Images
+ * {@code proposable} du Sens retenu que {@link DetectionMots#imagesProposablesParSens} lit et classe (FR-9), en une
+ * seule lecture pour tous les Sens de la Fiche.
  */
 @ApplicationScoped
 public class Fiches {
@@ -47,6 +50,12 @@ public class Fiches {
 
     /** Nombre fixe de lignes (de Mots) par page d'une liste illustrée (décision 2a de Paul, story 4.5). */
     static final int LIGNES_PAR_PAGE_LISTE = 8;
+
+    /** Nombre fixe de rangées (de Mots) par page d'une planche de catégorisation (décision de Paul, story 4.5). */
+    static final int LIGNES_PAR_PAGE_PLANCHE = 4;
+
+    /** Nombre maximal d'Images d'une rangée de planche, Image liée comprise (décision de Paul, story 4.5). */
+    static final int IMAGES_PAR_RANGEE_PLANCHE = 4;
 
     /** Valeur de {@code ImageVue.aRemplacer} pour une Image supprimée (renvoyée à partir de l'Epic 6). */
     static final String SUPPRIMEE = "supprimee";
@@ -76,14 +85,18 @@ public class Fiches {
     FichiersImages fichiersImages;
 
     @Inject
+    DetectionMots detection;
+
+    @Inject
     EnseignantCourant enseignantCourant;
 
     /**
-     * Aperçu de la Fiche (cartes, liste illustrée ou fiche d'activité) de la Préparation
+     * Aperçu de la Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) de la Préparation
      * {@code commande.preparationId()} de l'enseignant courant. Un Modèle {@code null} vaut
      * {@link ModeleFiche#CARTES} ; une valeur inconnue est refusée en amont par la ressource
-     * ({@code 400 requete.invalide}). Dans une liste illustrée, chaque ligne est une carte de l'Aperçu ; une fiche
-     * d'activité a les pages des cartes.
+     * ({@code 400 requete.invalide}). Dans une liste illustrée et une planche, chaque ligne est une carte de l'Aperçu ;
+     * une fiche d'activité a les pages des cartes. Pour la planche seulement, les Images proposables des Sens retenus
+     * des Mots gardés sont lues en une fois ; les crédits couvrent toutes les Images de la Fiche.
      *
      * @throws ErreurMetier {@code 400 requete.invalide} si la Préparation ou le tri manquent, ou si le nombre de
      *         cartes par page n'est pas 1, 2, 4, 6 ou 8 ; {@code 404 ressource.introuvable} si la Préparation n'existe
@@ -94,17 +107,27 @@ public class Fiches {
         valider(commande);
         PreparationVue preparation = preparations.lire(commande.preparationId());
         List<MotPreparationVue> mots = preparations.motsDe(commande.preparationId());
+        List<UUID> exclus = commande.motsExclus() == null ? List.of() : commande.motsExclus();
+        Map<UUID, List<ImageVue>> autresParSens = Map.of();
+        if (commande.modele() == ModeleFiche.PLANCHE) {
+            Set<UUID> exclusion = exclus.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+            Set<UUID> sensIds = mots.stream().filter(mot -> !exclusion.contains(mot.id()))
+                    .map(MotPreparationVue::sensId).filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            autresParSens = detection.imagesProposablesParSens(sensIds, preparation.albumId(), preparation.section(),
+                    IMAGES_PAR_RANGEE_PLANCHE);
+        }
         ApercuFicheVue fiche = composer(preparation.titreAlbum(), mots, commande.tri(), commande.modele(),
-                commande.cartesParPage(), commande.motsExclus() == null ? List.of() : commande.motsExclus());
+                commande.cartesParPage(), exclus, autresParSens);
         return fiche.avecCredits(CreditsFiche.mentions(cartesIdentite(fiche).values()));
     }
 
     /**
-     * Export Word de la Fiche, cartes (story 4.3), liste illustrée ou fiche d'activité (story 4.5) : la composition de
-     * l'Aperçu ({@link #apercu}, mêmes cartes, même ordre, mêmes pages et mêmes crédits), écrite en .docx par
-     * {@link ExportWord}, une grille de cartes, un tableau de liste, ou le bandeau de la consigne puis une grille de
-     * cartes par page, en une requête et sans rien stocker (AD-12). Sans transaction propre : l'Aperçu et chaque
-     * lecture de fichier ont la leur, et la génération du .docx ne tient aucune connexion. Les fichiers des Images ne
+     * Export Word de la Fiche, cartes (story 4.3), liste illustrée, fiche d'activité ou planche de catégorisation
+     * (story 4.5) : la composition de l'Aperçu ({@link #apercu}, mêmes cartes, même ordre, mêmes pages et mêmes
+     * crédits), écrite en .docx par {@link ExportWord}, une grille de cartes, un tableau de liste, le bandeau de la
+     * consigne puis une grille de cartes, ou un tableau de planche par page, en une requête et sans rien stocker
+     * (AD-12). Sans transaction propre : l'Aperçu et chaque lecture de fichier ont la leur, et la génération du .docx ne tient aucune connexion. Les fichiers des Images ne
      * sont lus que par {@link FichiersImages#lire} en taille {@code GRANDE} ; un fichier illisible donne un cadre vide
      * sans légende.
      *
@@ -121,9 +144,9 @@ public class Fiches {
     }
 
     /**
-     * Export PowerPoint de la Fiche (story 4.4, liste illustrée et fiche d'activité en 4.5) : la composition de
-     * l'Aperçu (mêmes cartes, même ordre, mêmes crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte par
-     * diapositive pour le Modèle « cartes », une page par diapositive pour la liste illustrée et la fiche d'activité ;
+     * Export PowerPoint de la Fiche (story 4.4, liste illustrée, fiche d'activité et planche en 4.5) : la composition
+     * de l'Aperçu (mêmes cartes, même ordre, mêmes crédits), écrite en .pptx par {@link ExportPowerPoint}, une carte
+     * par diapositive pour le Modèle « cartes », une page par diapositive pour les autres Modèles ;
      * mêmes validations, mêmes refus et même lecture des fichiers que {@link #exporterWord}. Le nombre de cartes par
      * page est validé, mais ne compte que pour la fiche d'activité (grille de chaque diapositive).
      *
@@ -145,7 +168,10 @@ public class Fiches {
             Map<UUID, FichierImageVue> fichiers, String consigne) {
     }
 
-    /** Validations communes aux exports, puis l'Aperçu et la lecture des fichiers {@code GRANDE} de ses cartes. */
+    /**
+     * Validations communes aux exports, puis l'Aperçu et la lecture des fichiers {@code GRANDE} de ses cartes (autres
+     * Images d'une planche comprises).
+     */
     private Export preparerExport(ExportFicheCommande commande) {
         if (commande == null) {
             throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "Les réglages de la fiche sont obligatoires");
@@ -211,15 +237,25 @@ public class Fiches {
         return nom.replaceAll("^[. ]+", "").replaceAll("[. ]+$", "");
     }
 
-    /** Images des cartes retenues, dans l'ordre des pages, sans doublon. */
+    /**
+     * Images des cartes retenues, l'Image liée puis les autres Images d'une planche, dans l'ordre des pages, sans
+     * doublon.
+     */
     private static Collection<UUID> imagesDesCartes(ApercuFicheVue fiche) {
         Set<UUID> ids = new LinkedHashSet<>();
-        fiche.pages().forEach(page -> page.cartes().stream().map(CarteFicheVue::image).filter(Objects::nonNull)
-                .map(ImageVue::id).forEach(ids::add));
+        fiche.pages().forEach(page -> page.cartes().forEach(carte -> {
+            if (carte.image() != null) {
+                ids.add(carte.image().id());
+            }
+            carte.autresImages().forEach(autre -> ids.add(autre.id()));
+        }));
         return ids;
     }
 
-    /** Cartes d'identité des Images des cartes retenues, lues par lot et telles que vocabulaire les montre (AD-2). */
+    /**
+     * Cartes d'identité de toutes les Images des cartes retenues, lues par lot et telles que vocabulaire les montre
+     * (AD-2).
+     */
     private Map<UUID, CarteIdentiteImageVue> cartesIdentite(ApercuFicheVue fiche) {
         Collection<UUID> ids = imagesDesCartes(fiche);
         return ids.isEmpty() ? Map.of() : images.cartesIdentite(ids);
@@ -239,17 +275,33 @@ public class Fiches {
     }
 
     /**
-     * Composition de la Fiche : exclut les Mots {@code exclus} (identifiants inconnus ou nuls ignorés), trie les autres,
-     * transforme chacun en carte et découpe en pages de {@code cartesParPage} cartes pour les Modèles « cartes » et
-     * « fiche d'activité », de
-     * {@value #LIGNES_PAR_PAGE_LISTE} cartes (une par ligne) pour la liste illustrée. Seules les cartes retenues
-     * comptent dans {@code nombreImagesSupprimees}.
-     *
-     * @param mots Mots de la Préparation dans l'ordre de saisie
+     * Composition de la Fiche sans autres Images ({@link #composer(String, List, TriFiche, ModeleFiche, int,
+     * Collection, Map)} avec une Map vide).
      */
     static ApercuFicheVue composer(String titre, List<MotPreparationVue> mots, TriFiche tri, ModeleFiche modele,
             int cartesParPage, Collection<UUID> exclus) {
-        int parPage = modele == ModeleFiche.LISTE ? LIGNES_PAR_PAGE_LISTE : cartesParPage;
+        return composer(titre, mots, tri, modele, cartesParPage, exclus, Map.of());
+    }
+
+    /**
+     * Composition de la Fiche : exclut les Mots {@code exclus} (identifiants inconnus ou nuls ignorés), trie les autres,
+     * transforme chacun en carte et découpe en pages de {@code cartesParPage} cartes pour les Modèles « cartes » et
+     * « fiche d'activité », de {@value #LIGNES_PAR_PAGE_LISTE} cartes (une par ligne) pour la liste illustrée, de
+     * {@value #LIGNES_PAR_PAGE_PLANCHE} cartes (une par rangée) pour la planche. Seules les cartes retenues comptent
+     * dans {@code nombreImagesSupprimees}. Pour la planche seulement, chaque carte reçoit les Images de
+     * {@code autresParSens} pour son Sens retenu ({@link #carte}) ; un Mot sans Sens retenu n'en reçoit aucune.
+     *
+     * @param mots Mots de la Préparation dans l'ordre de saisie
+     * @param autresParSens Images proposables classées de chaque Sens, ignorées hors planche
+     */
+    static ApercuFicheVue composer(String titre, List<MotPreparationVue> mots, TriFiche tri, ModeleFiche modele,
+            int cartesParPage, Collection<UUID> exclus, Map<UUID, List<ImageVue>> autresParSens) {
+        int parPage = switch (modele) {
+            case LISTE -> LIGNES_PAR_PAGE_LISTE;
+            case PLANCHE -> LIGNES_PAR_PAGE_PLANCHE;
+            case CARTES, ACTIVITE -> cartesParPage;
+        };
+        boolean planche = modele == ModeleFiche.PLANCHE;
         Set<UUID> exclusion = exclus.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
         List<MotFicheVue> motsFiche = mots.stream()
                 .map(mot -> new MotFicheVue(mot.id(), mot.forme(), !exclusion.contains(mot.id())))
@@ -257,7 +309,8 @@ public class Fiches {
         List<CarteFicheVue> cartes = mots.stream()
                 .filter(mot -> !exclusion.contains(mot.id()))
                 .sorted(comparateur(tri))
-                .map(Fiches::carte)
+                .map(mot -> carte(mot, planche && mot.sensId() != null
+                        ? autresParSens.getOrDefault(mot.sensId(), List.of()) : List.of()))
                 .toList();
         List<PageFicheVue> pages = new ArrayList<>();
         for (int debut = 0; debut < cartes.size(); debut += parPage) {
@@ -269,15 +322,26 @@ public class Fiches {
         return new ApercuFicheVue(titre, motsFiche, List.copyOf(pages), supprimees, List.of());
     }
 
-    private static CarteFicheVue carte(MotPreparationVue mot) {
-        ImageVue image = mot.image();
-        if (image == null) {
-            return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), null, CadreVideFiche.A_ILLUSTRER);
+    /**
+     * Carte du Mot : son Image liée ou un cadre vide, et les autres Images de {@code proposables} (déjà classées), sans
+     * l'Image liée et sans doublon, de sorte que la carte porte {@value #IMAGES_PAR_RANGEE_PLANCHE} Images au plus.
+     */
+    private static CarteFicheVue carte(MotPreparationVue mot, List<ImageVue> proposables) {
+        ImageVue liee = mot.image();
+        ImageVue image = liee == null || SUPPRIMEE.equals(liee.aRemplacer()) ? null : liee;
+        CadreVideFiche cadre = image != null ? null
+                : liee == null ? CadreVideFiche.A_ILLUSTRER : CadreVideFiche.IMAGE_SUPPRIMEE;
+        int place = IMAGES_PAR_RANGEE_PLANCHE - (image == null ? 0 : 1);
+        Set<UUID> vues = new LinkedHashSet<>();
+        if (liee != null) {
+            vues.add(liee.id());
         }
-        if (SUPPRIMEE.equals(image.aRemplacer())) {
-            return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), null, CadreVideFiche.IMAGE_SUPPRIMEE);
-        }
-        return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), image, null);
+        List<ImageVue> autres = proposables.stream()
+                .filter(Objects::nonNull)
+                .filter(autre -> vues.add(autre.id()))
+                .limit(place)
+                .toList();
+        return new CarteFicheVue(mot.id(), mot.forme(), mot.article(), image, cadre, autres);
     }
 
     private static Comparator<MotPreparationVue> comparateur(TriFiche tri) {

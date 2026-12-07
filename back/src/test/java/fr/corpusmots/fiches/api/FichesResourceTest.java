@@ -76,7 +76,9 @@ import org.junit.jupiter.api.Test;
  * EOT des polices sont couverts sans base par {@code ExportPowerPointTest}. Liste illustrée (story 4.5, partie 1) et
  * fiche d'activité (story 4.5, partie 3) : une ligne de test par ligne de la matrice, avec relecture du .docx et du
  * .pptx par POI ; la mise en page fine est couverte sans base par {@code ExportWordTest} et
- * {@code ExportPowerPointTest}.
+ * {@code ExportPowerPointTest}. Planche de catégorisation (story 4.5, partie 5) : une ligne de test par ligne de la
+ * matrice, y compris la lecture des Images proposables par Sens ({@code DetectionMots}) : visibilité, classement FR-9,
+ * nombre maximal et Sens multiples.
  */
 @QuarkusTest
 @TestSecurity(user = FichesResourceTest.CLAIRE)
@@ -1004,7 +1006,7 @@ class FichesResourceTest {
     void unModeleInconnuEstRefuse() {
         ajouter("loup");
 
-        for (String modele : List.of("planche", "fiche", "", "LISTE")) {
+        for (String modele : List.of("planches", "fiche", "", "PLANCHE")) {
             refus(apercu(modele, preparation, "saisie", 4, List.of()), 400, "requete.invalide");
             refus(exporter(WORD, modele, preparation, "saisie", 4, List.of(), "t", List.of("script"), false).then(),
                     400, "requete.invalide");
@@ -1203,6 +1205,274 @@ class FichesResourceTest {
             refus(exporter(route, "activité", preparation, 4, List.of(), "t", List.of("script"), CONSIGNE).then(),
                     400, "requete.invalide");
         }
+    }
+
+    // --- Story 4.5, partie 5 : planche de catégorisation ---
+
+    @Test
+    void laRangeeCompleteGardeLImageLieePuisLesTroisPremieresAutresDansLOrdreFr9() {
+        Illustration loup = illustrer("loup", CLAIRE, "privee");
+        UUID sens = images.sensId(loup.imageId());
+        UUID autreAlbum = referentiels.album("Le loup qui voulait changer de couleur", "Orianne Lallemand");
+        UUID ancienne = autreImage(sens, ZOE, "versee");
+        vieillir(ancienne, 3);
+        UUID recente = autreImage(sens, ZOE, "versee");
+        vieillir(recente, 2);
+        UUID deClaire = autreImage(sens, CLAIRE, "privee");
+        vieillir(deClaire, 1);
+        UUID lieeAilleurs = autreImage(sens, ZOE, "versee");
+        vieillir(lieeAilleurs, 4);
+        images.lien(lieeAilleurs, UUID.fromString(ZOE), autreAlbum);
+        UUID deSection = autreImage(sens, ZOE, "versee");
+        vieillir(deSection, 5);
+        images.classer(deSection, null, List.of(), List.of("ms"));
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].image.id", equalTo(loup.imageId().toString()))
+                .body("pages[0].cartes[0].cadreVide", nullValue())
+                .body("pages[0].cartes[0].autresImages.id", contains(deSection.toString(), lieeAilleurs.toString(),
+                        deClaire.toString()))
+                .body("pages[0].cartes[0].autresImages[0].proprietaireId", equalTo(ZOE))
+                .body("pages[0].cartes[0].autresImages[0].etat", equalTo("versee"));
+    }
+
+    @Test
+    void uneImageLieeClasseeHorsDesQuatrePremieresResteLImageEtLesTroisPremieresAutresSuivent() {
+        Illustration loup = illustrer("loup", CLAIRE, "privee");
+        UUID sens = images.sensId(loup.imageId());
+        vieillir(loup.imageId(), 10);
+        List<UUID> deSection = new ArrayList<>();
+        for (int jours = 1; jours <= 5; jours++) {
+            UUID image = autreImage(sens, ZOE, "versee");
+            vieillir(image, jours);
+            images.classer(image, null, List.of(), List.of("ms"));
+            deSection.add(image);
+        }
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].image.id", equalTo(loup.imageId().toString()))
+                .body("pages[0].cartes[0].autresImages.id", contains(deSection.get(0).toString(),
+                        deSection.get(1).toString(), deSection.get(2).toString()));
+    }
+
+    @Test
+    void sansImageLieeLaRangeePrendLesProposablesDeSonSensEtGardeSonCadreVide() {
+        String four = ajouter("four");
+        UUID sens = sensRetenu(four);
+        UUID une = autreImage(sens, ZOE, "versee");
+        vieillir(une, 1);
+        UUID deux = autreImage(sens, CLAIRE, "privee");
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].image", nullValue())
+                .body("pages[0].cartes[0].cadreVide", equalTo("a_illustrer"))
+                .body("pages[0].cartes[0].autresImages.id", contains(deux.toString(), une.toString()));
+    }
+
+    @Test
+    void sansLienNiProposableLaRangeeNAQueSonCadreVide() {
+        String four = ajouter("four");
+        autreImage(sensRetenu(four), ZOE, "privee");
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].image", nullValue())
+                .body("pages[0].cartes[0].cadreVide", equalTo("a_illustrer"))
+                .body("pages[0].cartes[0].autresImages", empty());
+    }
+
+    @Test
+    void seuleLImageVerseeDUnCollegueFigureParmiLesAutres() {
+        Illustration loup = illustrer("loup", CLAIRE, "privee");
+        UUID sens = images.sensId(loup.imageId());
+        autreImage(sens, ZOE, "privee");
+        autreImage(sens, ZOE, "abandonnee");
+        UUID versee = autreImage(sens, ZOE, "versee");
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].autresImages.id", contains(versee.toString()));
+    }
+
+    @Test
+    void uneImageLieeNonProposableResteLImageEtNEntreJamaisParmiLesAutres() {
+        Illustration renard = illustrer("renard", ZOE, "versee");
+        UUID sens = images.sensId(renard.imageId());
+        UUID autre = autreImage(sens, ZOE, "versee");
+        // Zoé ne verse plus son Image : Claire la garde par son lien, retirée de la Banque.
+        QuarkusTransaction.requiringNew().run(() -> entityManager
+                .createNativeQuery("update image set etat = 'privee' where id = :id")
+                .setParameter("id", renard.imageId()).executeUpdate());
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].image.id", equalTo(renard.imageId().toString()))
+                .body("pages[0].cartes[0].image.aRemplacer", equalTo("retiree"))
+                .body("pages[0].cartes[0].autresImages.id", contains(autre.toString()));
+    }
+
+    @Test
+    void lesSensDeTousLesMotsSontLusEtChaqueRangeeGardeLesSiens() {
+        Illustration loup = illustrer("loup", CLAIRE, "privee");
+        Illustration four = illustrer("four", CLAIRE, "privee");
+        UUID duLoup = autreImage(images.sensId(loup.imageId()), ZOE, "versee");
+        UUID duFour = autreImage(images.sensId(four.imageId()), ZOE, "versee");
+        String exclu = ajouter("ours");
+        autreImage(sensRetenu(exclu), ZOE, "versee");
+
+        apercu("planche", preparation, "saisie", 4, List.of(exclu)).statusCode(200)
+                .body("pages[0].cartes", hasSize(2))
+                .body("pages[0].cartes[0].autresImages.id", contains(duLoup.toString()))
+                .body("pages[0].cartes[1].autresImages.id", contains(duFour.toString()));
+    }
+
+    @Test
+    void laPlancheDeSixMotsDonneDeuxPagesDeQuatreRangeesPuisDeux() {
+        List.of("ane", "four", "ours", "lapin", "galette", "chat").forEach(this::ajouter);
+
+        for (int parPage : List.of(1, 8)) {
+            apercu("planche", preparation, "saisie", parPage, List.of()).statusCode(200)
+                    .body("pages", hasSize(2))
+                    .body("pages[0].cartes.forme", contains("ane", "four", "ours", "lapin"))
+                    .body("pages[1].cartes.forme", contains("galette", "chat"));
+        }
+    }
+
+    @Test
+    void lesAutresModelesNOntAucuneAutreImage() {
+        Illustration loup = illustrer("loup", CLAIRE, "privee");
+        autreImage(images.sensId(loup.imageId()), ZOE, "versee");
+
+        for (String modele : List.of("cartes", "liste", "activite")) {
+            apercu(modele, preparation, "saisie", 4, List.of()).statusCode(200)
+                    .body("pages[0].cartes[0].image.id", equalTo(loup.imageId().toString()))
+                    .body("pages[0].cartes[0].autresImages", empty());
+        }
+    }
+
+    @Test
+    void laPlancheEnWordDonneParPageUnTableauMotPuisQuatreImagesEtTousLesCredits() throws IOException {
+        for (int numero = 0; numero < 6; numero++) {
+            Illustration illustration = illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle",
+                    "droits_auteur_enseignant", null, "Claire M.", null, FichiersDeTest.png(40 + numero, 30));
+            if (numero == 0) {
+                UUID sens = images.sensId(illustration.imageId());
+                for (int autre = 0; autre < 4; autre++) {
+                    pictogramme(sens);
+                }
+            }
+        }
+
+        Response reponse = exporter(WORD, "planche", preparation, "saisie", 8, List.of(), "Ma planche",
+                List.of("script", "cursive"), false);
+
+        try (XWPFDocument docx = docx(reponse)) {
+            assertEquals("Ma planche", docx.getParagraphs().get(0).getText());
+            assertEquals(2, docx.getTables().size());
+            assertEquals(4, docx.getTables().get(0).getRows().size());
+            assertEquals(2, docx.getTables().get(1).getRows().size());
+            List<String> mots = new ArrayList<>();
+            for (XWPFTable tableau : docx.getTables()) {
+                for (XWPFTableRow rangee : tableau.getRows()) {
+                    assertEquals(5, rangee.getTableCells().size());
+                    rangee.getCell(0).getParagraphs().forEach(paragraphe -> mots.add(paragraphe.getText()));
+                    for (int colonne = 1; colonne < 5; colonne++) {
+                        assertEquals("", rangee.getCell(colonne).getText());
+                    }
+                }
+            }
+            assertEquals(List.of("mot0", "mot0", "mot1", "mot1", "mot2", "mot2", "mot3", "mot3", "mot4", "mot4",
+                    "mot5", "mot5"), mots);
+            // La première rangée : l'Image liée puis 3 pictogrammes ; les autres : leur Image liée seule.
+            assertEquals(4 + 3, images(docx.getTables().get(0)));
+            assertEquals(2, images(docx.getTables().get(1)));
+            assertEquals(List.of(ARASAAC, "Photos : Claire M.", SA), pied(docx));
+        }
+    }
+
+    @Test
+    void laPlancheEnPowerPointDonneTitreDeuxPagesEtCredits() throws IOException {
+        for (int numero = 0; numero < 6; numero++) {
+            illustrer("mot" + numero, CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant", null,
+                    "Claire M.", null, FichiersDeTest.png(40 + numero, 30));
+        }
+
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "planche", preparation, "saisie", 4, List.of(),
+                "Ma planche", List.of("script"), false))) {
+            List<XSLFSlide> diapositives = pptx.getSlides();
+            assertEquals(4, diapositives.size());
+            assertEquals(List.of("Ma planche"), textesPptx(diapositives.get(0)));
+            assertEquals(List.of("mot0", "mot1", "mot2", "mot3"), textesPptx(diapositives.get(1)));
+            assertEquals(List.of("mot4", "mot5"), textesPptx(diapositives.get(2)));
+            assertEquals(4, imagesPptx(diapositives.get(1)));
+            assertEquals(List.of("Photos : Claire M."), creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void lesCreditsDeLaPlancheCitentArasaacMemeSiAucuneImageLieeNeLEst() throws IOException {
+        Illustration loup = illustrer("loup", CLAIRE, "privee", "photo_personnelle", "droits_auteur_enseignant",
+                null, "Claire M.", null, FichiersDeTest.png(40, 30));
+        UUID pictogramme = pictogramme(images.sensId(loup.imageId()));
+
+        List<String> cartes = apercu("cartes", preparation, "saisie", 4, List.of()).statusCode(200)
+                .extract().jsonPath().getList("credits", String.class);
+        assertEquals(List.of("Photos : Claire M."), cartes);
+        List<String> planche = apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200)
+                .body("pages[0].cartes[0].autresImages.id", contains(pictogramme.toString()))
+                .extract().jsonPath().getList("credits", String.class);
+        assertEquals(List.of(ARASAAC, "Photos : Claire M.", SA), planche);
+        try (XWPFDocument docx = docx(exporter(WORD, "planche", preparation, "saisie", 4, List.of(), "t",
+                List.of("script"), false))) {
+            assertEquals(planche, pied(docx));
+            assertEquals(2, images(docx.getTables().get(0)));
+        }
+        try (XMLSlideShow pptx = pptx(exporter(POWERPOINT, "planche", preparation, "saisie", 4, List.of(), "t",
+                List.of("script"), false))) {
+            assertEquals(planche, creditsPptx(pptx));
+            assertEquals(2, imagesPptx(pptx.getSlides().get(1)));
+        }
+    }
+
+    @Test
+    void laPlancheNEcritRien() {
+        Illustration loup = illustrer("loup", CLAIRE, "privee");
+        autreImage(images.sensId(loup.imageId()), ZOE, "versee");
+        Map<String, Long> avant = comptes();
+
+        apercu("planche", preparation, "saisie", 4, List.of()).statusCode(200);
+        exporter(WORD, "planche", preparation, "saisie", 4, List.of(), "t", List.of("script"), false).then()
+                .statusCode(200);
+
+        assertEquals(avant, comptes());
+    }
+
+    /** Insère une autre Image dans ce Sens, de ce propriétaire et à cet état, sans lien. */
+    private UUID autreImage(UUID sens, String proprietaire, String etat) {
+        return images.image(UUID.fromString(proprietaire), sens, etat, new byte[] { 1 }, new byte[] { 2 });
+    }
+
+    /** Insère un pictogramme ARASAAC versé par Zoé dans ce Sens, avec un vrai fichier PNG. */
+    private UUID pictogramme(UUID sens) {
+        UUID image = images.image(UUID.fromString(ZOE), sens, "versee", "image_libre", "arasaac_cc_by_nc_sa",
+                "ARASAAC", "Sergio Palao", null);
+        byte[] fichier = FichiersDeTest.png(30, 30);
+        images.fichier(image, fichier, fichier, "image/png", 30, 30);
+        return image;
+    }
+
+    /** Recule la date de création de l'Image de ce nombre de jours. */
+    private void vieillir(UUID image, int jours) {
+        QuarkusTransaction.requiringNew().run(() -> entityManager
+                .createNativeQuery("update image set cree_le = now() - make_interval(days => :jours) where id = :id")
+                .setParameter("jours", jours)
+                .setParameter("id", image)
+                .executeUpdate());
+    }
+
+    /** Sens retenu du Mot de Préparation. */
+    private UUID sensRetenu(String motPreparationId) {
+        return QuarkusTransaction.requiringNew().call(() -> (UUID) entityManager.createNativeQuery(
+                "select sens_id from sens_retenu where preparation_mot_id = :id")
+                .setParameter("id", UUID.fromString(motPreparationId))
+                .getSingleResult());
     }
 
     /** Texte des paragraphes et des tableaux du corps, dans l'ordre du document. */

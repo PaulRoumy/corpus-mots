@@ -9,6 +9,7 @@ import static fr.corpusmots.fiches.service.MiseEnFormeFiche.policesIntegrees;
 
 import fr.corpusmots.fiches.service.MiseEnFormeFiche.PoliceIntegree;
 import fr.corpusmots.vocabulaire.service.FichierImageVue;
+import fr.corpusmots.vocabulaire.service.ImageVue;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.geom.Rectangle2D;
@@ -68,6 +69,15 @@ import org.apache.poi.xslf.usermodel.XSLFTextShape;
  * cadre vide) occupe un carré, suivi des Écritures centrées ; la taille du texte suit la règle de {@link #tailleLigne}, rapportée
  * à {@value #PART_TEXTE_ACTIVITE} de la hauteur et à la largeur d'une cellule, la même pour toute la Fiche.
  *
+ * <p>Planche de catégorisation (story 4.5) : même diapositive de titre et même diapositive de crédits (celles de toutes
+ * les Images de la planche), et une diapositive par page de l'Aperçu : {@value Fiches#LIGNES_PAR_PAGE_PLANCHE} rangées
+ * de même hauteur sur la hauteur utile. Dans une rangée, la colonne du Mot (une zone de texte par Écriture, alignée à
+ * gauche, centrées ensemble verticalement), puis {@value Fiches#IMAGES_PAR_RANGEE_PLANCHE} zones d'Image carrées du
+ * côté de la rangée, calées à droite, l'Image liée d'abord, sans texte dessous ; une rangée sans Image montre le cadre
+ * vide dans sa première zone ; une Image au fichier illisible devient, dans sa zone, un cadre vide bordé sans légende.
+ * La taille du texte suit la règle de {@link #tailleLigne}, rapportée à la hauteur d'une
+ * rangée et à la largeur de la colonne du Mot, la même pour toute la Fiche.
+ *
  * <p>Polices : Andika et Playwrite FR Moderne (OFL) sont intégrées par {@link XSLFFontInfo#addFontToSlideShow}, qui
  * attend une police au format EOT (Embedded OpenType, soumission W3C de 2008) : chaque TTF y est enveloppé d'un en-tête
  * EOT version 0x00020002, comme ceux qu'écrit PowerPoint, mais sans compression MTX, sans chiffrement ni sous-ensemble
@@ -105,6 +115,14 @@ final class ExportPowerPoint {
     static final double HAUTEUR_LIGNE_LISTE = (HAUTEUR_UTILE - (LIGNES_PAR_COLONNE_LISTE - 1) * ESPACE_LISTE)
             / LIGNES_PAR_COLONNE_LISTE;
     static final double LARGEUR_TEXTE_LISTE = LARGEUR_COLONNE_LISTE - HAUTEUR_LIGNE_LISTE - ESPACE_LISTE;
+    /** Rangées d'une planche, de même hauteur sur la hauteur utile, séparées de {@link #ESPACE_LISTE}. */
+    static final double HAUTEUR_RANGEE_PLANCHE = (HAUTEUR_UTILE - (Fiches.LIGNES_PAR_PAGE_PLANCHE - 1) * ESPACE_LISTE)
+            / Fiches.LIGNES_PAR_PAGE_PLANCHE;
+    /** Côté des zones d'Image carrées d'une planche : la hauteur d'une rangée. */
+    static final double COTE_IMAGE_PLANCHE = HAUTEUR_RANGEE_PLANCHE;
+    /** Colonne du Mot d'une planche : ce que laissent les zones d'Image, chacune précédée d'un espace. */
+    static final double LARGEUR_MOT_PLANCHE = LARGEUR_UTILE
+            - Fiches.IMAGES_PAR_RANGEE_PLANCHE * (COTE_IMAGE_PLANCHE + ESPACE_LISTE);
     /** Part de la hauteur utile prise par la boîte de la consigne d'une fiche d'activité. */
     static final double PART_CONSIGNE = 0.20;
     static final double HAUTEUR_CONSIGNE = HAUTEUR_UTILE * PART_CONSIGNE;
@@ -149,6 +167,11 @@ final class ExportPowerPoint {
                 double tailleLigne = tailleLigne(cartes, contenu, HAUTEUR_LIGNE_LISTE, LARGEUR_TEXTE_LISTE);
                 for (PageFicheVue page : contenu.pages()) {
                     diapositiveListe(presentation, page, contenu, tailleLigne);
+                }
+            } else if (contenu.modele() == ModeleFiche.PLANCHE) {
+                double tailleLigne = tailleLigne(cartes, contenu, HAUTEUR_RANGEE_PLANCHE, LARGEUR_MOT_PLANCHE);
+                for (PageFicheVue page : contenu.pages()) {
+                    diapositivePlanche(presentation, page, contenu, tailleLigne);
                 }
             } else if (contenu.modele() == ModeleFiche.ACTIVITE) {
                 GrilleActivite grille = GrilleActivite.de(contenu.cartesParPage());
@@ -261,6 +284,48 @@ final class ExportPowerPoint {
     }
 
     /**
+     * Diapositive d'une page de planche : une rangée par carte, le Mot à gauche dans ses Écritures, puis ses Images
+     * dans des zones carrées ; une rangée sans Image montre le cadre vide de la carte dans sa première zone, et une
+     * Image au fichier illisible devient, dans sa zone, un cadre vide bordé sans légende (comme pour les autres
+     * Modèles). Les zones de texte du Mot sont réduites par PowerPoint plutôt que de déborder de la rangée.
+     */
+    private static void diapositivePlanche(XMLSlideShow presentation, PageFicheVue page, Contenu contenu,
+            double tailleLigne) {
+        XSLFSlide diapositive = presentation.createSlide();
+        double hauteurLigneTexte = tailleLigne * INTERLIGNE;
+        double hauteurTexte = contenu.ecritures().size() * hauteurLigneTexte;
+        for (int index = 0; index < page.cartes().size(); index++) {
+            CarteFicheVue carte = page.cartes().get(index);
+            double haut = MARGE + index * (HAUTEUR_RANGEE_PLANCHE + ESPACE_LISTE);
+            double hautTexte = haut + (HAUTEUR_RANGEE_PLANCHE - hauteurTexte) / 2;
+            for (EcritureFiche ecriture : contenu.ecritures()) {
+                XSLFTextBox boite = boite(diapositive,
+                        new Rectangle2D.Double(MARGE, hautTexte, LARGEUR_MOT_PLANCHE, hauteurLigneTexte));
+                boite.setVerticalAlignment(VerticalAlignment.MIDDLE);
+                // Une forme trop large, même à la taille minimale, est réduite plutôt que de déborder sur la suivante.
+                boite.setTextAutofit(TextAutofit.NORMAL);
+                texte(paragraphe(boite, TextAlign.LEFT),
+                        EcrituresFiche.texte(carte.forme(), carte.article(), ecriture, contenu.afficherArticle()),
+                        police(ecriture), tailleLigne);
+                hautTexte += hauteurLigneTexte;
+            }
+            List<ImageVue> images = carte.imagesRangee();
+            for (int colonne = 0; colonne < Fiches.IMAGES_PAR_RANGEE_PLANCHE; colonne++) {
+                Rectangle2D zone = new Rectangle2D.Double(
+                        MARGE + LARGEUR_MOT_PLANCHE + ESPACE_LISTE + colonne * (COTE_IMAGE_PLANCHE + ESPACE_LISTE),
+                        haut, COTE_IMAGE_PLANCHE, COTE_IMAGE_PLANCHE);
+                if (colonne < images.size()) {
+                    image(presentation, diapositive, images.get(colonne), null, contenu.fichiers(), zone,
+                            TAILLE_LEGENDE_LISTE);
+                } else if (colonne == 0) {
+                    image(presentation, diapositive, null, carte.cadreVide(), contenu.fichiers(), zone,
+                            TAILLE_LEGENDE_LISTE);
+                }
+            }
+        }
+    }
+
+    /**
      * Grille d'une diapositive d'activité : {@code colonnes} × {@code rangees} cellules sous la boîte de la consigne,
      * séparées de {@link #ESPACE_LISTE}.
      */
@@ -337,8 +402,17 @@ final class ExportPowerPoint {
     /** L'Image réduite à la zone, ou un cadre vide bordé, légendé (à {@code tailleLegende}) pour une Image supprimée. */
     private static void image(XMLSlideShow presentation, XSLFSlide diapositive, CarteFicheVue carte,
             Map<UUID, FichierImageVue> fichiers, Rectangle2D zone, double tailleLegende) {
-        Optional<FichierImageVue> fichier = carte.image() == null ? Optional.empty()
-                : Optional.ofNullable(fichiers.get(carte.image().id()));
+        image(presentation, diapositive, carte.image(), carte.cadreVide(), fichiers, zone, tailleLegende);
+    }
+
+    /**
+     * L'Image {@code image} réduite à la zone ou, sans Image ou si son fichier est illisible, un cadre vide bordé,
+     * légendé si {@code cadreVide} est une Image supprimée.
+     */
+    private static void image(XMLSlideShow presentation, XSLFSlide diapositive, ImageVue image,
+            CadreVideFiche cadreVide, Map<UUID, FichierImageVue> fichiers, Rectangle2D zone, double tailleLegende) {
+        Optional<FichierImageVue> fichier = image == null ? Optional.empty()
+                : Optional.ofNullable(fichiers.get(image.id()));
         Optional<int[]> dimensions = fichier.flatMap(lu -> dimensions(lu.octets()));
         if (fichier.isPresent() && dimensions.isPresent()
                 && placerImage(presentation, diapositive, fichier.get(), dimensions.get(), zone)) {
@@ -352,7 +426,7 @@ final class ExportPowerPoint {
         cadre.setFillColor(null);
         cadre.setLineColor(TRAIT);
         cadre.setLineWidth(0.75);
-        if (carte.cadreVide() == CadreVideFiche.IMAGE_SUPPRIMEE) {
+        if (cadreVide == CadreVideFiche.IMAGE_SUPPRIMEE) {
             cadre.clearText();
             cadre.setVerticalAlignment(VerticalAlignment.MIDDLE);
             XSLFTextRun legende = texte(paragraphe(cadre, TextAlign.CENTER), LEGENDE_IMAGE_SUPPRIMEE, POLICE_SCRIPT,

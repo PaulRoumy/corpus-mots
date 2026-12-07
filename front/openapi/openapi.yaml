@@ -97,17 +97,21 @@ components:
           description: "Modèle : cartes (une Image grande par carte, le Mot dessous),\
             \ liste illustrée (une ligne par Mot, 8 par page, Image à gauche et É\
             critures à droite) ou fiche d'activité (sur chaque page, un bandeau encadré\
-            \ qui porte la consigne, puis les cartes en grille) ; absent : cartes"
+            \ qui porte la consigne, puis les cartes en grille) ou planche de caté\
+            gorisation (une rangée par Mot, 4 par page : le Mot dans les Écritures,\
+            \ puis 4 Images au plus, la liée puis d'autres Images proposables du Sens\
+            \ retenu, sans texte sous les Images) ; absent : cartes"
           default: cartes
           enum:
           - cartes
           - liste
           - activite
+          - planche
         cartesParPage:
           type: integer
           format: int32
           description: "Nombre de cartes par page : 1, 2, 4, 6 ou 8 ; sans effet sur\
-            \ la liste illustrée"
+            \ la liste illustrée et la planche de catégorisation"
         motsExclus:
           type: array
           items:
@@ -141,15 +145,17 @@ components:
         nombreImagesSupprimees:
           type: integer
           format: int32
-          description: "Nombre de cartes (ou de lignes de liste illustrée) dont l'Image\
-            \ est supprimée, en cadre vide"
+          description: "Nombre de cartes (ou de lignes de liste illustrée, ou de rangé\
+            es de planche) dont l'Image liée est supprimée, en cadre vide ; dans une\
+            \ planche, une Image liée supprimée est comptée même quand d'autres Images\
+            \ remplissent sa rangée"
         credits:
           type: array
           items:
             type: string
-          description: "Mentions de crédits des Images des cartes (ou lignes) retenues,\
-            \ dans l'ordre d'affichage ; les mêmes que le pied de page de l'export\
-            \ Word"
+          description: "Mentions de crédits des Images des cartes (ou lignes, ou rangé\
+            es) retenues, autres Images d'une planche comprises, dans l'ordre d'affichage\
+            \ ; les mêmes que le pied de page de l'export Word"
     CarteFicheDto:
       type: object
       required:
@@ -162,7 +168,8 @@ components:
           $ref: "#/components/schemas/UUID"
         forme:
           type: string
-          description: Mot affiché sous l'Image ou sous le cadre vide
+          description: "Mot affiché sous l'Image ou sous le cadre vide ; dans une\
+            \ planche, dans une colonne à gauche des Images, et rien sous les Images"
         article:
           type:
           - string
@@ -186,6 +193,16 @@ components:
           enum:
           - a_illustrer
           - image_supprimee
+        autresImages:
+          type: array
+          items:
+            $ref: "#/components/schemas/FicheImageDto"
+          description: "Planche de catégorisation seulement : autres Images proposables\
+            \ du Sens retenu, dans le classement de la détection, sans l'Image lié\
+            e ; 3 au plus avec une Image liée, 4 au plus sans. Toujours présent, vide\
+            \ pour les autres Modèles. Une rangée qui en porte n'affiche pas de cadre\
+            \ vide. Deviendra obligatoire (required) avec la partie 6 de la story\
+            \ 4.5, côté front"
     CarteIdentiteAlbumDto:
       type: object
       required:
@@ -790,17 +807,21 @@ components:
           description: "Modèle : cartes (une Image grande par carte, le Mot dessous),\
             \ liste illustrée (une ligne par Mot, 8 par page, Image à gauche et É\
             critures à droite) ou fiche d'activité (sur chaque page, un bandeau encadré\
-            \ qui porte la consigne, puis les cartes en grille) ; absent : cartes"
+            \ qui porte la consigne, puis les cartes en grille) ou planche de caté\
+            gorisation (une rangée par Mot, 4 par page : le Mot dans les Écritures,\
+            \ puis 4 Images au plus, la liée puis d'autres Images proposables du Sens\
+            \ retenu, sans texte sous les Images) ; absent : cartes"
           default: cartes
           enum:
           - cartes
           - liste
           - activite
+          - planche
         cartesParPage:
           type: integer
           format: int32
           description: "Nombre de cartes par page : 1, 2, 4, 6 ou 8 ; sans effet sur\
-            \ la liste illustrée"
+            \ la liste illustrée et la planche de catégorisation"
         motsExclus:
           type: array
           items:
@@ -2207,9 +2228,10 @@ paths:
       - Enseignants Resource
   /api/fiches/apercu:
     post:
-      summary: "Aperçu d'une Fiche (cartes, liste illustrée ou fiche d'activité) depuis\
-        \ une Préparation de l'enseignant connecté : mêmes cartes, même ordre, mê\
-        mes pages et mêmes crédits que les exports ; rien n'est stocké"
+      summary: "Aperçu d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche\
+        \ de catégorisation) depuis une Préparation de l'enseignant connecté : mê\
+        mes cartes, même ordre, mêmes pages et mêmes crédits que les exports ; rien\
+        \ n'est stocké"
       operationId: apercuFiche
       requestBody:
         required: true
@@ -2230,11 +2252,12 @@ paths:
       - Fiches Resource
   /api/fiches/export-powerpoint:
     post:
-      summary: "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche (cartes, liste\
-        \ illustrée ou fiche d'activité) depuis une Préparation de l'enseignant connecté\
-        \ : une diapositive de titre, une carte par diapositive (une page par diapositive\
-        \ pour la liste illustrée et la fiche d'activité, la consigne en haut), une\
-        \ diapositive finale de crédits, polices intégrées ; généré à la demande,\
+      summary: "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche depuis une Pré\
+        paration de l'enseignant connecté : une diapositive de titre, puis selon le\
+        \ Modèle (cartes : une carte par diapositive ; liste illustrée : une page\
+        \ par diapositive ; fiche d'activité : une page par diapositive, la consigne\
+        \ en haut ; planche de catégorisation : une page de rangées par diapositive),\
+        \ une diapositive finale de crédits, polices intégrées ; généré à la demande,\
         \ jamais stocké"
       operationId: exporterFichePowerPoint
       requestBody:
@@ -2257,10 +2280,10 @@ paths:
       - Fiches Resource
   /api/fiches/export-word:
     post:
-      summary: "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée\
-        \ ou fiche d'activité) depuis une Préparation de l'enseignant connecté : la\
-        \ composition de l'Aperçu, polices intégrées, crédits en pied de page ; gé\
-        néré à la demande, jamais stocké"
+      summary: "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée,\
+        \ fiche d'activité ou planche de catégorisation) depuis une Préparation de\
+        \ l'enseignant connecté : la composition de l'Aperçu, polices intégrées, cré\
+        dits de toutes les Images en pied de page ; généré à la demande, jamais stocké"
       operationId: exporterFicheWord
       requestBody:
         required: true

@@ -43,9 +43,9 @@ public class FichesResource {
     @Path("/apercu")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(operationId = "apercuFiche",
-            summary = "Aperçu d'une Fiche (cartes, liste illustrée ou fiche d'activité) depuis une Préparation de"
-                    + " l'enseignant connecté : mêmes cartes, même ordre, mêmes pages et mêmes crédits que les"
-                    + " exports ; rien n'est stocké")
+            summary = "Aperçu d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation)"
+                    + " depuis une Préparation de l'enseignant connecté : mêmes cartes, même ordre, mêmes pages et"
+                    + " mêmes crédits que les exports ; rien n'est stocké")
     public ApercuFicheResultatDto apercu(@RequestBody(required = true) ApercuFicheDto apercu) {
         if (apercu == null) {
             throw new ErreurMetier(400, "requete.invalide", "Le corps de la requête est obligatoire");
@@ -60,9 +60,10 @@ public class FichesResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(FichierFicheVue.TYPE_DOCX)
     @Operation(operationId = "exporterFicheWord",
-            summary = "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée ou fiche d'activité) depuis"
-                    + " une Préparation de l'enseignant connecté : la composition de l'Aperçu, polices intégrées,"
-                    + " crédits en pied de page ; généré à la demande, jamais stocké")
+            summary = "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche"
+                    + " de catégorisation) depuis une Préparation de l'enseignant connecté : la composition de"
+                    + " l'Aperçu, polices intégrées, crédits de toutes les Images en pied de page ; généré à la"
+                    + " demande, jamais stocké")
     @APIResponse(responseCode = "200", description = "Fichier .docx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_DOCX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
     public Response exporterWord(@RequestBody(required = true) ExportFicheDto export) {
@@ -74,11 +75,11 @@ public class FichesResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(FichierFicheVue.TYPE_PPTX)
     @Operation(operationId = "exporterFichePowerPoint",
-            summary = "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche (cartes, liste illustrée ou fiche"
-                    + " d'activité) depuis une Préparation de l'enseignant connecté : une diapositive de titre, une"
-                    + " carte par diapositive (une page par diapositive pour la liste illustrée et la fiche d'activité, la"
-                    + " consigne en haut), une diapositive finale de crédits, polices intégrées ; généré à la demande,"
-                    + " jamais stocké")
+            summary = "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche depuis une Préparation de l'enseignant"
+                    + " connecté : une diapositive de titre, puis selon le Modèle (cartes : une carte par diapositive ;"
+                    + " liste illustrée : une page par diapositive ; fiche d'activité : une page par diapositive, la"
+                    + " consigne en haut ; planche de catégorisation : une page de rangées par diapositive), une"
+                    + " diapositive finale de crédits, polices intégrées ; généré à la demande, jamais stocké")
     @APIResponse(responseCode = "200", description = "Fichier .pptx, en pièce jointe nommée d'après le titre",
             content = @Content(mediaType = FichierFicheVue.TYPE_PPTX, schema = @Schema(type = SchemaType.STRING, format = "binary")))
     public Response exporterPowerPoint(@RequestBody(required = true) ExportFicheDto export) {
@@ -113,15 +114,15 @@ public class FichesResource {
     }
 
     /**
-     * Modèle de la Fiche : absent, les cartes ; toute autre valeur que {@code cartes}, {@code liste} ou
-     * {@code activite} est refusée.
+     * Modèle de la Fiche : absent, les cartes ; toute autre valeur que {@code cartes}, {@code liste},
+     * {@code activite} ou {@code planche} est refusée.
      */
     private static ModeleFiche modele(String valeur) {
         if (valeur == null) {
             return ModeleFiche.CARTES;
         }
         return ModeleFiche.deValeur(valeur).orElseThrow(() -> new ErreurMetier(400, "requete.invalide",
-                "Le modèle doit valoir cartes, liste ou activite"));
+                "Le modèle doit valoir cartes, liste, activite ou planche"));
     }
 
     /**
