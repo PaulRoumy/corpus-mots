@@ -19,7 +19,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Composition d'une Fiche, sans base : tri, grilles, exclusion et cadres vides (story 4.1, partie 1), pages et autres
- * Images de la planche de catégorisation (story 4.5, partie 5).
+ * Images de la planche de catégorisation (story 4.5, partie 5), sources d'Images et regroupement de leur planche
+ * par Sens (story 4.6, partie 1).
  */
 class FichesTest {
 
@@ -301,6 +302,100 @@ class FichesTest {
         }
     }
 
+    // --- Story 4.6, partie 1 : Fiche thématique et sélection ---
+
+    @Test
+    void uneSourceDImagesDonneUneCarteParImageDansLOrdreDeLaSourceEtExclutParIdentifiantDImage() {
+        UUID sens = UUID.randomUUID();
+        Fiches.ElementFiche b = elementImage("loup", 1, sens, "nom");
+        Fiches.ElementFiche a = elementImage("âne", 2, UUID.randomUUID(), "nom");
+        Fiches.ElementFiche c = elementImage("loup", 3, sens, "nom");
+
+        ApercuFicheVue fiche = Fiches.composerImages("", List.of(b, a, c), TriFiche.SAISIE, ModeleFiche.CARTES, 4,
+                List.of(c.id()));
+
+        List<CarteFicheVue> cartes = fiche.pages().get(0).cartes();
+        assertEquals(List.of(b.id(), a.id()), cartes.stream().map(CarteFicheVue::motPreparationId).toList());
+        assertSame(b.image(), cartes.get(0).image());
+        assertNull(cartes.get(0).cadreVide());
+        assertEquals(List.of(), cartes.get(0).autresImages());
+        assertEquals(List.of(true, true, false), fiche.mots().stream().map(MotFicheVue::selectionne).toList());
+        assertEquals(c.id(), fiche.mots().get(2).motPreparationId());
+        assertEquals("", fiche.titre());
+        assertEquals(false, fiche.tronquee());
+        assertEquals(List.of("âne", "loup"), formes(Fiches.composerImages("", List.of(b, a), TriFiche.ALPHABETIQUE,
+                ModeleFiche.CARTES, 4, List.of())));
+    }
+
+    @Test
+    void laPlancheDUneSourceDImagesRegroupeParSensQuatreAuPlusParRangee() {
+        UUID loup = UUID.randomUUID();
+        UUID four = UUID.randomUUID();
+        List<Fiches.ElementFiche> elements = new ArrayList<>();
+        for (int rang = 1; rang <= 5; rang++) {
+            elements.add(elementImage("loup", rang, loup, "nom"));
+        }
+        Fiches.ElementFiche premierFour = elementImage("four", 6, four, "nom");
+        elements.add(premierFour);
+        // Une Image du Sens « loup » plus loin dans la source rejoint les rangées de son Sens.
+        Fiches.ElementFiche sixiemeLoup = elementImage("loup", 7, loup, "nom");
+        elements.add(sixiemeLoup);
+
+        List<CarteFicheVue> rangees = Fiches.composerImages("", elements, TriFiche.SAISIE, ModeleFiche.PLANCHE, 4,
+                List.of()).pages().stream().flatMap(page -> page.cartes().stream()).toList();
+
+        assertEquals(3, rangees.size());
+        assertEquals(elements.get(0).id(), rangees.get(0).motPreparationId());
+        assertSame(elements.get(0).image(), rangees.get(0).image());
+        assertEquals(List.of(elements.get(1).image(), elements.get(2).image(), elements.get(3).image()),
+                rangees.get(0).autresImages());
+        assertSame(elements.get(4).image(), rangees.get(1).image());
+        assertEquals(List.of(sixiemeLoup.image()), rangees.get(1).autresImages());
+        assertSame(premierFour.image(), rangees.get(2).image());
+        assertEquals(List.of(), rangees.get(2).autresImages());
+    }
+
+    @Test
+    void laPlancheDUneSourceDImagesRegroupeApresExclusionEtDecoupeEnPagesDeQuatreRangees() {
+        List<Fiches.ElementFiche> elements = IntStream.rangeClosed(1, 6)
+                .mapToObj(rang -> elementImage("mot" + rang, rang, UUID.randomUUID(), "nom")).toList();
+        UUID sens = UUID.randomUUID();
+        Fiches.ElementFiche un = elementImage("zèbre", 7, sens, "nom");
+        Fiches.ElementFiche deux = elementImage("zèbre", 8, sens, "nom");
+        List<Fiches.ElementFiche> tous = new ArrayList<>(elements);
+        tous.add(un);
+        tous.add(deux);
+
+        ApercuFicheVue planche = Fiches.composerImages("", tous, TriFiche.SAISIE, ModeleFiche.PLANCHE, 1,
+                List.of(un.id()));
+
+        assertEquals(List.of(4, 3), planche.pages().stream().map(page -> page.cartes().size()).toList());
+        CarteFicheVue zebre = planche.pages().get(1).cartes().get(2);
+        assertSame(deux.image(), zebre.image());
+        assertEquals(List.of(), zebre.autresImages());
+    }
+
+    @Test
+    void leTriParCategorieDUneSourceDImagesSuitLaCategorieDuSens() {
+        List<Fiches.ElementFiche> elements = List.of(
+                elementImage("rouler", 1, UUID.randomUUID(), "verbe"),
+                elementImage("galette", 2, UUID.randomUUID(), null),
+                elementImage("four", 3, UUID.randomUUID(), "nom"));
+
+        assertEquals(List.of("four", "rouler", "galette"), formes(Fiches.composerImages("", elements,
+                TriFiche.CATEGORIE, ModeleFiche.LISTE, 4, List.of())));
+    }
+
+    @Test
+    void laCommandeDePreparationNAQueCetteSource() {
+        UUID preparation = UUID.randomUUID();
+        ApercuFicheCommande commande = new ApercuFicheCommande(preparation, TriFiche.SAISIE, null, 4, null);
+
+        assertEquals(preparation, commande.preparationId());
+        assertNull(commande.filtres());
+        assertNull(commande.imageIds());
+    }
+
     // --- Outils ---
 
     private static List<String> formes(ApercuFicheVue fiche) {
@@ -319,6 +414,11 @@ class FichesTest {
             ImageVue image) {
         return new MotPreparationVue(UUID.randomUUID(), UUID.randomUUID(), forme, article, ordre, UUID.randomUUID(),
                 categorie == null ? "à compléter" : forme, categorie, null, image);
+    }
+
+    private static Fiches.ElementFiche elementImage(String forme, int ordre, UUID sens, String categorie) {
+        ImageVue image = image();
+        return new Fiches.ElementFiche(image.id(), forme, null, ordre, sens, categorie, image);
     }
 
     private static ImageVue image() {

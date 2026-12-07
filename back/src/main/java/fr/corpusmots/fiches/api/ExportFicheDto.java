@@ -7,10 +7,21 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
 
 /**
  * Export d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) : les réglages de
- * l'Aperçu, le titre, les Écritures, l'affichage de l'article et la consigne de la fiche d'activité. Rien n'est stocké.
+ * l'Aperçu, le titre, les Écritures, l'affichage de l'article et la consigne de la fiche d'activité. Source : une
+ * Préparation, des filtres de Banque (Fiche thématique) ou une sélection d'Images. Rien n'est stocké.
  */
 public record ExportFicheDto(
-        @Schema(required = true, description = "Préparation source") UUID preparationId,
+        @Schema(nullable = true, description = "Préparation source ; exactement une source parmi preparationId,"
+                + " filtres et imageIds") UUID preparationId,
+        @Schema(nullable = true, description = "Fiche thématique : Images proposables de la Banque qui répondent aux"
+                + " filtres, tous Albums confondus, une carte par Image. Au plus 100 : les premières dans l'ordre de la"
+                + " Banque (forme du Mot, puis Sens, puis la plus récente), quel que soit le tri ; une liste tronquée"
+                + " perd donc la fin de l'alphabet")
+        FiltresFicheDto filtres,
+        @Schema(nullable = true, maxItems = 100, description = "Sélection d'Images de la Banque, une carte par Image"
+                + " dans l'ordre reçu ; 100 identifiants distincts au plus. Une Image qui n'est pas ou plus proposable"
+                + " est écartée sans erreur ; vide ou faite de seuls null, la sélection ne compte pas comme source")
+        List<UUID> imageIds,
         @Schema(required = true, enumeration = { "saisie", "alphabetique", "categorie" },
                 description = "Ordre de saisie, ordre alphabétique, ou catégorie grammaticale puis ordre alphabétique")
         String tri,
@@ -24,7 +35,9 @@ public record ExportFicheDto(
         String modele,
         @Schema(required = true, description = "Nombre de cartes par page : 1, 2, 4, 6 ou 8 ; sans effet sur la liste"
                 + " illustrée et la planche de catégorisation") Integer cartesParPage,
-        @Schema(description = "Mots de la Préparation retirés de la Fiche ; un identifiant inconnu est ignoré")
+        @Schema(description = "Éléments retirés de la Fiche : Mots de la Préparation, ou identifiants d'Images pour"
+                + " une Fiche thématique ou une sélection (pour une rangée de planche, tous ceux de la rangée) ; un"
+                + " identifiant inconnu est ignoré")
         List<UUID> motsExclus,
         @Schema(nullable = true, maxLength = 200,
                 description = "Titre en tête de la première page et nom du fichier ; vide ou null : aucun titre,"

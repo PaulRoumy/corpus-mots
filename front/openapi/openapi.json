@@ -69,12 +69,34 @@
       },
       "ApercuFicheDto" : {
         "type" : "object",
-        "required" : [ "preparationId", "tri", "cartesParPage" ],
         "properties" : {
           "preparationId" : {
-            "description" : "Préparation source",
-            "type" : "string",
-            "$ref" : "#/components/schemas/UUID"
+            "description" : "Préparation source ; exactement une source parmi preparationId, filtres et imageIds",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "filtres" : {
+            "description" : "Fiche thématique : Images proposables de la Banque qui répondent aux filtres, tous Albums confondus, une carte par Image. Au plus 100 : les premières dans l'ordre de la Banque (forme du Mot, puis Sens, puis la plus récente), quel que soit le tri ; une liste tronquée perd donc la fin de l'alphabet",
+            "type" : [ "object", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FiltresFicheDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "imageIds" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Sélection d'Images de la Banque, une carte par Image dans l'ordre reçu ; 100 identifiants distincts au plus. Une Image qui n'est pas ou plus proposable est écartée sans erreur ; vide ou faite de seuls null, la sélection ne compte pas comme source",
+            "maxItems" : 100
           },
           "tri" : {
             "type" : "string",
@@ -99,31 +121,32 @@
               "format" : "uuid",
               "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
             },
-            "description" : "Mots de la Préparation retirés de la Fiche ; un identifiant inconnu est ignoré"
+            "description" : "Éléments retirés de la Fiche : Mots de la Préparation, ou identifiants d'Images pour une Fiche thématique ou une sélection (pour une rangée de planche, tous ceux de la rangée) ; un identifiant inconnu est ignoré"
           }
-        }
+        },
+        "required" : [ "tri", "cartesParPage" ]
       },
       "ApercuFicheResultatDto" : {
         "type" : "object",
-        "required" : [ "titre", "mots", "pages", "nombreImagesSupprimees", "credits" ],
+        "required" : [ "titre", "mots", "pages", "nombreImagesSupprimees", "credits", "tronquee" ],
         "properties" : {
           "titre" : {
             "type" : "string",
-            "description" : "Titre prérempli : le titre de l'Album"
+            "description" : "Titre prérempli : le titre de l'Album ; pour une Fiche thématique, le nom du Thème filtré, sinon vide ; vide pour une sélection"
           },
           "mots" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/MotFicheDto"
             },
-            "description" : "Tous les Mots de la Préparation, dans l'ordre de saisie"
+            "description" : "Tous les Mots de la Préparation, dans l'ordre de saisie ; pour une Fiche thématique ou une sélection, toutes les Images de la source, dans son ordre"
           },
           "pages" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/PageFicheDto"
             },
-            "description" : "Pages de la Fiche ; vide si aucun Mot n'est retenu"
+            "description" : "Pages de la Fiche ; vide si aucun Mot ni aucune Image n'est retenu"
           },
           "nombreImagesSupprimees" : {
             "type" : "integer",
@@ -136,6 +159,10 @@
               "type" : "string"
             },
             "description" : "Mentions de crédits des Images des cartes (ou lignes, ou rangées) retenues, autres Images d'une planche comprises, dans l'ordre d'affichage ; les mêmes que le pied de page de l'export Word"
+          },
+          "tronquee" : {
+            "type" : "boolean",
+            "description" : "Vrai si une Fiche thématique compte plus de 100 Images : seules les 100 premières dans l'ordre de la Banque (forme du Mot, puis Sens, puis la plus récente) figurent, quel que soit le tri, et la fin de l'alphabet manque ; toujours faux pour les autres sources"
           }
         }
       },
@@ -144,7 +171,7 @@
         "required" : [ "motPreparationId", "forme", "autresImages" ],
         "properties" : {
           "motPreparationId" : {
-            "description" : "Identifiant du Mot dans la Préparation",
+            "description" : "Identifiant du Mot dans la Préparation ; pour une Fiche thématique ou une sélection, identifiant de l'Image (de la première Image de la rangée pour une planche)",
             "type" : "string",
             "$ref" : "#/components/schemas/UUID"
           },
@@ -175,7 +202,7 @@
             "items" : {
               "$ref" : "#/components/schemas/FicheImageDto"
             },
-            "description" : "Planche de catégorisation seulement : autres Images proposables du Sens retenu, dans le classement de la détection, sans l'Image liée ; 3 au plus avec une Image liée, 4 au plus sans. Toujours présent, vide pour les autres Modèles. Une rangée qui en porte n'affiche pas de cadre vide"
+            "description" : "Planche de catégorisation seulement : autres Images proposables du Sens retenu, dans le classement de la détection, sans l'Image liée ; 3 au plus avec une Image liée, 4 au plus sans. Pour une Fiche thématique ou une sélection : les Images suivantes du même Sens prises dans la source, 3 au plus. Toujours présent, vide pour les autres Modèles. Une rangée qui en porte n'affiche pas de cadre vide"
           }
         }
       },
@@ -721,12 +748,34 @@
       },
       "ExportFicheDto" : {
         "type" : "object",
-        "required" : [ "preparationId", "tri", "cartesParPage", "ecritures", "afficherArticle" ],
         "properties" : {
           "preparationId" : {
-            "description" : "Préparation source",
-            "type" : "string",
-            "$ref" : "#/components/schemas/UUID"
+            "description" : "Préparation source ; exactement une source parmi preparationId, filtres et imageIds",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "filtres" : {
+            "description" : "Fiche thématique : Images proposables de la Banque qui répondent aux filtres, tous Albums confondus, une carte par Image. Au plus 100 : les premières dans l'ordre de la Banque (forme du Mot, puis Sens, puis la plus récente), quel que soit le tri ; une liste tronquée perd donc la fin de l'alphabet",
+            "type" : [ "object", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FiltresFicheDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "imageIds" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Sélection d'Images de la Banque, une carte par Image dans l'ordre reçu ; 100 identifiants distincts au plus. Une Image qui n'est pas ou plus proposable est écartée sans erreur ; vide ou faite de seuls null, la sélection ne compte pas comme source",
+            "maxItems" : 100
           },
           "tri" : {
             "type" : "string",
@@ -751,7 +800,7 @@
               "format" : "uuid",
               "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
             },
-            "description" : "Mots de la Préparation retirés de la Fiche ; un identifiant inconnu est ignoré"
+            "description" : "Éléments retirés de la Fiche : Mots de la Préparation, ou identifiants d'Images pour une Fiche thématique ou une sélection (pour une rangée de planche, tous ceux de la rangée) ; un identifiant inconnu est ignoré"
           },
           "titre" : {
             "type" : [ "string", "null" ],
@@ -774,7 +823,8 @@
             "maxLength" : 200,
             "description" : "Consigne écrite dans le bandeau encadré en tête de chaque page de la fiche d'activité, caractères de contrôle, de format et sauts de ligne remplacés par des espaces, espaces consécutives réduites ; vide ou null : bandeau vide. 200 caractères au plus, vérifié pour tout Modèle ; les autres Modèles ne l'écrivent pas"
           }
-        }
+        },
+        "required" : [ "tri", "cartesParPage", "ecritures", "afficherArticle" ]
       },
       "FicheImageDto" : {
         "type" : "object",
@@ -798,6 +848,36 @@
           "reutilisable" : {
             "type" : "boolean",
             "description" : "Vrai si l'enseignant connecté peut réutiliser cette Image"
+          }
+        }
+      },
+      "FiltresFicheDto" : {
+        "type" : "object",
+        "required" : [ "provenance" ],
+        "properties" : {
+          "provenance" : {
+            "type" : "string",
+            "description" : "mes-mots : mes Images, versées ou non ; banque : les Images versées de l'école ; tout : l'union des deux",
+            "enum" : [ "mes-mots", "banque", "tout" ]
+          },
+          "themeId" : {
+            "description" : "Thème de l'Image ; son nom préremplit le titre. Un Thème inconnu est refusé",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "section" : {
+            "type" : [ "string", "null" ],
+            "description" : "Section cochée sur l'Image ; avec mes-mots, aussi la Section d'une de mes Préparations qui utilise l'Image",
+            "enum" : [ "ps", "ms", "gs" ]
+          },
+          "categorie" : {
+            "type" : [ "string", "null" ],
+            "description" : "Catégorie grammaticale du Sens de l'Image",
+            "enum" : [ "nom", "verbe", "adjectif", "adverbe", "autre" ]
           }
         }
       },
@@ -986,7 +1066,7 @@
         "required" : [ "motPreparationId", "forme", "selectionne" ],
         "properties" : {
           "motPreparationId" : {
-            "description" : "Identifiant du Mot dans la Préparation",
+            "description" : "Identifiant du Mot dans la Préparation ; pour une Fiche thématique ou une sélection, identifiant de l'Image",
             "type" : "string",
             "$ref" : "#/components/schemas/UUID"
           },
@@ -2247,7 +2327,7 @@
     },
     "/api/fiches/apercu" : {
       "post" : {
-        "summary" : "Aperçu d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) depuis une Préparation de l'enseignant connecté : mêmes cartes, même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké",
+        "summary" : "Aperçu d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) depuis une Préparation de l'enseignant connecté, des filtres de Banque (Fiche thématique, 100 Images au plus) ou une sélection d'Images de la Banque, Images proposables seulement pour ces deux sources : mêmes cartes, même ordre, mêmes pages et mêmes crédits que les exports ; rien n'est stocké",
         "operationId" : "apercuFiche",
         "requestBody" : {
           "required" : true,
@@ -2279,7 +2359,7 @@
     },
     "/api/fiches/export-powerpoint" : {
       "post" : {
-        "summary" : "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche depuis une Préparation de l'enseignant connecté : une diapositive de titre, puis selon le Modèle (cartes : une carte par diapositive ; liste illustrée : une page par diapositive ; fiche d'activité : une page par diapositive, la consigne en haut ; planche de catégorisation : une page de rangées par diapositive), une diapositive finale de crédits, polices intégrées ; généré à la demande, jamais stocké",
+        "summary" : "Export PowerPoint (.pptx éditable, 16:9) d'une Fiche depuis une Préparation, des filtres ou une sélection (voir apercuFiche) : une diapositive de titre, puis selon le Modèle (cartes : une carte par diapositive ; liste illustrée : une page par diapositive ; fiche d'activité : une page par diapositive, la consigne en haut ; planche de catégorisation : une page de rangées par diapositive), une diapositive finale de crédits, polices intégrées ; généré à la demande, jamais stocké",
         "operationId" : "exporterFichePowerPoint",
         "requestBody" : {
           "required" : true,
@@ -2312,7 +2392,7 @@
     },
     "/api/fiches/export-word" : {
       "post" : {
-        "summary" : "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) depuis une Préparation de l'enseignant connecté : la composition de l'Aperçu, polices intégrées, crédits de toutes les Images en pied de page ; généré à la demande, jamais stocké",
+        "summary" : "Export Word (.docx éditable) d'une Fiche (cartes, liste illustrée, fiche d'activité ou planche de catégorisation) depuis une Préparation, des filtres ou une sélection (voir apercuFiche) : la composition de l'Aperçu, polices intégrées, crédits de toutes les Images en pied de page ; généré à la demande, jamais stocké",
         "operationId" : "exporterFicheWord",
         "requestBody" : {
           "required" : true,

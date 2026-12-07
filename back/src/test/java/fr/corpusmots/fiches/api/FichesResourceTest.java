@@ -78,7 +78,8 @@ import org.junit.jupiter.api.Test;
  * .pptx par POI ; la mise en page fine est couverte sans base par {@code ExportWordTest} et
  * {@code ExportPowerPointTest}. Planche de catégorisation (story 4.5, partie 5) : une ligne de test par ligne de la
  * matrice, y compris la lecture des Images proposables par Sens ({@code DetectionMots}) : visibilité, classement FR-9,
- * nombre maximal et Sens multiples.
+ * nombre maximal et Sens multiples. Fiche thématique par filtres et sélection de la Banque (story 4.6, partie 1) : une
+ * ligne de test par ligne de la matrice, dont l'Image non versée d'un collègue, jamais montrée.
  */
 @QuarkusTest
 @TestSecurity(user = FichesResourceTest.CLAIRE)
@@ -90,7 +91,7 @@ class FichesResourceTest {
 
     /** Tables lues par l'Aperçu, dont le nombre de lignes ne doit pas changer. */
     private static final List<String> TABLES = List.of("preparation", "preparation_mot", "sens_retenu", "lien_image",
-            "image", "mot", "sens");
+            "image", "mot", "sens", "image_theme", "image_section", "theme");
 
     @Inject
     EnseignantsDeTest enseignants;
@@ -1442,6 +1443,442 @@ class FichesResourceTest {
                 .statusCode(200);
 
         assertEquals(avant, comptes());
+    }
+
+    // --- Story 4.6, partie 1 : Fiche thématique par filtres et sélection de la Banque ---
+
+    @Test
+    void laFicheThematiqueDonneUneCarteParImageProposableDeTousLesAlbumsEtLeNomDuTheme() {
+        UUID automne = referentiels.theme("automne");
+        UUID hiver = referentiels.theme("hiver");
+        UUID feuille = imageBanque("feuille", CLAIRE, "privee", automne, "gs");
+        UUID feuilleBis = imageBanque("feuille", CLAIRE, "versee", automne, "gs");
+        UUID chataigne = imageBanque("châtaigne", ZOE, "versee", automne, "gs");
+        UUID album = referentiels.album("Bonhomme", "X");
+        UUID dAlbum = images.image(UUID.fromString(ZOE), sens("écureuil"), "versee", "image_album",
+                "usage_pedagogique_album", null, "X", album);
+        images.classer(dAlbum, null, List.of(automne), List.of("gs"));
+        imageBanque("gland", CLAIRE, "privee", automne, "ms");
+        imageBanque("neige", CLAIRE, "privee", hiver, "gs");
+
+        List<String> attendues = given().queryParam("provenance", "tout").queryParam("themeId", automne.toString())
+                .queryParam("section", "gs").when().get("/api/images").then().statusCode(200)
+                .extract().jsonPath().getList("elements.id", String.class);
+        apercuSource(Map.of("filtres", Map.of("provenance", "tout", "themeId", automne.toString(), "section", "gs")),
+                "cartes", "saisie", 8, null)
+                .statusCode(200)
+                .body("titre", equalTo("automne"))
+                .body("tronquee", equalTo(false))
+                .body("pages", hasSize(1))
+                .body("pages[0].cartes.motPreparationId", equalTo(attendues))
+                .body("pages[0].cartes.image.id", equalTo(attendues))
+                .body("pages[0].cartes.forme", contains("châtaigne", "écureuil", "feuille", "feuille"))
+                .body("pages[0].cartes.cadreVide", contains(nullValue(), nullValue(), nullValue(), nullValue()))
+                .body("pages[0].cartes.image.reutilisable", contains(true, true, true, true))
+                .body("mots.motPreparationId", equalTo(attendues))
+                .body("mots.selectionne", contains(true, true, true, true));
+        assertTrue(attendues.containsAll(List.of(feuille.toString(), feuilleBis.toString(), chataigne.toString(),
+                dAlbum.toString())));
+    }
+
+    @Test
+    void laFicheThematiqueNeMontreJamaisUneImageNonVerseeDUnCollegue() {
+        UUID automne = referentiels.theme("automne");
+        UUID privee = imageBanque("feuille", ZOE, "privee", automne, "gs");
+        UUID versee = imageBanque("feuille", ZOE, "versee", automne, "gs");
+        UUID abandonnee = imageBanque("feuille", ZOE, "abandonnee", automne, "gs");
+        // Même liée par Claire, l'Image privée de Zoé n'est pas proposable.
+        images.lien(privee, UUID.fromString(CLAIRE), rouleGalette);
+
+        for (String provenance : List.of("tout", "banque", "mes-mots")) {
+            List<String> ids = apercuSource(Map.of("filtres", Map.of("provenance", provenance,
+                    "themeId", automne.toString(), "section", "gs")), "cartes", "saisie", 8, null)
+                    .statusCode(200)
+                    .extract().jsonPath().getList("pages.cartes.flatten().image.id", String.class);
+            assertFalse(ids.contains(privee.toString()), provenance);
+            assertFalse(ids.contains(abandonnee.toString()), provenance);
+            assertEquals(provenance.equals("mes-mots") ? List.of() : List.of(versee.toString()), ids, provenance);
+        }
+        for (String modele : List.of("planche", "liste")) {
+            apercuSource(Map.of("filtres", Map.of("provenance", "tout", "themeId", automne.toString())), modele,
+                    "saisie", 4, null)
+                    .statusCode(200)
+                    .body("pages.cartes.flatten().image.id", contains(versee.toString()))
+                    .body("pages.cartes.flatten().autresImages.flatten()", empty());
+        }
+    }
+
+    @Test
+    void laProvenanceMesMotsNeDonneQueLesImagesDeLEnseignant() {
+        UUID privee = imageBanque("loup", CLAIRE, "privee", null, null);
+        UUID versee = imageBanque("lapin", CLAIRE, "versee", null, null);
+        imageBanque("loutre", ZOE, "versee", null, null);
+        imageBanque("ours", CLAIRE, "abandonnee", null, null);
+
+        apercuSource(Map.of("filtres", Map.of("provenance", "mes-mots")), "cartes", "saisie", 8, null)
+                .statusCode(200)
+                .body("titre", equalTo(""))
+                .body("pages[0].cartes.image.id", contains(versee.toString(), privee.toString()));
+    }
+
+    @Test
+    void unFiltreSansResultatNeDonneAucunePageEtUnWordAvecLeSeulTitre() throws IOException {
+        imageBanque("loup", CLAIRE, "privee", null, "ms");
+        Map<String, Object> filtres = Map.of("provenance", "tout", "section", "gs", "categorie", "verbe");
+
+        apercuSource(Map.of("filtres", filtres), "cartes", "saisie", 4, null)
+                .statusCode(200)
+                .body("pages", empty())
+                .body("mots", empty())
+                .body("credits", empty())
+                .body("tronquee", equalTo(false));
+        try (XWPFDocument docx = docx(exporterSource("/api/fiches/export-word", Map.of("filtres", filtres),
+                "cartes", "Rien", null))) {
+            assertEquals("Rien", texteDuCorps(docx).strip());
+            assertEquals(List.of(), pied(docx));
+        }
+    }
+
+    @Test
+    void auDelaDeCentImagesLaFicheThematiqueGardeLesCentPremieresDeLaBanqueEtSeDitTronquee() {
+        UUID sens = sens("feuille");
+        QuarkusTransaction.requiringNew().run(() -> entityManager.createNativeQuery(
+                "insert into image (proprietaire_id, sens_id, type_image, licence, source, etat)"
+                        + " select :proprietaire, :sens, 'image_libre', 'cc0_domaine_public', 'test', 'versee'"
+                        + " from generate_series(1, 130)")
+                .setParameter("proprietaire", UUID.fromString(CLAIRE))
+                .setParameter("sens", sens)
+                .executeUpdate());
+        List<String> banque = given().queryParam("provenance", "tout").queryParam("taille", 100)
+                .when().get("/api/images").then().statusCode(200).body("total", equalTo(130))
+                .extract().jsonPath().getList("elements.id", String.class);
+
+        List<String> cartes = apercuSource(Map.of("filtres", Map.of("provenance", "tout")), "cartes", "saisie", 8,
+                null)
+                .statusCode(200)
+                .body("tronquee", equalTo(true))
+                .body("mots", hasSize(100))
+                .body("pages", hasSize(13))
+                .extract().jsonPath().getList("pages.cartes.flatten().image.id", String.class);
+        assertEquals(banque, cartes);
+    }
+
+    @Test
+    void laSelectionDonneUneCarteParImageDansLOrdreRecuEtUnTitreVide() {
+        UUID a = imageBanque("âne", CLAIRE, "privee", referentiels.theme("ferme"), null);
+        UUID b = imageBanque("zèbre", ZOE, "versee", null, null);
+
+        apercuSource(Map.of("imageIds", List.of(b.toString(), a.toString())), "cartes", "saisie", 4, null)
+                .statusCode(200)
+                .body("titre", equalTo(""))
+                .body("tronquee", equalTo(false))
+                .body("pages[0].cartes.image.id", contains(b.toString(), a.toString()))
+                .body("pages[0].cartes.forme", contains("zèbre", "âne"))
+                .body("mots.motPreparationId", contains(b.toString(), a.toString()));
+        apercuSource(Map.of("imageIds", List.of(b.toString(), a.toString())), "cartes", "alphabetique", 4, null)
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(a.toString(), b.toString()));
+    }
+
+    @Test
+    void uneImageDeLaSelectionNonProposableEstEcarteeSansErreur() {
+        UUID mienne = imageBanque("loup", CLAIRE, "privee", null, null);
+        UUID priveeDeZoe = imageBanque("lapin", ZOE, "privee", null, null);
+        UUID abandonnee = imageBanque("ours", CLAIRE, "abandonnee", null, null);
+        UUID supprimee = imageBanque("renard", CLAIRE, "supprimee", null, null);
+        images.lien(priveeDeZoe, UUID.fromString(CLAIRE), rouleGalette);
+
+        apercuSource(Map.of("imageIds", List.of(priveeDeZoe.toString(), mienne.toString(), abandonnee.toString(),
+                supprimee.toString(), UUID.randomUUID().toString(), mienne.toString())), "cartes", "saisie", 4, null)
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(mienne.toString()))
+                .body("mots.motPreparationId", contains(mienne.toString()));
+    }
+
+    @Test
+    void uneSelectionVideOuFaiteDeNulsNeComptePasCommeSource() {
+        illustrer("loup", CLAIRE, "privee");
+
+        refus(apercuSource(Map.of("imageIds", List.of()), "cartes", "saisie", 4, null), 400, "requete.invalide");
+        Map<String, Object> nuls = new HashMap<>();
+        nuls.put("imageIds", Arrays.asList(null, null));
+        refus(apercuSource(nuls, "cartes", "saisie", 4, null), 400, "requete.invalide");
+        apercuSource(Map.of("preparationId", preparation.toString(), "imageIds", List.of()), "cartes", "saisie", 4,
+                null)
+                .statusCode(200)
+                .body("titre", equalTo("Roule galette"))
+                .body("pages[0].cartes.forme", contains("loup"));
+    }
+
+    @Test
+    void laSelectionTrieeParCategorieSuitLaCategorieDuSens() {
+        UUID verbe = imageBanque("rouler", CLAIRE, "privee", null, null, "verbe");
+        UUID nom = imageBanque("zèbre", CLAIRE, "privee", null, null);
+
+        apercuSource(Map.of("imageIds", List.of(verbe.toString(), nom.toString())), "cartes", "categorie", 4, null)
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(nom.toString(), verbe.toString()));
+    }
+
+    @Test
+    void laPlancheDUneSelectionRegroupeLesImagesParSens() {
+        UUID sensLoup = sens("loup");
+        UUID loupUn = images.image(UUID.fromString(CLAIRE), sensLoup, "privee", new byte[] { 1 }, new byte[] { 2 });
+        UUID loupDeux = images.image(UUID.fromString(ZOE), sensLoup, "versee", new byte[] { 1 }, new byte[] { 2 });
+        UUID four = imageBanque("four", CLAIRE, "privee", null, null);
+
+        apercuSource(Map.of("imageIds", List.of(loupUn.toString(), four.toString(), loupDeux.toString())), "planche",
+                "saisie", 4, null)
+                .statusCode(200)
+                .body("pages[0].cartes", hasSize(2))
+                .body("pages[0].cartes[0].image.id", equalTo(loupUn.toString()))
+                .body("pages[0].cartes[0].autresImages.id", contains(loupDeux.toString()))
+                .body("pages[0].cartes[1].image.id", equalTo(four.toString()))
+                .body("pages[0].cartes[1].autresImages", empty());
+    }
+
+    @Test
+    void retirerTousLesIdentifiantsDUneRangeeDePlancheLaRetireSeule() {
+        UUID sensLoup = sens("loup");
+        List<UUID> loups = new ArrayList<>();
+        for (int numero = 0; numero < 3; numero++) {
+            loups.add(images.image(UUID.fromString(CLAIRE), sensLoup, "privee", new byte[] { 1 }, new byte[] { 2 }));
+        }
+        UUID four = imageBanque("four", CLAIRE, "privee", null, null);
+        List<String> selection = List.of(four.toString(), loups.get(0).toString(), loups.get(1).toString(),
+                loups.get(2).toString());
+
+        var avant = apercuSource(Map.of("imageIds", selection), "planche", "saisie", 4, null)
+                .statusCode(200)
+                .body("pages[0].cartes", hasSize(2))
+                .extract().jsonPath();
+        // Le front retire une rangée en envoyant tous ses identifiants : l'Image puis les autres Images.
+        List<String> rangee = new ArrayList<>();
+        rangee.add(avant.getString("pages[0].cartes[1].image.id"));
+        rangee.addAll(avant.getList("pages[0].cartes[1].autresImages.id", String.class));
+        assertEquals(loups.stream().map(UUID::toString).toList(), rangee);
+
+        apercuSource(Map.of("imageIds", selection), "planche", "saisie", 4, rangee)
+                .statusCode(200)
+                .body("pages[0].cartes", hasSize(1))
+                .body("pages[0].cartes[0].image.id", equalTo(four.toString()))
+                .body("pages[0].cartes[0].autresImages", empty())
+                .body("mots.selectionne", contains(true, false, false, false));
+    }
+
+    @Test
+    void leFiltreCategorieNeGardeQueLesImagesDeCetteCategorie() {
+        imageBanque("pomme", CLAIRE, "privee", null, null);
+        UUID verbe = imageBanque("courir", ZOE, "versee", null, null, "verbe");
+
+        apercuSource(Map.of("filtres", Map.of("provenance", "tout", "categorie", "verbe")), "cartes", "saisie", 4,
+                null)
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(verbe.toString()))
+                .body("pages[0].cartes.forme", contains("courir"));
+    }
+
+    @Test
+    void sousMesMotsLaSectionCompteAussiCelleDUneDeMesPreparationsQuiUtiliseLImage() {
+        UUID cocheeGs = imageBanque("loup", CLAIRE, "privee", null, "gs");
+        UUID lieeEnGs = imageBanque("lapin", CLAIRE, "privee", null, "ms");
+        images.lien(lieeEnGs, UUID.fromString(CLAIRE), rouleGalette, "gs");
+        UUID lieeParZoe = imageBanque("ours", CLAIRE, "privee", null, "ms");
+        images.lien(lieeParZoe, UUID.fromString(ZOE), rouleGalette, "gs");
+
+        apercuSource(Map.of("filtres", Map.of("provenance", "mes-mots", "section", "gs")), "cartes", "saisie", 4,
+                null)
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(lieeEnGs.toString(), cocheeGs.toString()));
+    }
+
+    @Test
+    void leRetraitDUneImageDeLaSourceRetireSaCarte() {
+        UUID loup = imageBanque("loup", CLAIRE, "privee", null, null);
+        UUID lapin = imageBanque("lapin", CLAIRE, "privee", null, null);
+
+        apercuSource(Map.of("filtres", Map.of("provenance", "mes-mots")), "cartes", "saisie", 4,
+                List.of(lapin.toString()))
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(loup.toString()))
+                .body("mots.selectionne", contains(false, true));
+        apercuSource(Map.of("imageIds", List.of(loup.toString(), lapin.toString())), "cartes", "saisie", 4,
+                List.of(loup.toString()))
+                .statusCode(200)
+                .body("pages[0].cartes.image.id", contains(lapin.toString()));
+    }
+
+    @Test
+    void laPlancheThematiqueRegroupeLesImagesDUnMemeSensParQuatre() {
+        UUID sens = sens("loup");
+        List<UUID> loups = new ArrayList<>();
+        for (int jours = 0; jours < 5; jours++) {
+            UUID image = images.image(UUID.fromString(CLAIRE), sens, "privee", new byte[] { 1 }, new byte[] { 2 });
+            vieillir(image, jours);
+            loups.add(image);
+        }
+        UUID four = imageBanque("four", CLAIRE, "privee", null, null);
+
+        apercuSource(Map.of("filtres", Map.of("provenance", "mes-mots")), "planche", "saisie", 4, null)
+                .statusCode(200)
+                .body("pages", hasSize(1))
+                .body("pages[0].cartes", hasSize(3))
+                .body("pages[0].cartes[0].forme", equalTo("four"))
+                .body("pages[0].cartes[0].image.id", equalTo(four.toString()))
+                .body("pages[0].cartes[0].autresImages", empty())
+                .body("pages[0].cartes[1].motPreparationId", equalTo(loups.get(0).toString()))
+                .body("pages[0].cartes[1].image.id", equalTo(loups.get(0).toString()))
+                .body("pages[0].cartes[1].autresImages.id", contains(loups.get(1).toString(),
+                        loups.get(2).toString(), loups.get(3).toString()))
+                .body("pages[0].cartes[2].image.id", equalTo(loups.get(4).toString()))
+                .body("pages[0].cartes[2].autresImages", empty());
+    }
+
+    @Test
+    void uneFicheThematiqueOuUneSelectionExporteeRespecteModeleEcrituresTitreEtCredits() throws IOException {
+        UUID automne = referentiels.theme("automne");
+        UUID feuille = images.image(UUID.fromString(ZOE), sens("feuille"), "versee", "image_libre",
+                "arasaac_cc_by_nc_sa", "ARASAAC", "Sergio Palao", null);
+        UUID four = images.image(UUID.fromString(CLAIRE), sens("four"), "privee", "photo_personnelle",
+                "droits_auteur_enseignant", null, "Claire M.", null);
+        for (UUID image : List.of(feuille, four)) {
+            byte[] fichier = FichiersDeTest.png(30, 30);
+            images.fichier(image, fichier, fichier, "image/png", 30, 30);
+            images.classer(image, null, List.of(automne), List.of("gs"));
+        }
+        Map<String, Object> filtres = Map.of("filtres", Map.of("provenance", "tout", "themeId", automne.toString()));
+
+        try (XWPFDocument docx = docx(exporterSource("/api/fiches/export-word", filtres, "cartes", "automne",
+                null))) {
+            assertEquals("automne", docx.getParagraphs().get(0).getText());
+            assertEquals(2, images(docx.getTables().get(0)));
+            assertEquals(List.of("feuille", "feuille", "four", "four"), lignes(docx));
+            assertEquals(List.of("Andika", "Playwrite FR Moderne"), polices(docx));
+            assertEquals(List.of(ARASAAC, "Photos : Claire M.", SA), pied(docx));
+        }
+        try (XMLSlideShow pptx = pptx(exporterSource("/api/fiches/export-powerpoint",
+                Map.of("imageIds", List.of(four.toString(), feuille.toString())), "liste", "Ma sélection", null))) {
+            List<XSLFSlide> diapositives = pptx.getSlides();
+            assertEquals(3, diapositives.size());
+            assertEquals(List.of("Ma sélection"), textesPptx(diapositives.get(0)));
+            assertEquals(List.of("four", "four", "feuille", "feuille"), textesPptx(diapositives.get(1)));
+            assertEquals(2, imagesPptx(diapositives.get(1)));
+            assertEquals(List.of(ARASAAC, "Photos : Claire M.", SA), creditsPptx(pptx));
+        }
+    }
+
+    @Test
+    void ilFautExactementUneSourceValide() {
+        UUID automne = referentiels.theme("automne");
+        Map<String, Object> filtres = Map.of("provenance", "tout", "themeId", automne.toString());
+        refus(apercuSource(Map.of("preparationId", preparation.toString(), "filtres", filtres), "cartes", "saisie", 4,
+                null), 400, "requete.invalide");
+        refus(apercuSource(Map.of("preparationId", preparation.toString(), "imageIds",
+                List.of(UUID.randomUUID().toString())), "cartes", "saisie", 4, null), 400, "requete.invalide");
+        refus(apercuSource(Map.of("filtres", filtres, "imageIds", List.of(UUID.randomUUID().toString())), "cartes",
+                "saisie", 4, null), 400, "requete.invalide");
+        refus(apercuSource(Map.of(), "cartes", "saisie", 4, null), 400, "requete.invalide");
+        List<String> centUne = new ArrayList<>();
+        for (int numero = 0; numero < 101; numero++) {
+            centUne.add(UUID.randomUUID().toString());
+        }
+        refus(apercuSource(Map.of("imageIds", centUne), "cartes", "saisie", 4, null), 400, "requete.invalide");
+        apercuSource(Map.of("imageIds", centUne.subList(0, 100)), "cartes", "saisie", 4, null).statusCode(200);
+        // Nuls et doublons ne comptent pas dans la limite : 100 identifiants distincts passent.
+        List<String> avecDoublonsEtNuls = new ArrayList<>(centUne.subList(0, 100));
+        avecDoublonsEtNuls.add(centUne.get(0));
+        avecDoublonsEtNuls.add(null);
+        Map<String, Object> distincts = new HashMap<>();
+        distincts.put("imageIds", avecDoublonsEtNuls);
+        apercuSource(distincts, "cartes", "saisie", 4, null).statusCode(200);
+        refus(apercuSource(Map.of("filtres", Map.of()), "cartes", "saisie", 4, null), 400, "requete.invalide");
+        for (Map<String, Object> invalide : List.<Map<String, Object>>of(
+                Map.of("provenance", "toutes"),
+                Map.of("provenance", "tout", "themeId", UUID.randomUUID().toString()),
+                Map.of("provenance", "tout", "section", "cp"),
+                Map.of("provenance", "tout", "categorie", "pronom"))) {
+            refus(apercuSource(Map.of("filtres", invalide), "cartes", "saisie", 4, null), 400, "requete.invalide");
+        }
+        refus(given().contentType(ContentType.JSON).body(Map.of("tri", "saisie", "cartesParPage", 4,
+                "ecritures", List.of("script"), "afficherArticle", false, "filtres", filtres, "imageIds",
+                List.of(UUID.randomUUID().toString())))
+                .when().post("/api/fiches/export-word").then(), 400, "requete.invalide");
+        refus(given().contentType(ContentType.JSON).body(Map.of("tri", "saisie", "cartesParPage", 4,
+                "ecritures", List.of("script"), "afficherArticle", false))
+                .when().post("/api/fiches/export-powerpoint").then(), 400, "requete.invalide");
+    }
+
+    @Test
+    void laFicheDePreparationResteInchangeeEtNonTronquee() {
+        illustrer("loup", CLAIRE, "privee");
+
+        apercu(preparation, "saisie", 4, List.of())
+                .statusCode(200)
+                .body("titre", equalTo("Roule galette"))
+                .body("tronquee", equalTo(false))
+                .body("pages[0].cartes.forme", contains("loup"));
+    }
+
+    @Test
+    void lesNouvellesSourcesNEcriventRien() {
+        UUID loup = imageBanque("loup", CLAIRE, "privee", referentiels.theme("automne"), "gs");
+        Map<String, Long> avant = comptes();
+
+        apercuSource(Map.of("filtres", Map.of("provenance", "tout")), "planche", "saisie", 4, null).statusCode(200);
+        exporterSource("/api/fiches/export-word", Map.of("imageIds", List.of(loup.toString())), "cartes", "t",
+                null).then().statusCode(200);
+
+        assertEquals(avant, comptes());
+    }
+
+    /** Sens « nom » du Mot de cette forme, créés au besoin. */
+    private UUID sens(String forme) {
+        MotVue mot = QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerMot(forme));
+        return QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerSens(mot.id(), forme, "nom")).id();
+    }
+
+    /** Image de la Banque de ce Mot (Sens « nom »), sans lien, classée dans ce Thème et cette Section s'ils sont donnés. */
+    private UUID imageBanque(String forme, String proprietaire, String etat, UUID theme, String section) {
+        return imageBanque(forme, proprietaire, etat, theme, section, "nom");
+    }
+
+    /** Image de la Banque de ce Mot, dans son Sens de cette catégorie, comme {@link #imageBanque}. */
+    private UUID imageBanque(String forme, String proprietaire, String etat, UUID theme, String section,
+            String categorie) {
+        MotVue mot = QuarkusTransaction.requiringNew().call(() -> lexique.obtenirOuCreerMot(forme));
+        UUID sens = QuarkusTransaction.requiringNew()
+                .call(() -> lexique.obtenirOuCreerSens(mot.id(), forme, categorie)).id();
+        UUID image = images.image(UUID.fromString(proprietaire), sens, etat, new byte[] { 1 }, new byte[] { 2 });
+        if (theme != null || section != null) {
+            images.classer(image, null, theme == null ? List.of() : List.of(theme),
+                    section == null ? List.of() : List.of(section));
+        }
+        return image;
+    }
+
+    /** Aperçu depuis cette source (champs {@code preparationId}, {@code filtres}, {@code imageIds}). */
+    private static ValidatableResponse apercuSource(Map<String, Object> source, String modele, String tri,
+            Integer cartesParPage, List<String> exclus) {
+        Map<String, Object> corps = new HashMap<>(source);
+        corps.put("modele", modele);
+        corps.put("tri", tri);
+        corps.put("cartesParPage", cartesParPage);
+        corps.put("motsExclus", exclus);
+        return given().contentType(ContentType.JSON).body(corps).when().post("/api/fiches/apercu").then();
+    }
+
+    /** Export par cette route depuis cette source, Écritures script et cursive, sans article. */
+    private static Response exporterSource(String route, Map<String, Object> source, String modele, String titre,
+            List<String> exclus) {
+        Map<String, Object> corps = new HashMap<>(source);
+        corps.put("modele", modele);
+        corps.put("tri", "saisie");
+        corps.put("cartesParPage", 4);
+        corps.put("motsExclus", exclus);
+        corps.put("titre", titre);
+        corps.put("ecritures", List.of("script", "cursive"));
+        corps.put("afficherArticle", false);
+        return given().contentType(ContentType.JSON).body(corps).when().post(route);
     }
 
     /** Insère une autre Image dans ce Sens, de ce propriétaire et à cet état, sans lien. */

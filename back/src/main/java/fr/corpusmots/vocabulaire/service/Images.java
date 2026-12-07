@@ -604,6 +604,40 @@ public class Images {
     }
 
     /**
+     * Images {@code ids} que l'enseignant courant peut se voir proposer ({@link VisibiliteImages#proposable}, critère
+     * {@code tout} de la Banque, AD-2), dans l'ordre reçu, construites comme {@link #banque} (Mot, Sens et Sections lus
+     * dans la même requête). Un identifiant nul, inconnu, répété ou d'une Image non proposable (privée d'un collègue,
+     * abandonnée, supprimée) est écarté sans erreur ; un lien ne rend jamais une Image proposable. Après le critère
+     * SQL, chaque ligne est revérifiée exprès par {@link VisibiliteImages#proposable} : la décision reste en un seul
+     * point (AD-2), même si le critère et la sélection venaient à diverger. La longueur de la liste est bornée par
+     * l'appelant ({@code fiches} en garde 100 au plus). Lecture seule ; n'appelle aucun autre module.
+     */
+    @Transactional
+    public List<ImageBanqueVue> proposablesParIds(List<UUID> ids) {
+        UUID enseignantId = enseignantCourant.id();
+        if (enseignantId == null || ids == null) {
+            return List.of();
+        }
+        List<UUID> demandes = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (demandes.isEmpty()) {
+            return List.of();
+        }
+        VisibiliteImages.CritereImages critere = visibilite.critereBanque(ProvenanceImages.TOUT, enseignantId);
+        Map<String, Object> parametres = new HashMap<>(critere.parametres());
+        if (parametres.putIfAbsent("selectionIds", demandes) != null) {
+            throw new IllegalStateException("Paramètre de sélection homonyme d'un paramètre de visibilité");
+        }
+        Map<UUID, ImageBanqueVue> parId = new HashMap<>();
+        images.pageBanque(critere.condition() + " and i.id in (:selectionIds)", parametres, 0, demandes.size())
+                .stream()
+                .filter(ligne -> EtatImage.deValeur(ligne.etat())
+                        .filter(etat -> visibilite.proposable(ligne.proprietaireId(), etat, enseignantId))
+                        .isPresent())
+                .forEach(ligne -> parId.put(ligne.id(), imageBanque(ligne, enseignantId)));
+        return demandes.stream().map(parId::get).filter(Objects::nonNull).toList();
+    }
+
+    /**
      * Propriétaires proposables dans le filtre propriétaire de la Banque (FR-15), par identifiant, sans nom (AD-20) :
      * l'enseignant courant d'abord, toujours, puis les collègues qui ont au moins une Image {@code versee}
      * ({@link VisibiliteImages#critereAyantVerse}). Un collègue qui n'a rien versé n'est jamais nommé. Lecture seule.
