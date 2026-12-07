@@ -64,7 +64,7 @@ Ce document découpe en epics et en stories réalisables les exigences de corpus
 
 **Fiches et exports**
 
-- FR-26 : Un enseignant génère une Fiche à partir d'une Préparation, d'un Module ou d'un filtre (FR-15). Il trie les Mots (ordre alphabétique, ordre de saisie, catégorie grammaticale) et peut en désélectionner avant la génération.
+- FR-26 : Un enseignant génère une Fiche à partir d'une Préparation, d'un Module ou d'un filtre (FR-15). Il trie les Mots (ordre alphabétique, ordre de saisie, catégorie grammaticale) et peut en désélectionner avant la génération. *Le Module comme source a été retiré (décision 2a de Paul du 2026-12-01 ; rétrospective de l'Epic 4, action 25) : une Préparation n'a qu'un Module, celui de son en-tête.*
 - FR-27 : Quatre Modèles de fiche : cartes (4 par page A4 par défaut, nombre réglable : 1, 2, 4, 6 ou 8), liste illustrée, planche de catégorisation (plusieurs Images par Sens quand elles existent) et fiche d'activité (zone de consigne libre).
 - FR-28 : L'enseignant choisit une ou plusieurs Écritures parmi capitales, script, cursive, Arial et sans texte, affichées sous chaque Image. « Sans texte » exclut les autres. L'article est masqué par défaut et peut être affiché.
 - FR-29 : Toute Fiche s'exporte en .docx et en .pptx éditables. En PowerPoint, le modèle cartes donne une carte par diapositive, et les autres modèles une page par diapositive. Les mentions d'attribution des licences, ainsi que le titre et l'auteur de l'Album pour toute image d'album, sont ajoutées automatiquement (pied de page en Word, diapositive finale en PowerPoint). Les derniers réglages sont gardés : refaire une Fiche du même type se fait en un clic. L'export de 30 Mots prend moins de 10 s.
@@ -280,7 +280,7 @@ Un enseignant parcourt ses Images et celles de l'école dans une Banque filtrabl
 **Notes :** états `versee` et `abandonnee`, règle de versabilité et codes d'erreur (AD-3, AD-4), module `notifications`, état « à remplacer » calculé (AD-3). Débloque automatiquement FR-7/FR-8/FR-9 sur la Banque. UX-DR-4, 7, 12, 15 (confirmation), 16, 30.
 
 ### Epic 4 : Générer des fiches et les exporter en Word et PowerPoint
-Un enseignant génère une Fiche depuis une Préparation, un Module, un filtre ou une sélection de la Banque, choisit un Modèle (cartes, liste illustrée, planche de catégorisation, fiche d'activité) et ses Écritures, voit l'aperçu avec les crédits, exporte en .docx et .pptx éditables, puis refait une Fiche en un clic depuis l'historique.
+Un enseignant génère une Fiche depuis une Préparation, un filtre ou une sélection de la Banque, choisit un Modèle (cartes, liste illustrée, planche de catégorisation, fiche d'activité) et ses Écritures, voit l'aperçu avec les crédits, exporte en .docx et .pptx éditables, puis refait une Fiche en un clic depuis l'historique.
 **FRs couverts :** FR-26, FR-27, FR-28, FR-29
 **Notes :** module `fiches`, AD-12 (régénération, composant de crédits unique), AD-20 (auteur). Préalables : polices Q-5 et texte d'attribution ARASAAC Q-2. UX-DR-33, 34.
 
@@ -1119,7 +1119,7 @@ Afin de retrouver mon travail par album et de rattraper une erreur sur plusieurs
 
 ## Epic 4 : Générer des fiches et les exporter en Word et PowerPoint
 
-Un enseignant génère une Fiche à partir d'une Préparation, d'un Module, d'un filtre ou d'une sélection faite dans la Banque. Il choisit un Modèle de fiche et ses Écritures, vérifie l'aperçu avec les crédits, puis exporte en .docx et en .pptx éditables. Depuis l'historique, il refait une Fiche en un clic.
+Un enseignant génère une Fiche à partir d'une Préparation, d'un filtre ou d'une sélection faite dans la Banque. Il choisit un Modèle de fiche et ses Écritures, vérifie l'aperçu avec les crédits, puis exporte en .docx et en .pptx éditables. Depuis l'historique, il refait une Fiche en un clic.
 
 **Préalables :** polices des Fiches (Q-5) et texte exact d'attribution ARASAAC (Q-2).
 
@@ -1135,10 +1135,6 @@ Afin de passer de la liste de mots au support de classe sans rien remonter (FR-2
 **Quand** l'enseignant choisit « Générer une fiche »
 **Alors** la Génération de Fiche s'ouvre avec les Réglages à gauche et l'Aperçu à droite (UX-DR-33)
 **Et** le titre est prérempli avec celui de l'Album, le modèle « cartes » est sélectionné avec 4 cartes par page A4, et la source est la Préparation
-
-**Étant donné** une Préparation découpée en Modules
-**Quand** l'enseignant choisit un Module comme source
-**Alors** seuls les Mots de ce Module sont retenus
 
 **Étant donné** les Réglages de Fiche
 **Quand** l'enseignant change le tri (ordre alphabétique, ordre de saisie, catégorie grammaticale) ou le nombre de cartes par page (1, 2, 4, 6, 8)
@@ -1180,7 +1176,7 @@ Afin d'adapter la Fiche à l'âge de mes élèves (FR-28).
 **Étant donné** l'interrupteur « Afficher l'article »
 **Quand** la Fiche s'ouvre
 **Alors** l'interrupteur est désactivé par défaut et les Mots s'affichent sans article
-**Et** s'il est activé, l'article ou le genre enregistré du Mot s'affiche
+**Et** s'il est activé, l'article enregistré du Mot s'affiche, et un Mot sans article s'affiche seul (décision 2a de Paul, story 4.2)
 
 **Étant donné** les polices retenues pour la cursive scolaire, le script et les capitales (Q-5)
 **Quand** l'Aperçu s'affiche et quand la Fiche est exportée
@@ -1297,7 +1293,7 @@ Afin de produire la planche « hiver » en un clic après la planche « automne 
 
 **Étant donné** une Fiche exportée
 **Quand** l'export réussit
-**Alors** `fiches` enregistre les réglages (modèle, Écritures, article, tri, cartes par page, titre, consigne) et la source (Préparation, Module, filtres ou sélection), mais pas le fichier généré (AD-12)
+**Alors** `fiches` enregistre les réglages (modèle, Écritures, article, tri, cartes par page, titre, consigne) et la source (Préparation, filtres ou sélection), mais pas le fichier généré (AD-12)
 
 **Étant donné** la rubrique Fiches
 **Quand** elle s'affiche

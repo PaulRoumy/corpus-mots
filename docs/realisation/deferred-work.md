@@ -37,6 +37,7 @@
 - source_spec: `docs/realisation/spec-1-4-2-composants-partages-et-messages-d-erreur.md`
   summary: Lire le `code` d'erreur d'une réponse `Blob` ou texte (téléchargement des Fiches et des archives) avant d'appeler `messageErreur`.
   evidence: `codeErreur` ne lit qu'un corps JSON déjà décodé ; avec `responseType: 'blob'`, le message retombe sur le statut (revue story 1.4.2, constat 5). À faire avec les exports (Epic 4).
+  status: fait pour les Fiches (`docs/realisation/spec-4-3-2-export-word-cote-front.md`, `front/src/app/commun/erreurs/erreur-blob.ts`) ; les archives le réutiliseront.
 - source_spec: `docs/realisation/spec-1-4-2-composants-partages-et-messages-d-erreur.md`
   summary: Vérifier avec un lecteur d'écran (NVDA) que le squelette annonce « Chargement » et qu'une page à plusieurs squelettes ne multiplie pas les annonces.
   evidence: Région `role="status"` insérée déjà remplie (revue story 1.4.2, constat 12) ; à faire au premier écran qui l'utilise (story 1.5).
@@ -306,18 +307,22 @@
 - source_spec: `docs/realisation/spec-4-1-1-apercu-de-fiche-cote-back.md`
   summary: Story 4.1 partie 2, front de la Génération de Fiche : bouton « Générer une fiche » dans l'en-tête de la Préparation, route différée `/fiches/generer?preparation=<id>`, Réglages (titre, tri, cartes par page, Mots à cocher), Aperçu en pages A4 blanches dans une police script provisoire OFL (Andika, décision 1b de Paul), « Retirer de la fiche », « Aucune image ».
   evidence: Découpage back/front de la story 4.1 (choix de Paul, 2026-12-01), la spec unique dépassant 3 000 tokens ; décisions front consignées dans les Design Notes de la partie 1.
+  status: fait (`docs/realisation/spec-4-1-2-generation-de-fiche-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-1-1-apercu-de-fiche-cote-back.md`
   summary: Module comme source d'une Fiche (critère de la story 4.1, FR-26) : il demande d'abord un Module par Mot dans `preparations` (colonne de `preparation_mot`, choix dans la Préparation), reporté depuis la spec 2.3.3.
   evidence: Une Préparation n'a qu'un Module, celui de son en-tête (`preparation.module_id`) ; décision 2a de Paul (2026-12-01) : 4.1 ne propose que la Préparation entière.
+  status: retiré : le critère est retiré de la story 4.1 dans `epics.md` (rétrospective de l'Epic 4, action 25).
 - source_spec: `docs/realisation/spec-4-1-1-apercu-de-fiche-cote-back.md`
   summary: Quand l'Epic 6 produira `aRemplacer = supprimee` (FR-31), ajouter un cas `FichesResourceTest` de bout en bout (carte `cadreVide = image_supprimee`, `image` nulle, `nombreImagesSupprimees = 1`) et remplacer le littéral `"supprimee"` de `Fiches` par une constante partagée de `vocabulaire`.
   evidence: Revue de la story 4.1 partie 1 (VG-1, BH-1, ECH-1) : `VisibiliteImages.aRemplacer` ne renvoie que `retiree` ou `null`, et seul un test unitaire qui construit `ImageVue` à la main couvre le cadre « image supprimée » ; si l'Epic 6 choisit une autre valeur, la Fiche montrerait l'Image supprimée sans qu'aucun test échoue.
 - source_spec: `docs/realisation/spec-4-1-1-apercu-de-fiche-cote-back.md`
   summary: Critère de la story 4.1 « sélection vide : l'export est désactivé » à reprendre avec le premier bouton d'export (story 4.3), en plus d'« Aucune image » de la partie 2.
   evidence: Revue de la story 4.1 partie 1 (BH-10) : le report n'était consigné que dans le journal des changements de la spec, et les critères de 4.3 ne le mentionnent pas.
+  status: fait (`docs/realisation/spec-4-3-2-export-word-cote-front.md`, garde `exportable` de `generation-fiche.ts`).
 - source_spec: `docs/realisation/spec-4-2-1-article-du-mot-cote-back.md`
   summary: Story 4.2 partie 2, front des Écritures : puces Capitales, Script, Cursive, Arial et Sans texte (Script et Cursive par défaut), interrupteur « Afficher l'article », lignes ordonnées sous chaque Image, jetons de police de Fiche sans repli (Andika, Playwrite FR Moderne, Arial ; décision 1a de Paul sur Q-5).
   evidence: Découpage back/front de la story 4.2 (choix de Paul, 2026-12-03) ; décisions front consignées dans les Design Notes de la partie 1.
+  status: fait (`docs/realisation/spec-4-2-2-ecritures-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-2-1-article-du-mot-cote-back.md`
   summary: Article porté par le Mot, partagé par toute l'école : un Mot dont le genre dépend du Sens (le/la moule, tour, livre, voile, poêle) reçoit l'article de la première saisie qui en porte un, pour tous les Sens. Un article erroné (« la loup ») ou un pluriel non voulu ne peut être corrigé par personne. À traiter avec l'Epic 6 (outils de l'administrateur) : correction de l'article par l'administrateur, voire article par Sens.
   evidence: Revue de la story 4.2 partie 1 (Blind Hunter), constats différés le 2026-12-03 ; règle « jamais remplacé » de la décision 2a de Paul.
@@ -327,33 +332,41 @@
 - source_spec: `docs/realisation/spec-4-3-1-export-word-cote-back.md`
   summary: Story 4.3 partie 2, front de l'export Word : bouton « Exporter en Word », progression, téléchargement du .docx, lecture du code RFC 9457 d'un corps Blob, Bandeau d'erreur avec « Réessayer » et réglages conservés, crédits affichés sous la dernière page de l'Aperçu.
   evidence: Découpage back/front de la story 4.3 (choix de Paul, 2026-12-03) ; décisions front consignées dans les Design Notes de la partie 1.
+  status: fait (`docs/realisation/spec-4-3-2-export-word-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-3-1-export-word-cote-back.md`
   summary: Rendu du .docx dans Word à vérifier à la main : Playwrite FR Moderne est intégrée en police variable (axe wght), dont l'affichage par Word sur un poste sans la police n'est pas garanti (sinon, intégrer une instance statique Regular) ; la mise en page à hauteurs estimées (titre, pied de page des crédits, plancher d'image) peut encore pousser une grille sur une page de plus avec des crédits très longs.
   evidence: Revue de la story 4.3 partie 1 (Blind Hunter, Edge Case Hunter), 2026-12-03 ; medium non vérifié : aucun Word ni LibreOffice dans l'environnement. Se règle en ouvrant un export dans Word sur un poste sans Andika ni Playwrite, avec 8 cartes par page et beaucoup de crédits.
 - source_spec: `docs/realisation/spec-4-4-1-export-powerpoint-cote-back.md`
   summary: Story 4.4 partie 2, front de l'export PowerPoint : bouton tonal « Exporter en PowerPoint » à côté d'« Exporter en Word », export généralisé par format (un seul à la fois, « Réessayer » du format échoué, nom par défaut fiche.pptx, annonce « Fiche PowerPoint téléchargée. »), vignette 16:9 de la diapositive de crédits sous les pages de l'Aperçu.
   evidence: Découpage back/front de la story 4.4 (choix 3a de Paul, 2026-12-04) ; décisions front consignées dans les Design Notes de la partie 1.
+  status: fait (`docs/realisation/spec-4-4-2-export-powerpoint-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-4-1-export-powerpoint-cote-back.md`
   summary: Affichage dans PowerPoint de Playwrite FR Moderne intégrée au .pptx : police variable (axe wght) placée derrière un en-tête EOT fait main ; Andika est confirmée (export PDF de PowerPoint), Playwrite non, PowerPoint la remplaçant par Calibri à l'export PDF même installée. Si la ligne cursive s'affiche dans une police de remplacement, intégrer une instance statique Regular (même remède possible pour le .docx).
   evidence: Revue de la story 4.4 partie 1 (Blind Hunter, Verification Gap), 2026-12-04 ; medium non vérifié. Se règle en ouvrant un export dans PowerPoint, à l'écran, sur un poste sans Playwrite FR Moderne.
 - source_spec: none
   summary: Story 4.5, Modèle « fiche d'activité » : champ « Consigne » dans les Réglages (ce Modèle seulement), page plaçant Images et Mots à côté d'une zone de consigne libre modifiable dans Word, respectée par l'Aperçu, le .docx et le .pptx, crédits compris.
   evidence: Découpage de la story 4.5 en trois Modèles livrables séparément (choix de Paul, 2026-12-04) ; la liste illustrée passe d'abord, avec le socle Modèle (choix du Modèle dans les Réglages, composition par Modèle).
+  status: fait (`docs/realisation/spec-4-5-3-fiche-activite-cote-back.md`, `docs/realisation/spec-4-5-4-fiche-activite-cote-front.md`).
 - source_spec: none
   summary: Story 4.5, Modèle « planche de catégorisation » : Images de la sélection réunies sur une page, avec plusieurs Images par Sens quand il en existe plusieurs de proposable ou liées (lecture dans vocabulaire, visibilité par VisibiliteImages, AD-2), respectée par l'Aperçu, le .docx et le .pptx, crédits compris.
   evidence: Découpage de la story 4.5 en trois Modèles livrables séparément (choix de Paul, 2026-12-04) ; le plus lourd, il demande une nouvelle lecture d'Images dans vocabulaire.
+  status: fait (`docs/realisation/spec-4-5-5-planche-categorisation-cote-back.md`, `docs/realisation/spec-4-5-6-planche-categorisation-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-5-1-liste-illustree-cote-back.md`
   summary: Story 4.5 partie 2 (liste illustrée), front : puces « Modèle » (« Cartes », « Liste illustrée ») dans les Réglages avant les Écritures, `modele` envoyé à l'Aperçu (qui se recharge) et aux deux exports, « Cartes par page » masqué pour la liste, Aperçu de la liste (une ligne par Mot, petite Image à gauche, Écritures à droite, 8 par page).
   evidence: Découpage back/front de la story 4.5 partie 1 (choix 3a de Paul, 2026-12-04) ; décisions front consignées dans les Design Notes de la partie back.
+  status: fait (`docs/realisation/spec-4-5-2-liste-illustree-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-5-3-fiche-activite-cote-back.md`
   summary: Story 4.5 partie 4 (fiche d'activité), front : puce « Fiche d'activité » dans les puces Modèle, champ « Consigne » (200 caractères au plus) dans les Réglages pour ce Modèle seulement, `modele: "activite"` envoyé à l'Aperçu et aux exports avec `consigne`, Aperçu avec le bandeau encadré de la consigne en tête de chaque page puis la grille des cartes (celle de la page Word : 1 colonne jusqu'à 2 cartes, 2 au-delà).
   evidence: Découpage back/front de la fiche d'activité (choix 4a de Paul, 2026-12-07) ; décisions dans la partie Intent de la partie back.
+  status: fait (`docs/realisation/spec-4-5-4-fiche-activite-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-5-5-planche-categorisation-cote-back.md`
   summary: Story 4.5 partie 6 (planche de catégorisation), front : puce « Planche de catégorisation » dans les puces Modèle, « Cartes par page » masqué pour ce Modèle, `modele: "planche"` envoyé à l'Aperçu et aux exports, Aperçu de la planche (4 rangées par page : le Mot dans les Écritures à gauche, puis l'Image liée et les `autresImages`, 4 au plus, sans texte dessous ; cadre vide seulement sans aucune Image), et `autresImages` rendu `required` dans `CarteFicheDto` avec `autresImages: []` dans les jeux de données des tests du front.
   evidence: Découpage back/front de la planche (choix 4a de Paul, 2026-12-07) ; `required` différé par le Spec Change Log de la partie back (un front inchangé ne compilait plus).
+  status: fait (`docs/realisation/spec-4-5-6-planche-categorisation-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-6-1-fiche-thematique-et-selection-cote-back.md`
   summary: Story 4.6 partie 2, front : bouton « Fiche thématique » dans la rubrique Fiches (et son État vide), Génération de Fiche ouverte par les filtres (Thème, Section, catégorie grammaticale, provenance « Tout » par défaut, dans l'adresse) ou par une sélection d'Images (`imageIds` dans l'adresse), filtres dans les Réglages (barre de filtres de la Banque réduite à ces filtres), « Aucune image » avec « Effacer les filtres » et export désactivé, avertissement quand `tronquee`, titre prérempli du Thème, retrait d'une rangée de planche par tous ses identifiants, et action « Créer une fiche avec cette sélection » dans la Barre d'actions en lot de la Banque.
   evidence: Découpage back/front de la story 4.6 (choix 3a de Paul, 2026-12-07) ; décisions dans la partie Intent de la partie back.
+  status: fait (`docs/realisation/spec-4-6-2-fiche-thematique-et-selection-cote-front.md`).
 - source_spec: `docs/realisation/spec-4-6-2-fiche-thematique-et-selection-cote-front.md`
   summary: Fiche thématique ouverte par une adresse dont le Thème n'existe plus : le back répond 400 « Thème inconnu », la page n'affiche que le Bandeau (sans Réglages ni « Effacer les filtres ») ; proposer d'effacer les filtres ou ignorer le Thème inconnu.
   evidence: Revue de la story 4.6 partie 2 (Verification Gap), 2026-12-07 ; cas rare (lien gardé après la suppression d'un Thème), différé.
@@ -366,3 +379,4 @@
 - source_spec: `docs/realisation/spec-4-7-1-historique-des-fiches-cote-back.md`
   summary: Story 4.7 partie 2 (front) : rubrique Fiches avec Lignes d'historique (titre, Modèle, source, date, « Refaire » tonal ; squelette de liste ; État vide « Fiche thématique » sans Fiche ; source indisponible signalée et « Refaire » désactivé) via GET /fiches ; « Refaire » rouvre la Génération de Fiche avec la même source (adresse) et les mêmes réglages ; une nouvelle Fiche reprend Modèle, Écritures, article, tri et cartes par page de la dernière (GET /fiches, premier élément).
   evidence: Découpage de la story 4.7 décidé par Paul le 2026-12-07 (4a).
+  status: fait (`docs/realisation/spec-4-7-2-historique-des-fiches-cote-front.md`).
