@@ -42,6 +42,7 @@ import {
 import {
   ChangementFiltres,
   CleFiltre,
+  CLES_FILTRES,
   FiltresBanque,
   filtresPoses,
   SECTIONS_FILTRE,
@@ -122,67 +123,81 @@ let prochainId = 0;
   styleUrl: './barre-filtres.scss',
   template: `
     <div class="filtres" role="group" aria-label="Filtres">
-      @if (filtres().mot) {
+      @if (affichee('mot') && filtres().mot) {
         <ng-container
           *ngTemplateOutlet="puceFixe; context: { cle: 'mot', libelle: libelle('mot') }"
         />
       }
-      @if (filtres().sensId) {
+      @if (affichee('sensId') && filtres().sensId) {
         <ng-container
           *ngTemplateOutlet="puceFixe; context: { cle: 'sensId', libelle: libelle('sensId') }"
         />
       }
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: { cle: 'section', libelle: libelle('section'), menu: menuSection }
-        "
-      />
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: { cle: 'themeId', libelle: libelle('themeId'), menu: menuTheme }
-        "
-      />
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: { cle: 'albumId', libelle: libelle('albumId'), menu: menuAlbum }
-        "
-      />
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: {
-            cle: 'moduleId',
-            libelle: libelle('moduleId'),
-            menu: menuModule,
-            desactivee: filtres().albumId === undefined,
-          }
-        "
-      />
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: { cle: 'categorie', libelle: libelle('categorie'), menu: menuCategorie }
-        "
-      />
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: { cle: 'typeImage', libelle: libelle('typeImage'), menu: menuType }
-        "
-      />
-      <ng-container
-        *ngTemplateOutlet="
-          puce;
-          context: {
-            cle: 'proprietaireId',
-            libelle: libelle('proprietaireId'),
-            menu: menuProprietaire,
-          }
-        "
-      />
+      @if (affichee('section')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: { cle: 'section', libelle: libelle('section'), menu: menuSection }
+          "
+        />
+      }
+      @if (affichee('themeId')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: { cle: 'themeId', libelle: libelle('themeId'), menu: menuTheme }
+          "
+        />
+      }
+      @if (affichee('albumId')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: { cle: 'albumId', libelle: libelle('albumId'), menu: menuAlbum }
+          "
+        />
+      }
+      @if (affichee('moduleId')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: {
+              cle: 'moduleId',
+              libelle: libelle('moduleId'),
+              menu: menuModule,
+              desactivee: filtres().albumId === undefined,
+            }
+          "
+        />
+      }
+      @if (affichee('categorie')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: { cle: 'categorie', libelle: libelle('categorie'), menu: menuCategorie }
+          "
+        />
+      }
+      @if (affichee('typeImage')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: { cle: 'typeImage', libelle: libelle('typeImage'), menu: menuType }
+          "
+        />
+      }
+      @if (affichee('proprietaireId')) {
+        <ng-container
+          *ngTemplateOutlet="
+            puce;
+            context: {
+              cle: 'proprietaireId',
+              libelle: libelle('proprietaireId'),
+              menu: menuProprietaire,
+            }
+          "
+        />
+      }
       @if (poses()) {
         <button matButton class="filtres__effacer" type="button" (click)="effacer.emit()">
           Effacer les filtres
@@ -423,6 +438,11 @@ export class BarreFiltres {
   readonly libelleSens = input<string | null>(null);
   /** Sens filtré absent de la liste chargée : « Sens (inconnu) ». */
   readonly sensInconnu = input(false);
+  /**
+   * Filtres proposés, toutes les clés par défaut : une puce n'est rendue que si sa clé y figure (la Génération de Fiche
+   * thématique ne garde que Section, Thème et catégorie, story 4.6).
+   */
+  readonly cles = input<readonly CleFiltre[]>(CLES_FILTRES);
   /** Filtres posés, remplacés (valeur) ou retirés (`null`). */
   readonly changer = output<ChangementFiltres>();
   /** « Effacer les filtres ». */
@@ -537,6 +557,11 @@ export class BarreFiltres {
         }
       });
     });
+  }
+
+  /** Vrai si la puce du filtre `cle` est proposée (entrée `cles`). */
+  protected affichee(cle: CleFiltre): boolean {
+    return this.cles().includes(cle);
   }
 
   /** Valeur du filtre `cle`, ou `undefined` s'il n'est pas posé. */

@@ -40,6 +40,21 @@
   color: var(--mat-sys-on-surface);
 }
 
+.reglages__filtres {
+  display: flex;
+  flex-direction: column;
+}
+
+.reglages__tronquee {
+  margin: 0;
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.reglages__tronquee:not(:empty) {
+  margin-top: var(--cm-espace-2);
+}
+
 .reglages__puces {
   display: flex;
   flex-wrap: wrap;

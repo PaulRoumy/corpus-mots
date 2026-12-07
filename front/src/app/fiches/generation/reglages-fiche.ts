@@ -17,6 +17,9 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { ApercuFicheDto } from '../../api/models/apercu-fiche-dto';
 import { MotFicheDto } from '../../api/models/mot-fiche-dto';
+import { NOMBRE_MAX_IMAGES_FICHE, PROVENANCES, Provenance } from '../../banque/banque';
+import { BarreFiltres } from '../../banque/barre-filtres';
+import { ChangementFiltres, CleFiltre, FiltresBanque } from '../../banque/filtres-banque';
 import {
   basculerEcriture,
   basculerSansTexte,
@@ -73,6 +76,12 @@ export function libelleProgressionExport(format: FormatExport): string {
   return `Export ${LIBELLES_FORMAT_EXPORT[format]} en cours`;
 }
 
+/** Filtres proposés par la Fiche thématique (story 4.6), dans l'ordre de la barre. */
+export const CLES_FILTRES_FICHE: readonly CleFiltre[] = ['section', 'themeId', 'categorie'];
+
+/** Fiche thématique tronquée à {@link NOMBRE_MAX_IMAGES_FICHE} Images (`tronquee`). */
+export const MESSAGE_FICHE_TRONQUEE = `Seules les ${NOMBRE_MAX_IMAGES_FICHE} premières images sont retenues. Précisez les filtres.`;
+
 /** Mot coché ou décoché dans la liste des Mots. */
 export interface SelectionMotFiche {
   motPreparationId: string;
@@ -92,10 +101,15 @@ export interface SelectionMotFiche {
  * d'activité » ou « Planche de catégorisation ». Pour la liste et la planche, « Cartes par page » est masqué, sa valeur
  * gardée pour le retour aux cartes. Pour la fiche d'activité seulement, le champ « Consigne (facultatif) »
  * (200 caractères au plus, annoncés par son aide) suit « Titre » ; masqué, il garde sa valeur.
+ * Fiche thématique (story 4.6, entrée `filtres` renseignée) : sous « Titre » et « Consigne », les puces de choix unique
+ * « Provenance » (Mes mots, Banque de l'école, Tout), puis la barre de filtres de la Banque réduite à Section, Thème et
+ * catégorie, puis, si l'Aperçu est tronqué, « Seules les 100 premières images sont retenues. Précisez les filtres. »
+ * (`role="status"`). Les filtres ne font qu'émettre leurs changements : la page les porte dans l'adresse.
  */
 @Component({
   selector: 'app-reglages-fiche',
   imports: [
+    BarreFiltres,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -161,6 +175,42 @@ export interface SelectionMotFiche {
           />
           <mat-hint>{{ aideConsigne }}</mat-hint>
         </mat-form-field>
+      }
+
+      @if (filtres(); as filtresCourants) {
+        <div class="reglages__groupe" role="group" aria-labelledby="reglages-provenance">
+          <p id="reglages-provenance" class="reglages__intitule">Provenance</p>
+          <div class="reglages__puces">
+            @for (choix of provenances; track choix.valeur) {
+              <span class="puce" [class.puce--choisie]="provenance() === choix.valeur">
+                <button
+                  class="puce__bouton"
+                  type="button"
+                  [attr.aria-pressed]="provenance() === choix.valeur"
+                  (click)="provenance.set(choix.valeur)"
+                >
+                  @if (provenance() === choix.valeur) {
+                    <mat-icon class="puce__coche" svgIcon="coche" aria-hidden="true" />
+                  }
+                  {{ choix.libelle }}
+                </button>
+              </span>
+            }
+          </div>
+        </div>
+        <div class="reglages__filtres">
+          <app-barre-filtres
+            [filtres]="filtresCourants"
+            [cles]="clesFiltres"
+            (changer)="changerFiltres.emit($event)"
+            (effacer)="effacerFiltres.emit()"
+          />
+          <p class="reglages__tronquee" role="status">
+            @if (tronquee()) {
+              {{ messageTronquee }}
+            }
+          </p>
+        </div>
       }
 
       <div class="reglages__groupe" role="group" aria-labelledby="reglages-modele">
@@ -312,7 +362,20 @@ export class ReglagesFiche {
   readonly exportEnCours = input<FormatExport | null>(null);
   /** Clic sur un bouton d'export disponible, avec son format. */
   readonly exporter = output<FormatExport>();
+  /** Filtres d'une Fiche thématique (story 4.6) ; `null` pour une autre source : ni provenance ni filtres. */
+  readonly filtres = input<FiltresBanque | null>(null);
+  /** Provenance d'une Fiche thématique. */
+  readonly provenance = model<Provenance>('tout');
+  /** Aperçu affiché tronqué à 100 Images : la phrase d'avertissement paraît. */
+  readonly tronquee = input(false);
+  /** Filtre posé, remplacé ou retiré dans la barre. */
+  readonly changerFiltres = output<ChangementFiltres>();
+  /** « Effacer les filtres » de la barre. */
+  readonly effacerFiltres = output<void>();
 
+  protected readonly provenances = PROVENANCES;
+  protected readonly clesFiltres = CLES_FILTRES_FICHE;
+  protected readonly messageTronquee = MESSAGE_FICHE_TRONQUEE;
   protected readonly choixModele = CHOIX_MODELE;
   protected readonly longueurMaxConsigne = LONGUEUR_MAX_CONSIGNE;
   protected readonly aideConsigne = AIDE_CONSIGNE;

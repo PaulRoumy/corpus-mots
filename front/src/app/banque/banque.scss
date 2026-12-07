@@ -73,6 +73,12 @@
   display: grid;
 }
 
+.banque__indication-fiche {
+  align-self: center;
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-on-surface-variant);
+}
+
 .banque__plus {
   align-self: center;
 }

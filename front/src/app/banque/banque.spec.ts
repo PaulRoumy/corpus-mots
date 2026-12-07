@@ -24,7 +24,7 @@ import { CarteIdentite } from '../commun/carte-identite/carte-identite';
 import { DialogueConfirmation } from '../commun/dialogue-confirmation/dialogue-confirmation';
 import { provideIcones } from '../commun/icones';
 import { AjouterImage } from '../preparations/ajouter-image';
-import { Banque, libelleImages, provenanceDeLUrl } from './banque';
+import { Banque, INDICATION_FICHE_TROP_GRANDE, libelleImages, provenanceDeLUrl } from './banque';
 import { fusionnerResultat, recapitulatifVersement } from '../commun/versement/versement-lot';
 import { MESSAGE_RESEAU } from '../commun/erreurs/message-erreur';
 import { MESSAGE_PRECISER_ALBUM } from './barre-filtres';
@@ -1979,6 +1979,98 @@ describe('Banque', () => {
       await cocher(1, true);
 
       expect(cochees()).toEqual([0, 1]);
+    });
+
+    describe('Créer une fiche avec cette sélection', () => {
+      const CREER = 'Créer une fiche avec cette sélection';
+
+      it('à côté de « Verser » : ouvre la Génération de Fiche sur les Images, dans l’ordre de la grille', async () => {
+        await ouvrirPage();
+        const loup = image({ forme: 'loup', sensId: SENS_LOUP });
+        const renard = image({ forme: 'renard', sensId: SENS_RENARD, sensLibelle: 'animal' });
+        const loup2 = image({ forme: 'loup', sensId: SENS_LOUP });
+        // Grille groupée par Sens : loup, loup2, puis renard.
+        await servir(requeteImages('mes-mots'), [loup, renard, loup2]);
+        expect(bouton(CREER)).toBeUndefined();
+        await cocher(2);
+        await cocher(1);
+        await cocher(0);
+        const creer = bouton(CREER)!;
+        expect(creer.previousElementSibling).toBe(bouton('Verser')!);
+        expect(creer.getAttribute('aria-disabled')).not.toBe('true');
+        expect(creer.hasAttribute('aria-describedby')).toBe(false);
+
+        const navigate = vi
+          .spyOn(TestBed.inject(Router), 'navigate')
+          .mockImplementation(() => new Promise<boolean>(() => undefined));
+        // Double clic pendant la navigation : une seule navigation.
+        creer.click();
+        creer.click();
+        await stabiliser();
+        expect(navigate).toHaveBeenCalledExactlyOnceWith(['/fiches/generer'], {
+          queryParams: { images: [loup.id, loup2.id, renard.id].join(',') },
+        });
+      });
+
+      it('navigation refusée (`false`) : un second clic navigue de nouveau', async () => {
+        await ouvrirPage();
+        await servir(requeteImages('mes-mots'), images(2));
+        await cocher(0);
+        const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+        bouton(CREER)!.click();
+        await stabiliser();
+        bouton(CREER)!.click();
+        await stabiliser();
+        expect(navigate).toHaveBeenCalledTimes(2);
+      });
+
+      it('versement en cours : bouton indisponible sans indication, aucun clic suivi', async () => {
+        await ouvrirPage();
+        await servir(requeteImages('mes-mots'), images(2));
+        await cocher(0);
+        await verser();
+        const versement = requeteVersement();
+        const creer = bouton(CREER)!;
+        expect(creer.getAttribute('aria-disabled')).toBe('true');
+        expect(creer.hasAttribute('aria-describedby')).toBe(false);
+        const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+        creer.click();
+        await stabiliser();
+        expect(navigate).not.toHaveBeenCalled();
+        versement.flush({ versees: [], dejaVersees: [], refusees: [] });
+        await stabiliser();
+      });
+
+      it('plus de 100 Images : bouton indisponible mais focalisable, indication liée, aucun clic suivi', async () => {
+        await ouvrirPage();
+        await servir(requeteImages('mes-mots'), images(100), 101);
+        bouton('Afficher plus')!.click();
+        await stabiliser();
+        await servir(requeteImages('mes-mots', 1), images(1), 101);
+        await cocher(0);
+        bouton('Tout sélectionner')!.click();
+        await stabiliser();
+        expect(nombreBarre()).toBe('101 images sélectionnées');
+
+        const creer = bouton(CREER)!;
+        expect(creer.getAttribute('aria-disabled')).toBe('true');
+        creer.focus();
+        expect(document.activeElement).toBe(creer);
+        const indication = racine.querySelector(`#${creer.getAttribute('aria-describedby')}`);
+        expect(texte(indication)).toBe(INDICATION_FICHE_TROP_GRANDE);
+        expect(INDICATION_FICHE_TROP_GRANDE).toBe('Une fiche compte 100 images au plus.');
+
+        const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+        creer.click();
+        await stabiliser();
+        expect(navigate).not.toHaveBeenCalled();
+
+        // Une Image de moins : de nouveau disponible, sans indication.
+        await cocher(100);
+        expect(bouton(CREER)!.getAttribute('aria-disabled')).not.toBe('true');
+        expect(bouton(CREER)!.hasAttribute('aria-describedby')).toBe(false);
+        expect(racine.querySelector('.banque__indication-fiche')).toBeNull();
+      });
     });
 
     it('tout : « Tout sélectionner » avec 2 pages chargées prend toutes les Images affichées', async () => {

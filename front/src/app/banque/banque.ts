@@ -66,6 +66,16 @@ export const PROVENANCES: readonly { readonly valeur: Provenance; readonly libel
 /** Images lues par page : la taille de page maximale du back. */
 export const TAILLE_PAGE_BANQUE = 100;
 
+/**
+ * Images d'une Fiche, au plus (story 4.6) : la limite du back pour `imageIds` et pour la Fiche thématique, seule
+ * définition côté front. Égale à {@link TAILLE_PAGE_BANQUE} sans en dépendre : la taille de page de la Banque et la
+ * taille d'une Fiche sont deux limites distinctes du back.
+ */
+export const NOMBRE_MAX_IMAGES_FICHE = 100;
+
+/** Indication du bouton « Créer une fiche avec cette sélection » au-delà de {@link NOMBRE_MAX_IMAGES_FICHE} Images. */
+export const INDICATION_FICHE_TROP_GRANDE = `Une fiche compte ${NOMBRE_MAX_IMAGES_FICHE} images au plus.`;
+
 /** Propriétaire affiché pour l'enseignant connecté. */
 export const PROPRIETAIRE_MOI = 'vous';
 /** Propriétaire absent de l'annuaire chargé (compte supprimé). */
@@ -144,6 +154,12 @@ function imageVersee(image: ImageBanqueDto): ImageBanqueDto {
  * de sélection suivant. Échec : Bandeau propre au versement, avec le récapitulatif des paquets appliqués ;
  * « Réessayer », pour une erreur passagère seulement, envoie les Images non envoyées encore sélectionnées et complète
  * le même récapitulatif.
+ *
+ * Créer une fiche (story 4.6, FR-26, UJ-4) : à côté de « Verser », « Créer une fiche avec cette sélection » ouvre la
+ * Génération de Fiche sur `/fiches/generer?images=<id>,<id>…`, Images dans l'ordre de la grille ; un double clic ne
+ * navigue qu'une fois. Au-delà de 100 Images, le bouton reste focalisable mais indisponible, avec l'indication « Une
+ * fiche compte 100 images au plus. », qui le décrit ; il l'est aussi, sans indication, pendant un versement, un
+ * rechargement, ou sans Image sélectionnée affichée.
  *
  * Aucun filtrage d'Images ici (AD-2) : le back renvoie ce que l'enseignant peut voir. Le propriétaire est résolu par
  * l'annuaire (AD-20).
@@ -233,6 +249,22 @@ function imageVersee(image: ImageBanqueDto): ImageBanqueDto {
             >
               {{ versement.enCours() ? libelleVersementEnCours : 'Verser' }}
             </button>
+            <button
+              matButton="tonal"
+              class="banque__creer-fiche"
+              type="button"
+              disabledInteractive
+              [disabled]="ficheIndisponible()"
+              [attr.aria-describedby]="selectionTropGrande() ? idIndicationFiche : null"
+              (click)="creerFiche()"
+            >
+              Créer une fiche avec cette sélection
+            </button>
+            @if (selectionTropGrande()) {
+              <span class="banque__indication-fiche" [id]="idIndicationFiche">{{
+                indicationFicheTropGrande
+              }}</span>
+            }
           }
           <app-recapitulatif-versement-lot
             barreActionsLotSuite
@@ -463,6 +495,25 @@ export class Banque {
     appliquer: (ids) => this.appliquerVersement(ids),
   });
   protected readonly libelleVersementEnCours = LIBELLE_VERSEMENT_EN_COURS;
+  /** Plus d'Images sélectionnées qu'une Fiche n'en compte. */
+  protected readonly selectionTropGrande = computed(
+    () => this.selection.identifiants().length > NOMBRE_MAX_IMAGES_FICHE,
+  );
+  protected readonly idIndicationFiche = 'banque-indication-fiche';
+  protected readonly indicationFicheTropGrande = INDICATION_FICHE_TROP_GRANDE;
+  /**
+   * « Créer une fiche avec cette sélection » indisponible : trop d'Images, versement en cours, liste en rechargement ou
+   * aucune Image sélectionnée affichée.
+   */
+  protected readonly ficheIndisponible = computed(
+    () =>
+      this.selectionTropGrande() ||
+      this.versement.enCours() ||
+      this.images() === null ||
+      this.selection.identifiants().length === 0,
+  );
+  /** Navigation vers la Génération de Fiche en cours : un second clic ne navigue pas. */
+  private navigationFiche = false;
   private readonly recapitulatifLot = viewChild(RecapitulatifVersementLot);
 
   /** Image dont le Panneau Carte d'identité est ouvert ; un seul à la fois. */
@@ -848,6 +899,23 @@ export class Banque {
     // Noms du récapitulatif, pris à l'envoi : la grille peut changer pendant le versement.
     const noms = new Map(images.map((image) => [image.id, nomImage(image.forme, image.sensLibelle)]));
     void this.versement.verser(ids, noms).then((complet) => this.apresVersement(complet));
+  }
+
+  /**
+   * « Créer une fiche avec cette sélection » : la Génération de Fiche sur les Images sélectionnées, dans l'ordre de la
+   * grille. Indisponible (le bouton `disabledInteractive` reçoit encore le clic) selon {@link ficheIndisponible} ; une
+   * seule navigation à la fois, et une navigation refusée ou en échec permet de recommencer.
+   */
+  protected creerFiche(): void {
+    const ids = this.selection.identifiants();
+    if (this.navigationFiche || this.ficheIndisponible()) {
+      return;
+    }
+    this.navigationFiche = true;
+    void this.router
+      .navigate(['/fiches/generer'], { queryParams: { images: ids.join(',') } })
+      .catch(() => false)
+      .finally(() => (this.navigationFiche = false));
   }
 
   /** « Réessayer » : les Images non envoyées du lot en échec encore sélectionnées, dans le même récapitulatif. */

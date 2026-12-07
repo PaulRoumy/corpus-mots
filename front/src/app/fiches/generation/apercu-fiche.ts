@@ -46,7 +46,8 @@ export function grilleCartes(
  * de page du .docx : la grille rapetisse d'autant. Sous la dernière page, la vignette 16:9 de la diapositive finale du
  * .pptx (story 4.4) : « Crédits », puis les mentions, ou « Aucune mention. ». Contrairement à la diapositive, qui reste
  * en 16:9 et réduit ses mentions (de 18 à 8 pt), la vignette garde 18 pt et s'allonge. Sans page, l'État vide
- * « Aucune image », sans vignette.
+ * « Aucune image », sans vignette, avec l'action facultative projetée par la page (attribut `apercuActionVide`) :
+ * « Effacer les filtres » pour une Fiche thématique (story 4.6).
  * Liste illustrée (story 4.5) : une ligne par Mot, 8 par page, la carte en disposition « ligne ».
  * Planche de catégorisation (story 4.5) : une rangée par Mot, 4 par page, la carte en disposition « rangee » (le Mot à
  * gauche, puis ses Images).
@@ -63,7 +64,9 @@ export function grilleCartes(
     <section class="apercu" aria-labelledby="apercu-titre" [attr.aria-busy]="occupe()">
       <h2 id="apercu-titre" class="apercu__titre">Aperçu</h2>
       @if (pages().length === 0) {
-        <app-etat-vide icone="image" phrase="Aucune image" />
+        <app-etat-vide icone="image" phrase="Aucune image"
+          ><ng-content select="[apercuActionVide]"
+        /></app-etat-vide>
       } @else {
         @for (page of pages(); track page.numero; let premiere = $first) {
           <div class="page-export" [attr.aria-label]="'Page ' + page.numero" role="group">

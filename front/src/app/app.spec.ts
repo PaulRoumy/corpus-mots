@@ -126,16 +126,17 @@ describe('App', () => {
     );
   });
 
-  it.each([['/fiches', 'Fiches', 'Pas encore de fiche.']])(
-    '%s : État vide, la phrase seule',
-    async (url, titre, phrase) => {
-      const page = await ouvrir(url);
+  it('/fiches : État vide avec « Fiche thématique »', async () => {
+    const page = await ouvrir('/fiches');
 
-      expect(page.querySelector('h1')?.textContent).toBe(titre);
-      expect(page.querySelector('app-etat-vide')?.textContent?.trim()).toBe(phrase);
-      expect(page.querySelector('app-etat-vide a, app-etat-vide button')).toBeNull();
-    },
-  );
+    expect(page.querySelector('h1')?.textContent).toBe('Fiches');
+    expect(page.querySelector('app-etat-vide .etat-vide__phrase')?.textContent?.trim()).toBe(
+      'Pas encore de fiche.',
+    );
+    expect(page.querySelector('app-etat-vide a')?.getAttribute('href')).toBe(
+      '/fiches/generer?source=thematique',
+    );
+  });
 
   it('/fiches/generer : Génération de Fiche sur la Préparation, rubrique Fiches active', async () => {
     const id = '0190f0a0-0000-7000-8000-00000000d001';

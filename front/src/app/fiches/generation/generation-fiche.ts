@@ -2,17 +2,22 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { MatButtonModule } from '@angular/material/button';
+import { ActivatedRoute, convertToParamMap, Params, Router, RouterLink } from '@angular/router';
 import { Api, ApiFnRequired } from '../../api/api';
 import { apercuFiche } from '../../api/fn/fiches-resource/apercu-fiche';
 import { exporterFichePowerPoint } from '../../api/fn/fiches-resource/exporter-fiche-power-point';
@@ -20,6 +25,14 @@ import { exporterFicheWord } from '../../api/fn/fiches-resource/exporter-fiche-w
 import { ApercuFicheResultatDto } from '../../api/models/apercu-fiche-resultat-dto';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
 import { ExportFicheDto } from '../../api/models/export-fiche-dto';
+import { FiltresFicheDto } from '../../api/models/filtres-fiche-dto';
+import {
+  INDICATION_FICHE_TROP_GRANDE,
+  NOMBRE_MAX_IMAGES_FICHE,
+  PROVENANCES,
+  Provenance,
+} from '../../banque/banque';
+import { ChangementFiltres, FiltresBanque, filtresDeLUrl } from '../../banque/filtres-banque';
 import { BandeauErreur } from '../../commun/bandeau-erreur/bandeau-erreur';
 import { erreurAvecCorpsLu } from '../../commun/erreurs/erreur-blob';
 import { erreurPassagere, messageErreur } from '../../commun/erreurs/message-erreur';
@@ -27,6 +40,7 @@ import { Squelette } from '../../commun/squelette/squelette';
 import { ApercuFiche } from './apercu-fiche';
 import { ECRITURES_PAR_DEFAUT, EcritureFiche } from './ecritures-fiche';
 import {
+  CLES_FILTRES_FICHE,
   FormatExport,
   ModeleFiche,
   ReglagesFiche,
@@ -34,9 +48,103 @@ import {
   TriFiche,
 } from './reglages-fiche';
 
-/** Page ouverte sans Préparation (paramètre `preparation` absent). */
-export const MESSAGE_PREPARATION_ABSENTE =
-  "Aucune préparation n'est indiquée. Ouvrez la génération de fiche depuis une préparation.";
+/** Page ouverte sans source (ni `preparation`, ni `source=thematique`, ni identifiant valide dans `images`). */
+export const MESSAGE_SOURCE_ABSENTE =
+  "Aucune source n'est indiquée. Ouvrez la génération de fiche depuis une préparation, depuis « Fiche thématique » dans les fiches ou depuis une sélection de la Banque.";
+
+/** Valeur du paramètre `source` qui ouvre une Fiche thématique (story 4.6). */
+export const SOURCE_THEMATIQUE = 'thematique';
+
+/** Provenance d'une Fiche thématique quand l'adresse n'en donne pas (ou une inconnue) : « Tout ». */
+export const PROVENANCE_FICHE_PAR_DEFAUT: Provenance = 'tout';
+
+/**
+ * Source d'une Fiche, une seule à la fois (story 4.6) : une Préparation, les filtres d'une Fiche thématique ou une
+ * sélection d'Images de la Banque, dans l'ordre affiché.
+ */
+export type SourceFiche =
+  | { readonly preparationId: string }
+  | { readonly filtres: FiltresFicheDto }
+  | { readonly imageIds: readonly string[] };
+
+/** Identifiant sous la forme canonique qu'exige le back (8-4-4-4-12 chiffres hexadécimaux). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Provenance lue dans l'adresse : absente ou inconnue, « Tout ». */
+export function provenanceFicheDeLUrl(valeur: string | undefined): Provenance {
+  return (
+    PROVENANCES.find((provenance) => provenance.valeur === valeur)?.valeur ??
+    PROVENANCE_FICHE_PAR_DEFAUT
+  );
+}
+
+/**
+ * Identifiants du paramètre `images` (`a,b,c`), dans l'ordre : mal formés écartés, en minuscules, chacun une fois.
+ */
+export function imagesDeLUrl(valeur: string | undefined): string[] {
+  const ids = (valeur ?? '')
+    .split(',')
+    .map((id) => id.trim().toLowerCase())
+    .filter((id) => UUID.test(id));
+  return [...new Set(ids)];
+}
+
+/** Partie « source » du corps d'un Aperçu ou d'un export : exactement une clé parmi les trois. */
+function corpsSource(
+  source: SourceFiche,
+): Pick<ExportFicheDto, 'preparationId' | 'filtres' | 'imageIds'> {
+  if ('preparationId' in source) {
+    return { preparationId: source.preparationId };
+  }
+  if ('filtres' in source) {
+    return { filtres: { ...source.filtres } };
+  }
+  return { imageIds: [...source.imageIds] };
+}
+
+/** Deux sources identiques, champ par champ : les mêmes filtres ne relancent pas l'Aperçu. */
+function memeSource(a: SourceFiche | null, b: SourceFiche | null): boolean {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  if ('preparationId' in a) {
+    return 'preparationId' in b && a.preparationId === b.preparationId;
+  }
+  if ('filtres' in a) {
+    return (
+      'filtres' in b &&
+      a.filtres.provenance === b.filtres.provenance &&
+      (a.filtres.section ?? null) === (b.filtres.section ?? null) &&
+      (a.filtres.themeId ?? null) === (b.filtres.themeId ?? null) &&
+      (a.filtres.categorie ?? null) === (b.filtres.categorie ?? null)
+    );
+  }
+  return (
+    'imageIds' in b &&
+    a.imageIds.length === b.imageIds.length &&
+    a.imageIds.every((id, index) => id === b.imageIds[index])
+  );
+}
+
+/** Genre d'une source : un changement de genre repart d'un titre prérempli. */
+function genreSource(
+  source: SourceFiche | null,
+): 'preparation' | 'thematique' | 'selection' | null {
+  if (source === null) {
+    return null;
+  }
+  return 'preparationId' in source
+    ? 'preparation'
+    : 'filtres' in source
+      ? 'thematique'
+      : 'selection';
+}
+
+/** Lien de retour de l'en-tête, selon la source. */
+interface LienRetour {
+  lien: readonly string[];
+  libelle: string;
+}
 
 /** Annonce d'un Mot retiré de la Fiche : « « loup » retiré de la fiche. ». */
 export function annonceRetrait(forme: string): string {
@@ -140,21 +248,29 @@ interface ErreurExport extends ErreurAffichee {
  * confondus ; un échec ouvre un second Bandeau, celui d'export, dont « Réessayer » relance le format qui a échoué avec
  * les réglages du moment. Export et Aperçu ne se relancent jamais l'un l'autre. Page quittée ou Préparation
  * changée pendant l'export : ni téléchargement, ni annonce, ni Bandeau.
+ *
+ * Sources (story 4.6, FR-26, UJ-4) : une seule, déduite de l'adresse, dans cet ordre : `preparation`, puis
+ * `source=thematique` (Fiche thématique), puis `images=<id>,<id>…` (sélection de la Banque, dans l'ordre affiché).
+ * Sans aucune, le message de source absente. La Fiche thématique porte sa provenance (« Tout » par défaut) et ses
+ * filtres Section, Thème et catégorie dans l'adresse (`provenance`, `section`, `themeId`, `categorie`) : les Réglages
+ * les changent par une navigation qui remplace l'entrée d'historique, et chaque changement relance l'Aperçu. Sans
+ * résultat, l'État vide de l'Aperçu propose « Effacer les filtres » (la provenance reste). Le titre est prérempli par
+ * chaque Aperçu tant que l'enseignant ne l'a pas modifié. En planche, retirer la rangée d'une Fiche thématique ou d'une
+ * sélection exclut toutes ses Images. Lien de retour : « Retour à la préparation », « Retour aux fiches » ou « Retour à
+ * la Banque ».
  */
 @Component({
   selector: 'app-generation-fiche',
-  imports: [ApercuFiche, BandeauErreur, ReglagesFiche, RouterLink, Squelette],
+  imports: [ApercuFiche, BandeauErreur, MatButtonModule, ReglagesFiche, RouterLink, Squelette],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['../../commun/page-rubrique.scss', './generation-fiche.scss'],
   template: `
     <div class="page">
       <div class="generation__entete">
-        @if (lienPreparation(); as id) {
-          <a class="generation__retour" [routerLink]="['/preparations', id]">
-            Retour à la préparation
-          </a>
+        @if (lienRetour(); as retour) {
+          <a class="generation__retour" [routerLink]="retour.lien">{{ retour.libelle }}</a>
         }
-        <h1 class="page__titre">Générer une fiche</h1>
+        <h1 #titrePage class="page__titre" tabindex="-1">Générer une fiche</h1>
       </div>
       @if (erreur(); as affichee) {
         <app-bandeau-erreur
@@ -179,7 +295,8 @@ interface ErreurExport extends ErreurAffichee {
         <div class="generation">
           <app-reglages-fiche
             class="generation__reglages"
-            [(titre)]="titre"
+            [titre]="titre()"
+            (titreChange)="saisirTitre($event)"
             [(consigne)]="consigne"
             [(modele)]="modele"
             [(tri)]="tri"
@@ -189,8 +306,14 @@ interface ErreurExport extends ErreurAffichee {
             [mots]="mots()"
             [exportable]="exportable()"
             [exportEnCours]="exportEnCours()"
+            [filtres]="filtresBarre()"
+            [provenance]="provenanceFiltre()"
+            [tronquee]="affiche.resultat.tronquee"
             (selectionChange)="choisirMot($event)"
             (exporter)="exporter($event)"
+            (provenanceChange)="choisirProvenance($event)"
+            (changerFiltres)="changerFiltres($event)"
+            (effacerFiltres)="effacerFiltres()"
           />
           <app-apercu-fiche
             class="generation__apercu"
@@ -205,7 +328,18 @@ interface ErreurExport extends ErreurAffichee {
             [afficherArticle]="afficherArticle()"
             [occupe]="chargement()"
             (retirer)="retirer($event)"
-          />
+          >
+            @if (filtresEffacables()) {
+              <button
+                apercuActionVide
+                matButton="tonal"
+                type="button"
+                (click)="effacerFiltres(true)"
+              >
+                Effacer les filtres
+              </button>
+            }
+          </app-apercu-fiche>
         </div>
       } @else if (chargement()) {
         <app-squelette forme="carte" [nombre]="2" />
@@ -217,9 +351,80 @@ export class GenerationFiche {
   private readonly api = inject(Api);
   private readonly annonceur = inject(LiveAnnouncer);
   private readonly document = inject(DOCUMENT);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly injecteur = inject(Injector);
+  private readonly titrePage = viewChild.required<ElementRef<HTMLElement>>('titrePage');
 
   /** Préparation source, du paramètre de requête `preparation`. */
   readonly preparation = input<string>();
+  /** `thematique` pour une Fiche thématique (story 4.6). */
+  readonly source = input<string>();
+  /** Provenance d'une Fiche thématique : `mes-mots`, `banque` ou `tout` (par défaut). */
+  readonly provenance = input<string>();
+  /** Filtres d'une Fiche thématique, valeurs invalides écartées comme dans la Banque. */
+  readonly section = input<string>();
+  readonly themeId = input<string>();
+  readonly categorie = input<string>();
+  /** Sélection de la Banque : identifiants d'Images séparés par des virgules, dans l'ordre affiché. */
+  readonly images = input<string>();
+
+  /** Provenance de la Fiche thématique, lue dans l'adresse. */
+  protected readonly provenanceFiltre = computed(() => provenanceFicheDeLUrl(this.provenance()));
+
+  /** Section, Thème et catégorie de l'adresse, lus comme les filtres de la Banque. */
+  private readonly filtresUrl = computed<FiltresBanque>(() => {
+    const parametres: Record<string, string> = {};
+    for (const [cle, valeur] of [
+      ['section', this.section()],
+      ['themeId', this.themeId()],
+      ['categorie', this.categorie()],
+    ] as const) {
+      if (valeur !== undefined) {
+        parametres[cle] = valeur;
+      }
+    }
+    return filtresDeLUrl(convertToParamMap(parametres));
+  });
+
+  /** Source de la Fiche, une seule, déduite de l'adresse ; `null` sans source. La même source ne relance rien. */
+  protected readonly sourceCourante = computed<SourceFiche | null>(
+    () => {
+      const preparationId = this.preparation();
+      if (preparationId) {
+        return { preparationId };
+      }
+      if (this.source() === SOURCE_THEMATIQUE) {
+        const { section, themeId, categorie } = this.filtresUrl();
+        const filtres: FiltresFicheDto = { provenance: this.provenanceFiltre() };
+        if (section !== undefined) {
+          filtres.section = section;
+        }
+        if (themeId !== undefined) {
+          filtres.themeId = themeId;
+        }
+        if (categorie !== undefined) {
+          filtres.categorie = categorie;
+        }
+        return { filtres };
+      }
+      const imageIds = imagesDeLUrl(this.images());
+      return imageIds.length > 0 ? { imageIds } : null;
+    },
+    { equal: memeSource },
+  );
+
+  /** Filtres de la barre des Réglages : seulement pour une Fiche thématique. */
+  protected readonly filtresBarre = computed<FiltresBanque | null>(() => {
+    const source = this.sourceCourante();
+    return source !== null && 'filtres' in source ? this.filtresUrl() : null;
+  });
+
+  /** « Effacer les filtres » dans l'État vide : Fiche thématique avec au moins un filtre posé. */
+  protected readonly filtresEffacables = computed(() => {
+    const filtres = this.filtresBarre();
+    return filtres !== null && CLES_FILTRES_FICHE.some((cle) => filtres[cle] !== undefined);
+  });
 
   protected readonly titre = signal('');
   /**
@@ -253,10 +458,24 @@ export class GenerationFiche {
   /** Échec du dernier export, avec son format : Bandeau d'export, indépendant de celui de l'Aperçu. */
   protected readonly erreurExport = signal<ErreurExport | null>(null);
 
-  /** Préparation du lien « Retour à la préparation » : aucune si elle est absente ou introuvable. */
-  protected readonly lienPreparation = computed(() =>
-    this.introuvable() ? undefined : this.preparation(),
-  );
+  /**
+   * Lien de retour de l'en-tête : « Retour à la préparation » (aucun si elle est introuvable), « Retour aux fiches »
+   * pour une Fiche thématique, « Retour à la Banque » pour une sélection ; aucun sans source.
+   */
+  protected readonly lienRetour = computed<LienRetour | undefined>(() => {
+    const source = this.sourceCourante();
+    if (source === null) {
+      return undefined;
+    }
+    if ('preparationId' in source) {
+      return this.introuvable()
+        ? undefined
+        : { lien: ['/preparations', source.preparationId], libelle: 'Retour à la préparation' };
+    }
+    return 'filtres' in source
+      ? { lien: ['/fiches'], libelle: 'Retour aux fiches' }
+      : { lien: ['/banque'], libelle: 'Retour à la Banque' };
+  });
 
   /** Mots de la Préparation, cochés selon la sélection courante (avant même la réponse du nouvel Aperçu). */
   protected readonly mots = computed(() => {
@@ -275,8 +494,13 @@ export class GenerationFiche {
 
   /** Numéro de la dernière lecture lancée : la réponse d'une lecture dépassée n'écrit rien. */
   private derniereLecture = 0;
-  /** Le titre n'est prérempli qu'une fois, avec celui du premier Aperçu reçu. */
-  private titrePrerempli = false;
+  /** Titre saisi par l'enseignant : les Aperçus suivants ne le préremplissent plus, jusqu'au prochain genre de source. */
+  private titreModifie = false;
+  /**
+   * Rangées de planche retirées d'une Fiche thématique ou d'une sélection : chaque identifiant de la rangée donne tous
+   * ceux de la rangée, que rétablir l'un d'eux remet ensemble.
+   */
+  private rangeesRetirees = new Map<string, readonly string[]>();
   /** Numéro du dernier export lancé, à part de `derniereLecture` : la page quittée l'invalide. */
   private dernierExport = 0;
   private detruite = false;
@@ -287,17 +511,41 @@ export class GenerationFiche {
       this.derniereLecture++;
       this.dernierExport++;
     });
+    // Source changée : hors Préparation à Préparation, les exclusions valaient pour l'ancien résultat et repartent de
+    // zéro (l'effet, qui lit `motsExclus`, se relance alors une seule fois) ; un autre genre de source repréremplit le
+    // titre.
+    let sourcePrecedente: SourceFiche | null | undefined;
     effect(() => {
-      this.preparation();
+      const source = this.sourceCourante();
       this.modele();
       this.tri();
       this.cartesParPage();
       this.motsExclus();
-      untracked(() => void this.charger());
+      untracked(() => {
+        if (source !== sourcePrecedente) {
+          const precedente = sourcePrecedente;
+          sourcePrecedente = source;
+          if (precedente !== undefined) {
+            if (genreSource(precedente) !== genreSource(source)) {
+              this.titreModifie = false;
+            }
+            const entrePreparations =
+              genreSource(precedente) === 'preparation' && genreSource(source) === 'preparation';
+            if (!entrePreparations) {
+              this.rangeesRetirees.clear();
+              if (this.motsExclus().length > 0) {
+                this.motsExclus.set([]);
+                return;
+              }
+            }
+          }
+        }
+        void this.charger();
+      });
     });
-    // Préparation changée : l'export en cours et le Bandeau d'export concernaient l'ancienne, ils sont abandonnés.
+    // Source changée : l'export en cours et le Bandeau d'export concernaient l'ancienne, ils sont abandonnés.
     effect(() => {
-      this.preparation();
+      this.sourceCourante();
       untracked(() => {
         this.dernierExport++;
         this.exportEnCours.set(null);
@@ -308,12 +556,17 @@ export class GenerationFiche {
 
   /** Demande l'Aperçu avec les réglages courants (aussi « Réessayer »). */
   async charger(): Promise<void> {
-    const preparationId = this.preparation();
+    const source = this.sourceCourante();
     const lecture = ++this.derniereLecture;
-    if (!preparationId) {
+    if (source === null) {
       this.chargement.set(false);
-      this.erreur.set({ message: MESSAGE_PREPARATION_ABSENTE, reessayable: false });
+      this.erreur.set({ message: MESSAGE_SOURCE_ABSENTE, reessayable: false });
       this.introuvable.set(true);
+      return;
+    }
+    if ('imageIds' in source && source.imageIds.length > NOMBRE_MAX_IMAGES_FICHE) {
+      this.chargement.set(false);
+      this.erreur.set({ message: INDICATION_FICHE_TROP_GRANDE, reessayable: false });
       return;
     }
     const modele = this.modele();
@@ -322,7 +575,7 @@ export class GenerationFiche {
     try {
       const resultat = await this.api.invoke(apercuFiche, {
         body: {
-          preparationId,
+          ...corpsSource(source),
           modele,
           tri: this.tri(),
           cartesParPage,
@@ -332,8 +585,7 @@ export class GenerationFiche {
       if (lecture !== this.derniereLecture) {
         return;
       }
-      if (!this.titrePrerempli) {
-        this.titrePrerempli = true;
+      if (!this.titreModifie) {
         this.titre.set(resultat.titre);
       }
       this.apercu.set({ resultat, modele, cartesParPage });
@@ -349,7 +601,11 @@ export class GenerationFiche {
         message: messageErreur(erreur),
         reessayable: erreurPassagere(erreur),
       });
-      if (erreur instanceof HttpErrorResponse && erreur.status === 404) {
+      if (
+        'preparationId' in source &&
+        erreur instanceof HttpErrorResponse &&
+        erreur.status === 404
+      ) {
         this.introuvable.set(true);
       }
     }
@@ -362,8 +618,8 @@ export class GenerationFiche {
    * changée.
    */
   async exporter(format: FormatExport): Promise<void> {
-    const preparationId = this.preparation();
-    if (this.exportEnCours() !== null || !preparationId || !this.exportable()) {
+    const source = this.sourceCourante();
+    if (this.exportEnCours() !== null || source === null || !this.exportable()) {
       return;
     }
     const { fonction, nomParDefaut, annonce } = EXPORTS[format];
@@ -373,7 +629,7 @@ export class GenerationFiche {
     try {
       const reponse = await this.api.invoke$Response(fonction, {
         body: {
-          preparationId,
+          ...corpsSource(source),
           modele: this.modele(),
           tri: this.tri(),
           cartesParPage: this.cartesParPage(),
@@ -384,7 +640,7 @@ export class GenerationFiche {
           afficherArticle: this.afficherArticle(),
         },
       });
-      if (!this.exportToujoursAttendu(numero, preparationId)) {
+      if (!this.exportToujoursAttendu(numero, source)) {
         return;
       }
       this.telecharger(
@@ -395,7 +651,7 @@ export class GenerationFiche {
       void this.annonceur.announce(annonce, 'polite');
     } catch (erreur) {
       const lue = await erreurAvecCorpsLu(erreur);
-      if (!this.exportToujoursAttendu(numero, preparationId)) {
+      if (!this.exportToujoursAttendu(numero, source)) {
         return;
       }
       this.erreurExport.set({
@@ -410,8 +666,8 @@ export class GenerationFiche {
     }
   }
 
-  private exportToujoursAttendu(numero: number, preparationId: string): boolean {
-    return numero === this.dernierExport && !this.detruite && this.preparation() === preparationId;
+  private exportToujoursAttendu(numero: number, source: SourceFiche): boolean {
+    return numero === this.dernierExport && !this.detruite && this.sourceCourante() === source;
   }
 
   /** Téléchargement par un lien `download` sur une URL de `Blob`, révoquée après `DELAI_REVOCATION_URL_EXPORT_MS`. */
@@ -441,12 +697,89 @@ export class GenerationFiche {
     this.erreur.set(null);
   }
 
-  /** Bouton « Retirer « loup » de la fiche » d'une carte : un Mot déjà retiré ne l'est pas deux fois. */
-  protected retirer(carte: CarteFicheDto): void {
-    this.choisirMot({ motPreparationId: carte.motPreparationId, selectionne: false }, carte.forme);
+  /** Titre saisi dans les Réglages : il n'est plus prérempli par les Aperçus suivants. */
+  protected saisirTitre(titre: string): void {
+    this.titreModifie = true;
+    this.titre.set(titre);
   }
 
-  /** Case d'un Mot cochée (rétabli) ou décochée (retiré) : annoncé aussitôt, la case montrant déjà le changement. */
+  /** Provenance choisie : l'adresse change, l'Aperçu suit. */
+  protected choisirProvenance(provenance: Provenance): void {
+    if (provenance !== this.provenanceFiltre()) {
+      this.naviguer({ provenance });
+    }
+  }
+
+  /** Filtre posé, remplacé ou retiré dans la barre : l'adresse change (Section, Thème, catégorie seulement). */
+  protected changerFiltres(changement: ChangementFiltres): void {
+    const parametres: Params = {};
+    for (const cle of CLES_FILTRES_FICHE) {
+      if (cle in changement) {
+        parametres[cle] = changement[cle];
+      }
+    }
+    if (Object.keys(parametres).length > 0) {
+      this.naviguer(parametres);
+    }
+  }
+
+  /**
+   * « Effacer les filtres » : Section, Thème et catégorie retirés, la provenance reste. Depuis l'État vide de l'Aperçu
+   * (`focusTitre`), dont le bouton va disparaître, le focus va au titre de la page ; depuis la barre, il reste dans les
+   * Réglages.
+   */
+  protected effacerFiltres(focusTitre = false): void {
+    this.naviguer(Object.fromEntries(CLES_FILTRES_FICHE.map((cle) => [cle, null])));
+    if (focusTitre) {
+      afterNextRender(() => this.titrePage().nativeElement.focus(), { injector: this.injecteur });
+    }
+  }
+
+  /** Paramètres fusionnés dans l'adresse, sans nouvelle entrée d'historique. */
+  private naviguer(queryParams: Params): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  /**
+   * Bouton « Retirer « loup » de la fiche » d'une carte : un Mot déjà retiré ne l'est pas deux fois. En planche, pour
+   * une Fiche thématique ou une sélection, la rangée part entière : son Image et ses autres Images.
+   */
+  protected retirer(carte: CarteFicheDto): void {
+    const source = this.sourceCourante();
+    if (source === null || 'preparationId' in source) {
+      this.choisirMot(
+        { motPreparationId: carte.motPreparationId, selectionne: false },
+        carte.forme,
+      );
+      return;
+    }
+    const exclus = this.motsExclus();
+    const ids = [
+      carte.motPreparationId,
+      ...(carte.image ? [carte.image.id] : []),
+      ...carte.autresImages.map((image) => image.id),
+    ];
+    const nouveaux = [...new Set(ids)].filter((id) => !exclus.includes(id));
+    if (nouveaux.length === 0) {
+      return;
+    }
+    const rangee = [...new Set([...ids, ...nouveaux])];
+    for (const id of rangee) {
+      this.rangeesRetirees.set(id, rangee);
+    }
+    this.motsExclus.set([...exclus, ...nouveaux]);
+    void this.annonceur.announce(annonceRetrait(carte.forme), 'polite');
+  }
+
+  /**
+   * Case d'un Mot cochée (rétabli) ou décochée (retiré) : annoncé aussitôt, la case montrant déjà le changement. Rétablir
+   * une Image d'une rangée de planche retirée entière rétablit toute la rangée.
+   */
   protected choisirMot(choix: SelectionMotFiche, forme?: string): void {
     const exclus = this.motsExclus();
     const dejaExclu = exclus.includes(choix.motPreparationId);
@@ -458,11 +791,16 @@ export class GenerationFiche {
       this.apercu()?.resultat.mots.find((mot) => mot.motPreparationId === choix.motPreparationId)
         ?.forme ??
       '';
-    this.motsExclus.set(
-      choix.selectionne
-        ? exclus.filter((id) => id !== choix.motPreparationId)
-        : [...exclus, choix.motPreparationId],
-    );
+    if (choix.selectionne) {
+      const rangee = this.rangeesRetirees.get(choix.motPreparationId) ?? [choix.motPreparationId];
+      for (const id of rangee) {
+        this.rangeesRetirees.delete(id);
+      }
+      const remis = new Set(rangee);
+      this.motsExclus.set(exclus.filter((id) => !remis.has(id)));
+    } else {
+      this.motsExclus.set([...exclus, choix.motPreparationId]);
+    }
     void this.annonceur.announce(
       choix.selectionne ? annonceRetablissement(nom) : annonceRetrait(nom),
       'polite',

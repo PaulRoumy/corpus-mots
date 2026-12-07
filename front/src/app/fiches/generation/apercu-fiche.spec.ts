@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
@@ -31,6 +32,17 @@ const PAGES: PageFicheDto[] = [
   },
   { numero: 2, cartes: [carte('ours', 5), carte('renard', 6)] },
 ];
+
+/** Page hôte qui projette une action dans l'État vide de l'Aperçu. */
+@Component({
+  imports: [ApercuFiche],
+  template: `
+    <app-apercu-fiche [pages]="[]" [cartesParPage]="4">
+      <button apercuActionVide type="button">Effacer les filtres</button>
+    </app-apercu-fiche>
+  `,
+})
+class HoteActionVide {}
 
 describe('grilleCartes', () => {
   it('dispose 1 en 1×1, 2 en 1×2, 4 en 2×2, 6 en 2×3, 8 en 2×4', () => {
@@ -338,6 +350,14 @@ describe('ApercuFiche', () => {
     expect(racine.querySelector('.diapositive-credits')).toBeNull();
     expect(pages()).toHaveLength(0);
     expect(texte(racine.querySelector('app-etat-vide'))).toBe('Aucune image');
+  });
+
+  it('Sans page : l’action projetée paraît dans l’État vide', async () => {
+    const hote = TestBed.createComponent(HoteActionVide);
+    await hote.whenStable();
+    const etatVide = (hote.nativeElement as HTMLElement).querySelector('app-etat-vide')!;
+    expect(texte(etatVide.querySelector('.etat-vide__phrase'))).toBe('Aucune image');
+    expect(texte(etatVide.querySelector('.etat-vide__action button'))).toBe('Effacer les filtres');
   });
 
   it('relaie le retrait d’une carte', async () => {

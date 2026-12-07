@@ -5,14 +5,19 @@ import {
   provideHttpClientTesting,
   TestRequest,
 } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { ApercuFicheDto } from '../../api/models/apercu-fiche-dto';
 import { ApercuFicheResultatDto } from '../../api/models/apercu-fiche-resultat-dto';
 import { CarteFicheDto } from '../../api/models/carte-fiche-dto';
+import { INDICATION_FICHE_TROP_GRANDE } from '../../banque/banque';
 import { MESSAGE_RESEAU, MESSAGES_PAR_CODE } from '../../commun/erreurs/message-erreur';
 import { provideIcones } from '../../commun/icones';
+import { Annuaire } from '../../commun/annuaire';
+import { CompteCourant } from '../../commun/compte-courant';
 import { ExportFicheDto } from '../../api/models/export-fiche-dto';
 import {
   AUCUNE_MENTION,
@@ -28,10 +33,13 @@ import {
   DELAI_REVOCATION_URL_EXPORT_MS,
   annonceRetrait,
   GenerationFiche,
-  MESSAGE_PREPARATION_ABSENTE,
+  imagesDeLUrl,
+  MESSAGE_SOURCE_ABSENTE,
+  provenanceFicheDeLUrl,
   NOM_FICHIER_POWERPOINT_PAR_DEFAUT,
   nomFichierExport,
 } from './generation-fiche';
+import { MESSAGE_FICHE_TRONQUEE } from './reglages-fiche';
 
 const ID = '0190f0a0-0000-7000-8000-00000000d001';
 const URL_APERCU = '/api/fiches/apercu';
@@ -291,7 +299,7 @@ describe('GenerationFiche', () => {
   it('Introuvable : sans paramètre `preparation`, aucune requête et un lien de retour', async () => {
     await monter(null);
     serveur.expectNone(URL_APERCU);
-    expect(bandeau()).toBe(MESSAGE_PREPARATION_ABSENTE);
+    expect(bandeau()).toBe(MESSAGE_SOURCE_ABSENTE);
     expect(bouton('Réessayer')).toBeUndefined();
     expect(liens()).toEqual(['Retour aux préparations']);
 
@@ -1748,5 +1756,551 @@ describe('nomFichierExport', () => {
     expect(nomFichierExport('attachment')).toBe('fiche.docx');
     expect(nomFichierExport('attachment; filename=""')).toBe('fiche.docx');
     expect(nomFichierExport(null)).toBe('fiche.docx');
+  });
+});
+
+describe('provenanceFicheDeLUrl et imagesDeLUrl', () => {
+  it('provenance : « Tout » par défaut et pour une valeur inconnue', () => {
+    expect(provenanceFicheDeLUrl(undefined)).toBe('tout');
+    expect(provenanceFicheDeLUrl('autre')).toBe('tout');
+    expect(provenanceFicheDeLUrl('mes-mots')).toBe('mes-mots');
+    expect(provenanceFicheDeLUrl('banque')).toBe('banque');
+  });
+
+  it('images : ordre gardé, mal formés écartés, minuscules, doublons retirés', () => {
+    const a = '0190f0a0-0000-7000-8000-00000000a001';
+    const b = '0190f0a0-0000-7000-8000-00000000a002';
+    expect(imagesDeLUrl(`${b}, ${a.toUpperCase()},abc,,${b}`)).toEqual([b, a]);
+    expect(imagesDeLUrl(undefined)).toEqual([]);
+    expect(imagesDeLUrl('')).toEqual([]);
+  });
+});
+
+describe('GenerationFiche (Fiche thématique et sélection)', () => {
+  const URL_APERCU = '/api/fiches/apercu';
+  const URL_EXPORT = '/api/fiches/export-word';
+  const THEME = '0190f0a0-0000-7000-8000-0000000c0001';
+  const PREPARATION = '0190f0a0-0000-7000-8000-00000000d001';
+  const MOI = '0190f0a0-0000-7000-8000-00000000e001';
+  const FORMES = ['feuille', 'châtaigne', 'champignon', 'écureuil', 'hérisson'];
+  const idImage = (rang: number) =>
+    `0190f0a0-0000-7000-8000-00000000a${String(rang).padStart(3, '0')}`;
+  const ficheImage = (rang: number) => ({
+    id: idImage(rang),
+    proprietaireId: MOI,
+    etat: 'versee' as const,
+    reutilisable: true,
+  });
+
+  let serveur: HttpTestingController;
+  let harnais: RouterTestingHarness;
+  let racine: HTMLElement;
+  const announce = vi.fn(() => Promise.resolve());
+  const original = { creer: URL.createObjectURL, revoquer: URL.revokeObjectURL };
+
+  const tour = () => new Promise((fin) => setTimeout(fin));
+  async function stabiliser() {
+    await tour();
+    await harnais.fixture.whenStable();
+    await tour();
+  }
+
+  beforeEach(() => {
+    announce.mockClear();
+    URL.createObjectURL = vi.fn(() => 'blob:http://localhost/fichier');
+    URL.revokeObjectURL = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          [{ path: 'fiches/generer', component: GenerationFiche }],
+          withComponentInputBinding(),
+        ),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideIcones(),
+        { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
+        { provide: LiveAnnouncer, useValue: { announce } },
+        {
+          provide: Annuaire,
+          useValue: {
+            charger: () => Promise.resolve(),
+            etat: signal({ statut: 'inactif' }),
+            enseignant: () => null,
+          },
+        },
+        {
+          provide: CompteCourant,
+          useValue: { charger: () => Promise.resolve(), compte: signal(null) },
+        },
+      ],
+    });
+    serveur = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    document.querySelectorAll('.cdk-overlay-container').forEach((surcouche) => surcouche.remove());
+    serveur
+      .match((requete) => requete.url.endsWith('/fichier'))
+      .forEach((r) => r.flush(new Blob()));
+    serveur.verify();
+    URL.createObjectURL = original.creer;
+    URL.revokeObjectURL = original.revoquer;
+    vi.restoreAllMocks();
+  });
+
+  async function ouvrir(url: string) {
+    harnais = await RouterTestingHarness.create();
+    await harnais.navigateByUrl(url);
+    racine = harnais.routeNativeElement!;
+    await stabiliser();
+  }
+
+  const texte = (element: Element | null | undefined) =>
+    element?.textContent?.replace(/\s+/g, ' ').trim();
+  const requete = () => serveur.expectOne({ method: 'POST', url: URL_APERCU });
+  const corps = (attendue: TestRequest) => attendue.request.body as ApercuFicheDto;
+  const adresse = () => TestBed.inject(Router).url;
+  const liens = () => [...racine.querySelectorAll('a')].map((lien) => texte(lien));
+  const pages = () => [...racine.querySelectorAll('.page-export')];
+  const bouton = (libelle: string) =>
+    [...racine.querySelectorAll<HTMLButtonElement>('button')].find(
+      (element) => texte(element) === libelle || element.getAttribute('aria-label') === libelle,
+    );
+  const champTitre = () => racine.querySelector<HTMLInputElement>('app-reglages-fiche input')!;
+  const tronquee = () => racine.querySelector('.reglages__tronquee');
+  const bandeau = () => texte(racine.querySelector('app-bandeau-erreur [role="alert"]'));
+
+  /** Aperçu : une carte par Image non exclue, en cadre « à illustrer » ; `nombre` 0 pour un filtre sans résultat. */
+  function resultat(
+    attendue: TestRequest,
+    { nombre = FORMES.length, titre = '', tronque = false } = {},
+  ): ApercuFicheResultatDto {
+    const exclus = new Set(corps(attendue).motsExclus ?? []);
+    const rangs = Array.from({ length: nombre }, (_, index) => index + 1);
+    const cartes: CarteFicheDto[] = rangs
+      .filter((rang) => !exclus.has(idImage(rang)))
+      .map((rang) => ({
+        motPreparationId: idImage(rang),
+        forme: FORMES[rang - 1],
+        cadreVide: 'a_illustrer',
+        autresImages: [],
+      }));
+    return {
+      titre,
+      nombreImagesSupprimees: 0,
+      tronquee: tronque,
+      credits: [],
+      mots: rangs.map((rang) => ({
+        motPreparationId: idImage(rang),
+        forme: FORMES[rang - 1],
+        selectionne: !exclus.has(idImage(rang)),
+      })),
+      pages: cartes.length === 0 ? [] : [{ numero: 1, cartes }],
+    };
+  }
+
+  async function repondre(attendue: TestRequest, options?: Parameters<typeof resultat>[1]) {
+    attendue.flush(resultat(attendue, options));
+    await stabiliser();
+  }
+
+  async function cliquer(element: HTMLElement) {
+    element.click();
+    await stabiliser();
+  }
+
+  /** Ouvre la puce de filtre `cle` et choisit l'option `libelle` dans son menu. */
+  async function filtrer(cle: string, libelle: string, themes = false) {
+    await cliquer(racine.querySelector<HTMLButtonElement>(`button[data-filtre="${cle}"]`)!);
+    if (themes) {
+      serveur.expectOne('/api/themes').flush([{ id: THEME, nom: 'automne' }]);
+      await stabiliser();
+    }
+    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(
+      (element) => texte(element) === libelle,
+    )!;
+    await cliquer(option);
+  }
+
+  async function ouvrirThematique() {
+    await ouvrir('/fiches/generer?source=thematique');
+    const premiere = requete();
+    expect(corps(premiere)).toEqual({
+      filtres: { provenance: 'tout' },
+      modele: 'cartes',
+      tri: 'saisie',
+      cartesParPage: 4,
+      motsExclus: [],
+    });
+    await repondre(premiere);
+  }
+
+  it('Ouvrir : Aperçu `filtres: { provenance: tout }`, Provenance et filtres visibles, « Retour aux fiches »', async () => {
+    await ouvrirThematique();
+    expect(pages()).toHaveLength(1);
+    expect(liens()).toEqual(['Retour aux fiches']);
+    expect(racine.querySelector('a.generation__retour')!.getAttribute('href')).toBe('/fiches');
+    expect(bouton('Tout')!.getAttribute('aria-pressed')).toBe('true');
+    expect(
+      [...racine.querySelectorAll('app-barre-filtres [data-filtre]')].map((puce) =>
+        puce.getAttribute('data-filtre'),
+      ),
+    ).toEqual(['section', 'themeId', 'categorie']);
+    expect(texte(tronquee())).toBe('');
+  });
+
+  it('Filtrer : Thème « automne » puis GS, adresse et Aperçu suivent, titre prérempli « automne »', async () => {
+    await ouvrirThematique();
+
+    await filtrer('themeId', 'automne', true);
+    expect(adresse()).toBe(`/fiches/generer?source=thematique&themeId=${THEME}`);
+    const automne = requete();
+    expect(corps(automne).filtres).toEqual({ provenance: 'tout', themeId: THEME });
+    await repondre(automne, { titre: 'automne' });
+    expect(champTitre().value).toBe('automne');
+
+    await filtrer('section', 'GS');
+    expect(adresse()).toBe(`/fiches/generer?source=thematique&themeId=${THEME}&section=gs`);
+    const gs = requete();
+    expect(corps(gs).filtres).toEqual({ provenance: 'tout', themeId: THEME, section: 'gs' });
+    await repondre(gs, { titre: 'automne' });
+
+    await cliquer(bouton('Mes mots')!);
+    expect(adresse()).toContain('provenance=mes-mots');
+    const mesMots = requete();
+    expect(corps(mesMots).filtres).toEqual({
+      provenance: 'mes-mots',
+      themeId: THEME,
+      section: 'gs',
+    });
+    await repondre(mesMots, { titre: 'automne' });
+    expect(bouton('Mes mots')!.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Titre modifié : le titre saisi reste quand le Thème change', async () => {
+    await ouvrirThematique();
+    champTitre().value = 'Mon automne';
+    champTitre().dispatchEvent(new Event('input'));
+    await stabiliser();
+
+    await filtrer('themeId', 'automne', true);
+    await repondre(requete(), { titre: 'automne' });
+    expect(champTitre().value).toBe('Mon automne');
+    expect(texte(racine.querySelector('.page-export__titre'))).toBe('Mon automne');
+  });
+
+  it('Sans résultat : « Aucune image », « Effacer les filtres », exports indisponibles ; effacer garde la provenance', async () => {
+    await ouvrir(`/fiches/generer?source=thematique&provenance=banque&section=ps&categorie=verbe`);
+    const vide = requete();
+    expect(corps(vide).filtres).toEqual({
+      provenance: 'banque',
+      section: 'ps',
+      categorie: 'verbe',
+    });
+    await repondre(vide, { nombre: 0 });
+
+    const etatVide = racine.querySelector('app-apercu-fiche app-etat-vide')!;
+    expect(texte(etatVide.querySelector('.etat-vide__phrase'))).toBe('Aucune image');
+    const effacer = etatVide.querySelector<HTMLButtonElement>('button')!;
+    expect(texte(effacer)).toBe('Effacer les filtres');
+    expect(bouton('Exporter en Word')!.getAttribute('aria-disabled')).toBe('true');
+    expect(bouton('Exporter en PowerPoint')!.getAttribute('aria-disabled')).toBe('true');
+
+    await cliquer(effacer);
+    expect(adresse()).toBe('/fiches/generer?source=thematique&provenance=banque');
+    const relance = requete();
+    expect(corps(relance).filtres).toEqual({ provenance: 'banque' });
+    await repondre(relance);
+    expect(pages()).toHaveLength(1);
+    expect(racine.ownerDocument.activeElement).toBe(racine.querySelector('h1'));
+  });
+
+  it('Tronquée : la phrase s’affiche (`role="status"`), absente sinon', async () => {
+    await ouvrir('/fiches/generer?source=thematique');
+    await repondre(requete(), { tronque: true });
+    expect(tronquee()!.getAttribute('role')).toBe('status');
+    expect(texte(tronquee())).toBe(MESSAGE_FICHE_TRONQUEE);
+
+    await filtrer('section', 'MS');
+    await repondre(requete());
+    expect(texte(tronquee())).toBe('');
+  });
+
+  it('Exports : le corps Word porte les filtres de l’Aperçu affiché, sans `preparationId`', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await ouvrir(`/fiches/generer?source=thematique&themeId=${THEME}&section=gs`);
+    const apercu = requete();
+    await repondre(apercu, { titre: 'automne' });
+    // Thème posé par l'adresse : la barre lit les Thèmes pour le nommer.
+    serveur.expectOne('/api/themes').flush([{ id: THEME, nom: 'automne' }]);
+    await stabiliser();
+    expect(texte(racine.querySelector('button[data-filtre="themeId"]'))).toBe('Thème : automne');
+
+    await cliquer(bouton('Exporter en Word')!);
+    const exportWord = serveur.expectOne({ method: 'POST', url: URL_EXPORT });
+    const corpsExport = exportWord.request.body as ExportFicheDto;
+    expect(corpsExport.filtres).toEqual(corps(apercu).filtres);
+    expect(corpsExport).not.toHaveProperty('preparationId');
+    expect(corpsExport).not.toHaveProperty('imageIds');
+    expect(corpsExport).toMatchObject({ titre: 'automne', modele: 'cartes', motsExclus: [] });
+    exportWord.flush(new Blob(['docx']));
+    await stabiliser();
+    expect(announce).toHaveBeenCalledWith(ANNONCE_EXPORT_WORD, 'polite');
+  });
+
+  it('Retrait en planche : « Retirer » sur une rangée de 3 Images exclut les 3, annonce et nouvel Aperçu', async () => {
+    await ouvrirThematique();
+    await cliquer(bouton('Planche de catégorisation')!);
+    const planche = requete();
+    const reponse = resultat(planche);
+    reponse.pages[0].cartes[0] = {
+      ...reponse.pages[0].cartes[0],
+      image: ficheImage(1),
+      cadreVide: null,
+      autresImages: [ficheImage(2), ficheImage(3)],
+    };
+    reponse.pages[0].cartes.splice(1, 2);
+    planche.flush(reponse);
+    await stabiliser();
+    announce.mockClear();
+
+    // Double clic : la rangée n'est exclue qu'une fois.
+    const retirer = bouton('Retirer « feuille » de la fiche')!;
+    retirer.click();
+    retirer.click();
+    await stabiliser();
+    const retrait = requete();
+    expect(corps(retrait)).toMatchObject({
+      modele: 'planche',
+      motsExclus: [idImage(1), idImage(2), idImage(3)],
+    });
+    expect(announce).toHaveBeenCalledExactlyOnceWith(annonceRetrait('feuille'), 'polite');
+    await repondre(retrait);
+    expect(racine.querySelectorAll('app-apercu-fiche figure')).toHaveLength(2);
+    serveur.expectNone(URL_APERCU);
+
+    // Rétablir une Image de la rangée la rétablit entière.
+    const caseChataigne = [...racine.querySelectorAll('mat-checkbox')]
+      .find((element) => texte(element) === 'châtaigne')!
+      .querySelector<HTMLInputElement>('input')!;
+    expect(caseChataigne.checked).toBe(false);
+    announce.mockClear();
+    await cliquer(caseChataigne);
+    const retablissement = requete();
+    expect(corps(retablissement).motsExclus).toEqual([]);
+    expect(announce).toHaveBeenCalledExactlyOnceWith(annonceRetablissement('châtaigne'), 'polite');
+    await repondre(retablissement);
+    expect(
+      [...racine.querySelectorAll<HTMLInputElement>('mat-checkbox input')].every(
+        (element) => element.checked,
+      ),
+    ).toBe(true);
+  });
+
+  it('Sélection : `images=a,b,c` donne un Aperçu `imageIds` dans l’ordre, « Retour à la Banque »', async () => {
+    await ouvrir(`/fiches/generer?images=${idImage(3)},${idImage(1)},${idImage(2)}`);
+    const selection = requete();
+    expect(corps(selection)).toEqual({
+      imageIds: [idImage(3), idImage(1), idImage(2)],
+      modele: 'cartes',
+      tri: 'saisie',
+      cartesParPage: 4,
+      motsExclus: [],
+    });
+    await repondre(selection, { nombre: 3 });
+    expect(liens()).toEqual(['Retour à la Banque']);
+    expect(racine.querySelector('a.generation__retour')!.getAttribute('href')).toBe('/banque');
+    expect(racine.querySelector('app-barre-filtres')).toBeNull();
+    expect(bouton('Tout')).toBeUndefined();
+    expect(champTitre().value).toBe('');
+  });
+
+  it('Une seule source : `preparation` l’emporte sur `source=thematique` et `images`', async () => {
+    await ouvrir(
+      `/fiches/generer?preparation=${PREPARATION}&source=thematique&images=${idImage(1)}`,
+    );
+    const attendue = requete();
+    expect(corps(attendue)).toEqual({
+      preparationId: PREPARATION,
+      modele: 'cartes',
+      tri: 'saisie',
+      cartesParPage: 4,
+      motsExclus: [],
+    });
+    await repondre(attendue);
+    expect(liens()).toEqual(['Retour à la préparation']);
+  });
+
+  it('Filtre changé pendant une requête : seul le dernier Aperçu s’affiche', async () => {
+    await ouvrirThematique();
+    await filtrer('section', 'PS');
+    await filtrer('section', 'GS');
+    const [ps, gs] = serveur.match({ method: 'POST', url: URL_APERCU });
+    expect(corps(ps).filtres).toEqual({ provenance: 'tout', section: 'ps' });
+    expect(corps(gs).filtres).toEqual({ provenance: 'tout', section: 'gs' });
+
+    await repondre(gs, { nombre: 2, titre: 'GS' });
+    await repondre(ps, { nombre: 4, titre: 'PS' });
+    expect(racine.querySelectorAll('app-apercu-fiche figure')).toHaveLength(2);
+    expect(champTitre().value).toBe('GS');
+  });
+
+  it('Échec puis « Réessayer » : la requête rejouée porte les filtres du moment', async () => {
+    await ouvrirThematique();
+    await filtrer('section', 'PS');
+    requete().flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await stabiliser();
+    await filtrer('categorie', 'nom');
+    requete().flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await stabiliser();
+    expect(bandeau()).toBe(MESSAGES_PAR_CODE['erreur.interne']);
+
+    await cliquer(bouton('Réessayer')!);
+    const rejouee = requete();
+    expect(corps(rejouee).filtres).toEqual({ provenance: 'tout', section: 'ps', categorie: 'nom' });
+    await repondre(rejouee);
+    expect(bandeau()).toBeUndefined();
+  });
+
+  it('Exclusions : un filtre ou une provenance changés repartent sans exclusion, en une seule requête', async () => {
+    await ouvrirThematique();
+    await cliquer(bouton('Retirer « feuille » de la fiche')!);
+    const retrait = requete();
+    expect(corps(retrait).motsExclus).toEqual([idImage(1)]);
+    await repondre(retrait);
+
+    await filtrer('section', 'GS');
+    const gs = requete();
+    expect(corps(gs)).toMatchObject({
+      filtres: { provenance: 'tout', section: 'gs' },
+      motsExclus: [],
+    });
+    await repondre(gs);
+
+    await cliquer(bouton('Retirer « feuille » de la fiche')!);
+    await repondre(requete());
+    await cliquer(bouton('Mes mots')!);
+    const mesMots = requete();
+    expect(corps(mesMots).motsExclus).toEqual([]);
+    await repondre(mesMots);
+  });
+
+  it('Exclusions : d’une Préparation à une autre, elles restent (comportement inchangé)', async () => {
+    await ouvrir(`/fiches/generer?preparation=${PREPARATION}`);
+    await repondre(requete());
+    await cliquer(bouton('Retirer « feuille » de la fiche')!);
+    await repondre(requete());
+
+    const autre = '0190f0a0-0000-7000-8000-00000000d002';
+    await harnais.navigateByUrl(`/fiches/generer?preparation=${autre}`);
+    await stabiliser();
+    const suivante = requete();
+    expect(corps(suivante)).toMatchObject({ preparationId: autre, motsExclus: [idImage(1)] });
+    await repondre(suivante);
+  });
+
+  it('Titre : un autre genre de source le repréremplit, même modifié', async () => {
+    await ouvrirThematique();
+    champTitre().value = 'Mon automne';
+    champTitre().dispatchEvent(new Event('input'));
+    await stabiliser();
+
+    await harnais.navigateByUrl(`/fiches/generer?images=${idImage(2)},${idImage(1)}`);
+    await stabiliser();
+    const selection = requete();
+    expect(corps(selection).imageIds).toEqual([idImage(2), idImage(1)]);
+    await repondre(selection, { nombre: 2, titre: '' });
+    expect(champTitre().value).toBe('');
+    expect(liens()).toEqual(['Retour à la Banque']);
+  });
+
+  it('Sans source : `images=` sans identifiant valide, aucune requête, message générique', async () => {
+    await ouvrir('/fiches/generer?images=abc,1-2-3');
+    serveur.expectNone(URL_APERCU);
+    expect(bandeau()).toBe(MESSAGE_SOURCE_ABSENTE);
+    expect(MESSAGE_SOURCE_ABSENTE).toContain('Fiche thématique');
+    expect(MESSAGE_SOURCE_ABSENTE).toContain('Banque');
+    expect(liens()).toEqual(['Retour aux préparations']);
+  });
+
+  it('Sélection de plus de 100 Images par l’adresse : aucune requête, « Une fiche compte 100 images au plus. »', async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => idImage(index + 1));
+    await ouvrir(`/fiches/generer?images=${ids.join(',')}`);
+    serveur.expectNone(URL_APERCU);
+    expect(bandeau()).toBe(INDICATION_FICHE_TROP_GRANDE);
+    expect(bouton('Réessayer')).toBeUndefined();
+    expect(liens()).toEqual(['Retour à la Banque']);
+  });
+
+  it('« Effacer les filtres » de la barre : le focus reste dans les Réglages', async () => {
+    await ouvrir('/fiches/generer?source=thematique&section=gs');
+    await repondre(requete());
+    const effacer = [
+      ...racine.querySelectorAll<HTMLButtonElement>('app-barre-filtres button'),
+    ].find((element) => texte(element) === 'Effacer les filtres')!;
+    effacer.focus();
+    await cliquer(effacer);
+    expect(adresse()).toBe('/fiches/generer?source=thematique');
+    await repondre(requete());
+    expect(racine.ownerDocument.activeElement).not.toBe(racine.querySelector('h1'));
+  });
+
+  it('Sans filtre ni résultat : l’État vide dit seulement « Aucune image »', async () => {
+    await ouvrir('/fiches/generer?source=thematique');
+    await repondre(requete(), { nombre: 0 });
+    const etatVide = racine.querySelector('app-apercu-fiche app-etat-vide')!;
+    expect(texte(etatVide)).toBe('Aucune image');
+    expect(etatVide.querySelector('button')).toBeNull();
+  });
+
+  it('Sélection : Word puis PowerPoint envoient `imageIds` dans l’ordre, sans `filtres` ni `preparationId`', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const ordre = [idImage(3), idImage(1), idImage(2)];
+    await ouvrir(`/fiches/generer?images=${ordre.join(',')}`);
+    await repondre(requete(), { nombre: 3 });
+
+    for (const [libelle, url] of [
+      ['Exporter en Word', URL_EXPORT],
+      ['Exporter en PowerPoint', '/api/fiches/export-powerpoint'],
+    ]) {
+      await cliquer(bouton(libelle)!);
+      const attendue = serveur.expectOne({ method: 'POST', url });
+      const corpsExport = attendue.request.body as ExportFicheDto;
+      expect(corpsExport.imageIds).toEqual(ordre);
+      expect(corpsExport).not.toHaveProperty('filtres');
+      expect(corpsExport).not.toHaveProperty('preparationId');
+      attendue.flush(new Blob(['fichier']));
+      await stabiliser();
+    }
+  });
+
+  it('Filtre changé pendant un export : le fichier reçu ensuite n’est ni téléchargé ni annoncé', async () => {
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    await ouvrirThematique();
+    await cliquer(bouton('Exporter en Word')!);
+    const exportWord = serveur.expectOne({ method: 'POST', url: URL_EXPORT });
+    announce.mockClear();
+
+    await filtrer('section', 'GS');
+    const gs = requete();
+    exportWord.flush(new Blob(['docx']));
+    await stabiliser();
+    expect(clic).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+    expect(racine.querySelector('mat-progress-bar')).toBeNull();
+    await repondre(gs);
+  });
+
+  it('Page quittée : l’Aperçu thématique reçu après la sortie n’écrit ni n’annonce rien', async () => {
+    await ouvrirThematique();
+    await filtrer('section', 'GS');
+    const gs = requete();
+    const titreAvant = champTitre().value;
+    harnais.fixture.destroy();
+    gs.flush(resultat(gs, { nombre: 1, titre: 'GS' }));
+    await tour();
+    expect(announce).not.toHaveBeenCalled();
+    expect(champTitre().value).toBe(titreAvant);
+    expect(racine.querySelectorAll('app-apercu-fiche figure')).toHaveLength(FORMES.length);
   });
 });

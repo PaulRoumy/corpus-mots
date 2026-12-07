@@ -1,11 +1,18 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MotFicheDto } from '../../api/models/mot-fiche-dto';
+import { ChangementFiltres } from '../../banque/filtres-banque';
+import { Annuaire } from '../../commun/annuaire';
+import { CompteCourant } from '../../commun/compte-courant';
 import { provideIcones } from '../../commun/icones';
 import {
   AIDE_CONSIGNE,
   FormatExport,
   LONGUEUR_MAX_CONSIGNE,
+  MESSAGE_FICHE_TRONQUEE,
   ReglagesFiche,
   SelectionMotFiche,
 } from './reglages-fiche';
@@ -267,6 +274,12 @@ describe('ReglagesFiche', () => {
     }
   });
 
+  it('Autre source qu’une Fiche thématique : ni Provenance, ni filtres, ni phrase de troncature', () => {
+    expect(groupe('Provenance')).toBeUndefined();
+    expect(racine.querySelector('app-barre-filtres')).toBeNull();
+    expect(racine.querySelector('.reglages__tronquee')).toBeNull();
+  });
+
   it('Rétablir : une case par Mot, cochée selon la sélection ; la cocher ou la décocher émet le choix', async () => {
     expect(caseMot('loup').checked).toBe(true);
     expect(caseMot('four').checked).toBe(false);
@@ -489,5 +502,140 @@ describe('ReglagesFiche', () => {
     exporter().click();
     exporterPowerPoint().click();
     expect(demandes).toEqual([]);
+  });
+});
+
+describe('ReglagesFiche (Fiche thématique)', () => {
+  let fixture: ComponentFixture<ReglagesFiche>;
+  let racine: HTMLElement;
+  let serveur: HttpTestingController;
+  let changements: ChangementFiltres[];
+  let effacements: number;
+
+  beforeEach(async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideIcones(),
+        { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
+        {
+          provide: Annuaire,
+          useValue: {
+            charger: () => Promise.resolve(),
+            etat: signal({ statut: 'inactif' }),
+            enseignant: () => null,
+          },
+        },
+        {
+          provide: CompteCourant,
+          useValue: { charger: () => Promise.resolve(), compte: signal(null) },
+        },
+      ],
+    });
+    serveur = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(ReglagesFiche);
+    fixture.componentRef.setInput('filtres', { section: 'gs' });
+    changements = [];
+    effacements = 0;
+    fixture.componentInstance.changerFiltres.subscribe((changement) =>
+      changements.push(changement),
+    );
+    fixture.componentInstance.effacerFiltres.subscribe(() => effacements++);
+    racine = fixture.nativeElement as HTMLElement;
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    document.querySelectorAll('.cdk-overlay-container').forEach((surcouche) => surcouche.remove());
+    serveur.verify();
+  });
+
+  const texte = (element: Element | null | undefined) =>
+    element?.textContent?.replace(/\s+/g, ' ').trim();
+  const intitules = () =>
+    [...racine.querySelectorAll('[role="group"][aria-labelledby]')].map((element) =>
+      texte(racine.querySelector(`#${element.getAttribute('aria-labelledby')}`)),
+    );
+  const puceProvenance = (libelle: string) =>
+    [
+      ...racine.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="reglages-provenance"] button',
+      ),
+    ].find((element) => texte(element) === libelle)!;
+  const tronquee = () => racine.querySelector('.reglages__tronquee')!;
+
+  it('Provenance avant le Modèle, puis la barre réduite à Section, Thème et catégorie', () => {
+    expect(intitules().slice(0, 2)).toEqual(['Provenance', 'Modèle']);
+    expect(
+      [...racine.querySelectorAll('[aria-labelledby="reglages-provenance"] button')].map(
+        (element) => texte(element),
+      ),
+    ).toEqual(['Mes mots', "Banque de l'école", 'Tout']);
+    expect(puceProvenance('Tout').getAttribute('aria-pressed')).toBe('true');
+    expect(puceProvenance('Mes mots').getAttribute('aria-pressed')).toBe('false');
+    expect(
+      [...racine.querySelectorAll('app-barre-filtres [data-filtre]')].map((element) =>
+        element.getAttribute('data-filtre'),
+      ),
+    ).toEqual(['section', 'themeId', 'categorie']);
+    const provenance = racine.querySelector('[aria-labelledby="reglages-provenance"]')!;
+    const barre = racine.querySelector('app-barre-filtres')!;
+    expect(
+      provenance.compareDocumentPosition(barre) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('Clavier : puces Provenance et filtres atteignables, leur état exposé', () => {
+    const puces = [
+      ...racine.querySelectorAll<HTMLButtonElement>(
+        '[aria-labelledby="reglages-provenance"] button, app-barre-filtres button[data-filtre]',
+      ),
+    ];
+    expect(puces).toHaveLength(6);
+    for (const puce of puces) {
+      expect(puce.disabled).toBe(false);
+      puce.focus();
+      expect(racine.ownerDocument.activeElement).toBe(puce);
+    }
+    for (const puce of puces.slice(0, 3)) {
+      expect(['true', 'false']).toContain(puce.getAttribute('aria-pressed'));
+    }
+    expect(
+      racine
+        .querySelector('app-barre-filtres button[data-filtre="section"]')!
+        .getAttribute('aria-haspopup'),
+    ).toBe('menu');
+    expect(texte(racine.querySelector('button[data-filtre="section"]'))).toBe('Section : GS');
+  });
+
+  it('Provenance choisie : le modèle suit, la puce est pressée', async () => {
+    puceProvenance('Mes mots').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.provenance()).toBe('mes-mots');
+    expect(puceProvenance('Mes mots').getAttribute('aria-pressed')).toBe('true');
+    expect(puceProvenance('Tout').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('Filtres : retirer et effacer sont relayés', async () => {
+    racine.querySelector<HTMLButtonElement>('[aria-label="Retirer le filtre Section"]')!.click();
+    const effacer = [
+      ...racine.querySelectorAll<HTMLButtonElement>('app-barre-filtres button'),
+    ].find((element) => texte(element) === 'Effacer les filtres')!;
+    effacer.click();
+    await fixture.whenStable();
+    expect(changements).toEqual([{ section: null }]);
+    expect(effacements).toBe(1);
+  });
+
+  it('Tronquée : la phrase paraît dans une région `status`, absente sinon', async () => {
+    expect(tronquee().getAttribute('role')).toBe('status');
+    expect(texte(tronquee())).toBe('');
+    fixture.componentRef.setInput('tronquee', true);
+    await fixture.whenStable();
+    expect(texte(tronquee())).toBe(MESSAGE_FICHE_TRONQUEE);
+    expect(MESSAGE_FICHE_TRONQUEE).toBe(
+      'Seules les 100 premières images sont retenues. Précisez les filtres.',
+    );
   });
 });

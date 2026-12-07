@@ -354,3 +354,6 @@
 - source_spec: `docs/realisation/spec-4-6-1-fiche-thematique-et-selection-cote-back.md`
   summary: Story 4.6 partie 2, front : bouton « Fiche thématique » dans la rubrique Fiches (et son État vide), Génération de Fiche ouverte par les filtres (Thème, Section, catégorie grammaticale, provenance « Tout » par défaut, dans l'adresse) ou par une sélection d'Images (`imageIds` dans l'adresse), filtres dans les Réglages (barre de filtres de la Banque réduite à ces filtres), « Aucune image » avec « Effacer les filtres » et export désactivé, avertissement quand `tronquee`, titre prérempli du Thème, retrait d'une rangée de planche par tous ses identifiants, et action « Créer une fiche avec cette sélection » dans la Barre d'actions en lot de la Banque.
   evidence: Découpage back/front de la story 4.6 (choix 3a de Paul, 2026-12-07) ; décisions dans la partie Intent de la partie back.
+- source_spec: `docs/realisation/spec-4-6-2-fiche-thematique-et-selection-cote-front.md`
+  summary: Fiche thématique ouverte par une adresse dont le Thème n'existe plus : le back répond 400 « Thème inconnu », la page n'affiche que le Bandeau (sans Réglages ni « Effacer les filtres ») ; proposer d'effacer les filtres ou ignorer le Thème inconnu.
+  evidence: Revue de la story 4.6 partie 2 (Verification Gap), 2026-12-07 ; cas rare (lien gardé après la suppression d'un Thème), différé.
