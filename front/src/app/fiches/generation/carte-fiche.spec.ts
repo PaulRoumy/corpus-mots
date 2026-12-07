@@ -10,21 +10,31 @@ const IMAGE = '0190f0a0-0000-7000-8000-000000001001';
 const MOI = '0190f0a0-0000-7000-8000-00000000e001';
 const MOT = '0190f0a0-0000-7000-8000-0000000f0001';
 const URL_FICHIER = `/api/images/${IMAGE}/fichier?taille=grande`;
+const autreImage = (rang: number) => ({
+  id: `0190f0a0-0000-7000-8000-00000000200${rang}`,
+  proprietaireId: MOI,
+  etat: 'versee' as const,
+  reutilisable: true,
+});
+const urlAutre = (rang: number) => `/api/images/${autreImage(rang).id}/fichier?taille=grande`;
 
 const ILLUSTREE: CarteFicheDto = {
   motPreparationId: MOT,
   forme: 'four',
   image: { id: IMAGE, proprietaireId: MOI, etat: 'versee', reutilisable: true },
+  autresImages: [],
 };
 const A_ILLUSTRER: CarteFicheDto = {
   motPreparationId: MOT,
   forme: 'four',
   cadreVide: 'a_illustrer',
+  autresImages: [],
 };
 const SUPPRIMEE: CarteFicheDto = {
   motPreparationId: MOT,
   forme: 'four',
   cadreVide: 'image_supprimee',
+  autresImages: [],
 };
 
 describe('CarteFiche', () => {
@@ -97,7 +107,9 @@ describe('CarteFiche', () => {
     expect(image.getAttribute('src')).toBe('blob:http://localhost/grande');
     expect(image.alt).toBe('four');
     expect(
-      racine.querySelector('app-badge-etat, .carte-fiche__legende, .carte-fiche__cadre'),
+      racine.querySelector(
+        'app-badge-etat, .carte-fiche__legende, .carte-fiche__cadre, .image-carte-fiche__cadre',
+      ),
     ).toBeNull();
     expect(texte('figure')).toBe('four four');
   });
@@ -122,7 +134,7 @@ describe('CarteFiche', () => {
       .flush(new Blob(), { status: 503, statusText: 'Service Unavailable' });
     await stabiliser();
     expect(racine.querySelector('img')).toBeNull();
-    expect(racine.querySelector('.carte-fiche__cadre')).not.toBeNull();
+    expect(racine.querySelector('.image-carte-fiche__cadre')).not.toBeNull();
     expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
     expect(texte('.carte-fiche__mot')).toBe('four four');
   });
@@ -182,6 +194,180 @@ describe('CarteFiche', () => {
     serveur.expectOne(URL_FICHIER).flush(new Blob(['png'], { type: 'image/png' }));
     await stabiliser();
     expect(racine.querySelector<HTMLImageElement>('img')!.alt).toBe('four');
+  });
+
+  const png = () => new Blob(['png'], { type: 'image/png' });
+  const cases = () => [...racine.querySelectorAll('.carte-fiche__case')];
+
+  it('Disposition « rangee » : le Mot d’abord, puis l’Image liée et les autres, sans texte dessous', async () => {
+    await monter(
+      { ...ILLUSTREE, autresImages: [autreImage(1), autreImage(2), autreImage(3)] },
+      { disposition: 'rangee' },
+    );
+    serveur.expectOne(URL_FICHIER).flush(png());
+    for (const rang of [1, 2, 3]) {
+      serveur.expectOne(urlAutre(rang)).flush(png());
+    }
+    await stabiliser();
+    const figure = racine.querySelector('figure')!;
+    expect(figure.classList).toContain('carte-fiche--rangee');
+    expect(figure.classList).not.toContain('carte-fiche--ligne');
+    const enfants = [...figure.children];
+    expect(enfants[0].classList).toContain('carte-fiche__mot');
+    expect(enfants[1].classList).toContain('carte-fiche__cases');
+    expect(enfants[2].classList).toContain('carte-fiche__retirer');
+    expect(texte('.carte-fiche__mot')).toBe('four four');
+    expect(getComputedStyle(racine.querySelector('.carte-fiche__mot')!).textAlign).toBe('start');
+    expect(cases()).toHaveLength(4);
+    expect(cases().map((element) => element.tagName)).toEqual(
+      Array(4).fill('APP-IMAGE-CARTE-FICHE'),
+    );
+    const images = [...racine.querySelectorAll<HTMLImageElement>('.carte-fiche__cases img')];
+    expect(images.map((image) => image.alt)).toEqual(['four', 'four', 'four', 'four']);
+    expect(texte('.carte-fiche__cases')).toBe('');
+    expect(racine.querySelector('.carte-fiche__cadre, .carte-fiche__zone')).toBeNull();
+  });
+
+  it('Disposition « rangee » : 4 Images au plus, l’Image liée d’abord', async () => {
+    await monter(
+      {
+        ...ILLUSTREE,
+        autresImages: [autreImage(1), autreImage(2), autreImage(3), autreImage(4)],
+      },
+      { disposition: 'rangee' },
+    );
+    serveur.expectOne(URL_FICHIER).flush(png());
+    for (const rang of [1, 2, 3]) {
+      serveur.expectOne(urlAutre(rang)).flush(png());
+    }
+    serveur.expectNone(urlAutre(4));
+    await stabiliser();
+    expect(cases()).toHaveLength(4);
+  });
+
+  it('Disposition « rangee » : sans Image liée, les autres Images sans cadre vide', async () => {
+    await monter(
+      { ...A_ILLUSTRER, autresImages: [autreImage(1), autreImage(2)] },
+      { disposition: 'rangee' },
+    );
+    serveur.expectOne(urlAutre(1)).flush(png());
+    serveur.expectOne(urlAutre(2)).flush(png());
+    await stabiliser();
+    expect(cases()).toHaveLength(2);
+    expect(racine.querySelectorAll('.carte-fiche__cases img')).toHaveLength(2);
+    expect(racine.querySelector('.carte-fiche__cadre')).toBeNull();
+  });
+
+  it('Disposition « rangee » : sans aucune Image, un seul cadre vide, légendé si l’Image est supprimée', async () => {
+    await monter(SUPPRIMEE, { disposition: 'rangee' });
+    expect(cases()).toHaveLength(1);
+    expect(cases()[0].querySelector('.carte-fiche__cadre')).not.toBeNull();
+    expect(texte('.carte-fiche__legende')).toBe('image supprimée');
+
+    fixture.componentRef.setInput('carte', A_ILLUSTRER);
+    await stabiliser();
+    expect(cases()).toHaveLength(1);
+    expect(racine.querySelector('.carte-fiche__cadre')).not.toBeNull();
+    expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
+  });
+
+  it('Disposition « rangee » : un fichier illisible devient un cadre vide sans légende dans sa seule case', async () => {
+    await monter(
+      { ...ILLUSTREE, autresImages: [autreImage(1), autreImage(2), autreImage(3)] },
+      { disposition: 'rangee' },
+    );
+    serveur.expectOne(URL_FICHIER).flush(png());
+    serveur.expectOne(urlAutre(1)).flush(png());
+    serveur
+      .expectOne(urlAutre(2))
+      .flush(new Blob(), { status: 503, statusText: 'Service Unavailable' });
+    serveur.expectOne(urlAutre(3)).flush(png());
+    await stabiliser();
+    expect(cases().map((element) => element.querySelector('img') !== null)).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(cases()[2].querySelector('.image-carte-fiche__cadre')).not.toBeNull();
+    expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
+  });
+
+  it('Disposition « rangee » : taille selon les Écritures, « Retirer » hors de la colonne du Mot, « Sans texte » garde la colonne', async () => {
+    await monter(A_ILLUSTRER, { disposition: 'rangee' });
+    const figure = () => racine.querySelector('figure')!;
+    expect(figure().classList).toContain('carte-fiche--lignes-2');
+    expect(getComputedStyle(figure()).display).toBe('grid');
+    expect(boutonRetirer().getAttribute('aria-label')).toBe('Retirer « four » de la fiche');
+    expect(getComputedStyle(boutonRetirer()).right).toBe('auto');
+    boutonRetirer().click();
+    expect(retraits).toEqual([A_ILLUSTRER]);
+
+    fixture.componentRef.setInput('ecritures', ['capitales', 'script', 'cursive', 'arial']);
+    await stabiliser();
+    expect(figure().classList).toContain('carte-fiche--lignes-4');
+    expect(figure().classList).toContain('carte-fiche--rangee');
+
+    fixture.componentRef.setInput('ecritures', []);
+    await stabiliser();
+    expect(racine.querySelector('figcaption')).toBeNull();
+    expect(cases()).toHaveLength(1);
+    // Les cases restent dans leur zone, à droite de la colonne du Mot laissée vide.
+    const zoneCases = getComputedStyle(racine.querySelector('.carte-fiche__cases')!);
+    expect(zoneCases.getPropertyValue('grid-area')).toBe('cases');
+    expect(getComputedStyle(figure()).gridTemplateAreas).toBe('"mot cases"');
+  });
+
+  it('Disposition « rangee » : l’Image liée répétée dans `autresImages` ne paraît qu’une fois, en tête', async () => {
+    await monter(
+      {
+        ...ILLUSTREE,
+        autresImages: [autreImage(1), ILLUSTREE.image!, autreImage(1), autreImage(2)],
+      },
+      { disposition: 'rangee' },
+    );
+    serveur.expectOne(URL_FICHIER).flush(png());
+    serveur.expectOne(urlAutre(1)).flush(png());
+    serveur.expectOne(urlAutre(2)).flush(png());
+    await stabiliser();
+    expect(cases()).toHaveLength(3);
+  });
+
+  it('Disposition « rangee » : Image supprimée avec d’autres Images, celles-ci sans cadre ni légende', async () => {
+    await monter(
+      { ...SUPPRIMEE, autresImages: [autreImage(1), autreImage(2)] },
+      { disposition: 'rangee' },
+    );
+    serveur.expectOne(urlAutre(1)).flush(png());
+    serveur.expectOne(urlAutre(2)).flush(png());
+    await stabiliser();
+    expect(racine.querySelectorAll('.carte-fiche__cases img')).toHaveLength(2);
+    expect(racine.querySelector('.carte-fiche__cadre')).toBeNull();
+    expect(racine.querySelector('.carte-fiche__legende')).toBeNull();
+  });
+
+  it('Fichier illisible puis autre Image : l’Image revient ; même Image dans un nouvel objet, aucun rechargement', async () => {
+    await monter(ILLUSTREE);
+    serveur
+      .expectOne(URL_FICHIER)
+      .flush(new Blob(), { status: 503, statusText: 'Service Unavailable' });
+    await stabiliser();
+    expect(racine.querySelector('.image-carte-fiche__cadre')).not.toBeNull();
+
+    const autre = { ...ILLUSTREE, image: autreImage(1) };
+    fixture.componentRef.setInput('carte', autre);
+    await stabiliser();
+    serveur.expectOne(urlAutre(1)).flush(png());
+    await stabiliser();
+    expect(racine.querySelector<HTMLImageElement>('img')!.getAttribute('src')).toBe(
+      'blob:http://localhost/grande',
+    );
+    expect(racine.querySelector('.image-carte-fiche__cadre')).toBeNull();
+
+    fixture.componentRef.setInput('carte', { ...autre, image: { ...autreImage(1) } });
+    await stabiliser();
+    serveur.expectNone(urlAutre(1));
+    expect(racine.querySelector('img')).not.toBeNull();
   });
 
   it('Retrait : le bouton nommé « Retirer « four » de la fiche » émet la carte', async () => {

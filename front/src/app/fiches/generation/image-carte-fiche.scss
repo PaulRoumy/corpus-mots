@@ -1,0 +1,22 @@
+@use 'cadre-fiche';
+
+// Image d'une carte de Fiche (UX-DR-34) : document, pas interface. L'hôte prend la place que lui donne la carte ;
+// l'Image s'y réduit sans se déformer, le cadre vide (fichier illisible) la remplit au trait de Fiche.
+:host {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+}
+
+.image-carte-fiche__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.image-carte-fiche__cadre {
+  @include cadre-fiche.cadre-vide;
+
+  display: block;
+}

@@ -18,9 +18,13 @@ export const AUCUNE_MENTION = 'Aucune mention.';
 /** Lignes par page d'une liste illustrée, comme le .docx et le .pptx. */
 export const LIGNES_PAR_PAGE_LISTE = 8;
 
+/** Rangées par page d'une planche de catégorisation, comme le .docx et le .pptx. */
+export const LIGNES_PAR_PAGE_PLANCHE = 4;
+
 /**
  * Colonnes et rangées de la grille d'une page. Cartes et fiche d'activité : 1 = 1×1, 2 = 1×2, 4 = 2×2, 6 = 2×3, 8 = 2×4.
- * Liste illustrée : une colonne de 8 lignes, quel que soit `cartesParPage`.
+ * Liste illustrée : une colonne de 8 lignes ; planche de catégorisation : une colonne de 4 rangées ; toutes deux quel que
+ * soit `cartesParPage`.
  */
 export function grilleCartes(
   cartesParPage: number,
@@ -28,6 +32,9 @@ export function grilleCartes(
 ): { colonnes: number; rangees: number } {
   if (modele === 'liste') {
     return { colonnes: 1, rangees: LIGNES_PAR_PAGE_LISTE };
+  }
+  if (modele === 'planche') {
+    return { colonnes: 1, rangees: LIGNES_PAR_PAGE_PLANCHE };
   }
   const colonnes = cartesParPage <= 2 ? 1 : 2;
   return { colonnes, rangees: Math.max(1, Math.ceil(cartesParPage / colonnes)) };
@@ -41,6 +48,8 @@ export function grilleCartes(
  * en 16:9 et réduit ses mentions (de 18 à 8 pt), la vignette garde 18 pt et s'allonge. Sans page, l'État vide
  * « Aucune image », sans vignette.
  * Liste illustrée (story 4.5) : une ligne par Mot, 8 par page, la carte en disposition « ligne ».
+ * Planche de catégorisation (story 4.5) : une rangée par Mot, 4 par page, la carte en disposition « rangee » (le Mot à
+ * gauche, puis ses Images).
  * Fiche d'activité (story 4.5) : chaque page commence, sous le titre de la première, par un bandeau encadré pleine
  * largeur qui porte la consigne courante (vide : bandeau vide), puis la grille des cartes, comme la page Word.
  * Entrées et sorties seulement : la page de Génération de Fiche lit l'Aperçu et applique les retraits.
@@ -134,9 +143,17 @@ export class ApercuFiche {
   protected readonly titreDiapositive = TITRE_DIAPOSITIVE_CREDITS;
   protected readonly aucuneMention = AUCUNE_MENTION;
   protected readonly grille = computed(() => grilleCartes(this.cartesParPage(), this.modele()));
-  protected readonly disposition = computed<DispositionCarte>(() =>
-    this.modele() === 'liste' ? 'ligne' : 'carte',
-  );
+  /** Disposition des cartes : selon le Modèle de l'Aperçu affiché, pas celui des Réglages. */
+  protected readonly disposition = computed<DispositionCarte>(() => {
+    switch (this.modele()) {
+      case 'liste':
+        return 'ligne';
+      case 'planche':
+        return 'rangee';
+      default:
+        return 'carte';
+    }
+  });
   /** Bandeau de consigne : selon le Modèle de l'Aperçu affiché, pas celui des Réglages. */
   protected readonly activite = computed(() => this.modele() === 'activite');
   protected readonly exclus = computed(() => new Set(this.motsExclus()));

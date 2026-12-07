@@ -11,6 +11,7 @@ import {
   grilleCartes,
   LIBELLE_DIAPOSITIVE_CREDITS,
   LIGNES_PAR_PAGE_LISTE,
+  LIGNES_PAR_PAGE_PLANCHE,
   TITRE_DIAPOSITIVE_CREDITS,
 } from './apercu-fiche';
 
@@ -19,6 +20,7 @@ function carte(forme: string, rang: number): CarteFicheDto {
     motPreparationId: `0190f0a0-0000-7000-8000-0000000f${String(rang).padStart(4, '0')}`,
     forme,
     cadreVide: 'a_illustrer',
+    autresImages: [],
   };
 }
 
@@ -55,6 +57,15 @@ describe('grilleCartes', () => {
       { colonnes: 1, rangees: 8 },
     ]);
   });
+
+  it('planche de catégorisation : une colonne de 4 rangées, quel que soit le nombre de cartes par page', () => {
+    expect(LIGNES_PAR_PAGE_PLANCHE).toBe(4);
+    expect([1, 4, 8].map((nombre) => grilleCartes(nombre, 'planche'))).toEqual([
+      { colonnes: 1, rangees: 4 },
+      { colonnes: 1, rangees: 4 },
+      { colonnes: 1, rangees: 4 },
+    ]);
+  });
 });
 
 describe('ApercuFiche', () => {
@@ -67,7 +78,7 @@ describe('ApercuFiche', () => {
   async function monter(
     pages: PageFicheDto[],
     cartesParPage = 4,
-    modele?: 'cartes' | 'liste' | 'activite',
+    modele?: 'cartes' | 'liste' | 'activite' | 'planche',
   ) {
     fixture = TestBed.createComponent(ApercuFiche);
     fixture.componentRef.setInput('titre', 'Roule galette');
@@ -145,6 +156,49 @@ describe('ApercuFiche', () => {
     await fixture.whenStable();
     expect(grille.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
     expect(racine.querySelector('.carte-fiche--ligne')).toBeNull();
+  });
+
+  it('Planche de catégorisation : une colonne de 4 rangées, chaque carte en rangée, titre et crédits inchangés', async () => {
+    await monter(
+      [
+        { numero: 1, cartes: PAGES[0].cartes },
+        { numero: 2, cartes: PAGES[1].cartes },
+      ],
+      6,
+      'planche',
+    );
+    fixture.componentRef.setInput('credits', ['Pictogramme : ARASAAC']);
+    await fixture.whenStable();
+    for (const page of pages()) {
+      const grille = page.querySelector<HTMLElement>('.page-export__cartes')!;
+      expect(grille.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+      expect(grille.style.gridTemplateRows).toBe(
+        `repeat(${LIGNES_PAR_PAGE_PLANCHE}, minmax(0, 1fr))`,
+      );
+    }
+    expect(
+      pages().map((page) => page.querySelectorAll('figure.carte-fiche--rangee').length),
+    ).toEqual([4, 2]);
+    expect(racine.querySelector('figure:not(.carte-fiche--rangee)')).toBeNull();
+    expect(racine.querySelector('.page-export__consigne')).toBeNull();
+    expect(texte(pages()[0].querySelector('.page-export__titre'))).toBe('Roule galette');
+    expect(texte(pages()[0].querySelector('.page-export__credits'))).toBe('Pictogramme : ARASAAC');
+
+    fixture.componentRef.setInput('modele', 'cartes');
+    await fixture.whenStable();
+    expect(racine.querySelector('.carte-fiche--rangee')).toBeNull();
+  });
+
+  it('Planche puis liste illustrée : les rangées deviennent des lignes, la grille passe à 8 lignes', async () => {
+    await monter([{ numero: 1, cartes: PAGES[0].cartes }], 4, 'planche');
+    expect(racine.querySelectorAll('figure.carte-fiche--rangee')).toHaveLength(4);
+
+    fixture.componentRef.setInput('modele', 'liste');
+    await fixture.whenStable();
+    const grille = pages()[0].querySelector<HTMLElement>('.page-export__cartes')!;
+    expect(grille.style.gridTemplateRows).toBe(`repeat(${LIGNES_PAR_PAGE_LISTE}, minmax(0, 1fr))`);
+    expect(racine.querySelector('.carte-fiche--rangee')).toBeNull();
+    expect(racine.querySelectorAll('figure.carte-fiche--ligne')).toHaveLength(4);
   });
 
   it('Liste illustrée de 10 Mots : deux pages, la seconde de 2 lignes, la grille toujours de 8 lignes', async () => {

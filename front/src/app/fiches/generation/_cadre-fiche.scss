@@ -1,0 +1,9 @@
+// Cadre vide d'une Fiche (stories 4.1 et 4.5) : la place d'une Image absente ou illisible, au trait fin de Fiche,
+// qui remplit sa zone. Partagé par la carte (Image absente, légendée s'il y a lieu) et par ImageCarteFiche (fichier
+// illisible, sans légende), pour que les deux cadres ne divergent pas.
+@mixin cadre-vide {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: var(--cm-epaisseur-cadre-fiche) solid var(--cm-fiche-trait);
+}

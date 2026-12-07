@@ -93,7 +93,7 @@ describe('ReglagesFiche', () => {
     expect(intitules.indexOf('Modèle')).toBe(intitules.indexOf('Écritures') - 1);
     expect(
       [...groupe('Modèle').querySelectorAll('button')].map((element) => texte(element)),
-    ).toEqual(['Cartes', 'Liste illustrée', "Fiche d'activité"]);
+    ).toEqual(['Cartes', 'Liste illustrée', "Fiche d'activité", 'Planche de catégorisation']);
     expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('true');
     expect(bouton('Liste illustrée').getAttribute('aria-pressed')).toBe('false');
     expect(fixture.componentInstance.modele()).toBe('cartes');
@@ -129,6 +129,32 @@ describe('ReglagesFiche', () => {
     [...racine.querySelectorAll('mat-form-field')]
       .find((element) => texte(element.querySelector('mat-label')) === 'Consigne (facultatif)')
       ?.querySelector<HTMLInputElement>('input');
+
+  it('Planche de catégorisation : « Cartes par page » masqué sans perdre sa valeur, de retour avec « Cartes »', async () => {
+    bouton('6').click();
+    await fixture.whenStable();
+    bouton('Planche de catégorisation').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('planche');
+    expect(bouton('Planche de catégorisation').getAttribute('aria-pressed')).toBe('true');
+    expect(bouton('Cartes').getAttribute('aria-pressed')).toBe('false');
+    expect(groupe('Cartes par page')).toBeUndefined();
+    expect(champConsigne()).toBeUndefined();
+    expect(fixture.componentInstance.cartesParPage()).toBe(6);
+
+    bouton('Cartes').click();
+    await fixture.whenStable();
+    expect(groupe('Cartes par page')).toBeDefined();
+    expect(bouton('6').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Geste concurrent : un double clic sur « Planche de catégorisation » la laisse pressée', async () => {
+    bouton('Planche de catégorisation').click();
+    bouton('Planche de catégorisation').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modele()).toBe('planche');
+    expect(bouton('Planche de catégorisation').getAttribute('aria-pressed')).toBe('true');
+  });
 
   it("Fiche d'activité : champ « Consigne (facultatif) » juste après « Titre », « Cartes par page » visible", async () => {
     expect(champConsigne()).toBeUndefined();
@@ -227,7 +253,12 @@ describe('ReglagesFiche', () => {
   });
 
   it('Clavier : les puces « Modèle » sont focalisables, leur état exposé', () => {
-    for (const libelle of ['Cartes', 'Liste illustrée', "Fiche d'activité"]) {
+    for (const libelle of [
+      'Cartes',
+      'Liste illustrée',
+      "Fiche d'activité",
+      'Planche de catégorisation',
+    ]) {
       const puce = bouton(libelle);
       expect(puce.disabled).toBe(false);
       puce.focus();

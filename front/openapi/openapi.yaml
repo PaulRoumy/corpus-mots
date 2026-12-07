@@ -161,6 +161,7 @@ components:
       required:
       - motPreparationId
       - forme
+      - autresImages
       properties:
         motPreparationId:
           description: Identifiant du Mot dans la Préparation
@@ -201,8 +202,7 @@ components:
             \ du Sens retenu, dans le classement de la détection, sans l'Image lié\
             e ; 3 au plus avec une Image liée, 4 au plus sans. Toujours présent, vide\
             \ pour les autres Modèles. Une rangée qui en porte n'affiche pas de cadre\
-            \ vide. Deviendra obligatoire (required) avec la partie 6 de la story\
-            \ 4.5, côté front"
+            \ vide"
     CarteIdentiteAlbumDto:
       type: object
       required:

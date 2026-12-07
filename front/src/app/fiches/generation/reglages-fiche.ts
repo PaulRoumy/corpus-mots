@@ -29,7 +29,10 @@ import {
 
 export type TriFiche = ApercuFicheDto['tri'];
 
-/** Modèle de Fiche : `cartes`, `liste` (liste illustrée) ou `activite` (fiche d'activité), story 4.5. */
+/**
+ * Modèle de Fiche : `cartes`, `liste` (liste illustrée), `activite` (fiche d'activité) ou `planche` (planche de
+ * catégorisation), story 4.5.
+ */
 export type ModeleFiche = NonNullable<ApercuFicheDto['modele']>;
 
 /** Choix du tri, dans l'ordre des puces. */
@@ -44,6 +47,7 @@ export const CHOIX_MODELE: readonly { valeur: ModeleFiche; libelle: string }[] =
   { valeur: 'cartes', libelle: 'Cartes' },
   { valeur: 'liste', libelle: 'Liste illustrée' },
   { valeur: 'activite', libelle: "Fiche d'activité" },
+  { valeur: 'planche', libelle: 'Planche de catégorisation' },
 ];
 
 /** Longueur maximale de la consigne d'une fiche d'activité, celle que vérifie le back. */
@@ -84,10 +88,10 @@ export interface SelectionMotFiche {
  * progression indéterminée nommée d'après ce format accompagne (Réglages `aria-busy`). Les boutons restent focalisables
  * (`disabledInteractive`), leur état exposé par `aria-disabled`. Entrées et sorties seulement, sans appel HTTP : la
  * page relance l'Aperçu et exporte.
- * Le Modèle (story 4.5), en puces de choix unique avant les Écritures : « Cartes », « Liste illustrée » ou « Fiche
- * d'activité ». Pour la liste, « Cartes par page » est masqué, sa valeur gardée pour le retour aux cartes. Pour la fiche
- * d'activité seulement, le champ « Consigne (facultatif) » (200 caractères au plus, annoncés par son aide) suit
- * « Titre » ; masqué, il garde sa valeur.
+ * Le Modèle (story 4.5), en puces de choix unique avant les Écritures : « Cartes », « Liste illustrée », « Fiche
+ * d'activité » ou « Planche de catégorisation ». Pour la liste et la planche, « Cartes par page » est masqué, sa valeur
+ * gardée pour le retour aux cartes. Pour la fiche d'activité seulement, le champ « Consigne (facultatif) »
+ * (200 caractères au plus, annoncés par son aide) suit « Titre » ; masqué, il garde sa valeur.
  */
 @Component({
   selector: 'app-reglages-fiche',
@@ -244,7 +248,7 @@ export interface SelectionMotFiche {
         </div>
       </div>
 
-      @if (modele() !== 'liste') {
+      @if (modele() !== 'liste' && modele() !== 'planche') {
         <div class="reglages__groupe" role="group" aria-labelledby="reglages-cartes">
           <p id="reglages-cartes" class="reglages__intitule">Cartes par page</p>
           <div class="reglages__puces">

@@ -1,3 +1,5 @@
+@use 'cadre-fiche';
+
 // Carte d'une Fiche (UX-DR-34) : c'est un document, pas l'interface. Encre et trait de Fiche, police de Fiche, tailles
 // en unités de la page (conteneur) ; seul le bouton « Retirer », hors du document, suit l'interface.
 :host {
@@ -24,21 +26,18 @@
   min-height: 0;
 }
 
+// Hôte de l'Image (ImageCarteFiche), qui s'y réduit sans se déformer.
 .carte-fiche__image {
-  display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
 }
 
 .carte-fiche__cadre {
-  box-sizing: border-box;
+  @include cadre-fiche.cadre-vide;
+
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  height: 100%;
-  border: var(--cm-epaisseur-cadre-fiche) solid var(--cm-fiche-trait);
 }
 
 .carte-fiche__legende {
@@ -123,6 +122,67 @@
 
 .carte-fiche--ligne.carte-fiche--lignes-4 .carte-fiche__ligne {
   font-size: var(--cm-taille-fiche-mot-ligne-4);
+}
+
+// Rangée de planche de catégorisation (story 4.5) : la colonne du Mot, 25 % de la rangée comme le .docx, alignée à
+// gauche et centrée verticalement, même vide (« Sans texte ») ; puis 4 cases d'Image carrées de même largeur, centrées
+// verticalement, sans texte dessous. « Retirer » se place au coin haut gauche de la première case, sur l'Image, comme
+// dans les autres dispositions : il ne cache jamais le Mot.
+.carte-fiche--rangee {
+  display: grid;
+  grid-template-columns: var(--cm-largeur-mot-rangee-fiche) minmax(0, 1fr);
+  grid-template-areas: 'mot cases';
+  gap: var(--cm-ecart-rangee-fiche);
+
+  .carte-fiche__mot {
+    grid-area: mot;
+    justify-content: center;
+    min-width: 0;
+    text-align: start;
+  }
+
+  .carte-fiche__retirer {
+    right: auto;
+    left: calc(var(--cm-largeur-mot-rangee-fiche) + var(--cm-ecart-rangee-fiche));
+  }
+}
+
+// Une seule ligne de grille, de toute la hauteur de la rangée : chaque case y prend la hauteur de la rangée, bornée
+// par la largeur d'une colonne de case, et reste carrée (côté = le plus petit des deux), cadre vide compris.
+.carte-fiche__cases {
+  display: grid;
+  grid-area: cases;
+  grid-template-columns: repeat(var(--cm-cases-rangee-fiche), minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--cm-ecart-rangee-fiche);
+  align-items: center;
+  justify-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.carte-fiche__case {
+  display: block;
+  width: auto;
+  height: 100%;
+  max-height: var(--cm-cote-max-case-rangee-fiche);
+  aspect-ratio: var(--cm-rapport-image-rangee-fiche);
+}
+
+.carte-fiche--rangee.carte-fiche--lignes-1 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-rangee-1);
+}
+
+.carte-fiche--rangee.carte-fiche--lignes-2 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-rangee-2);
+}
+
+.carte-fiche--rangee.carte-fiche--lignes-3 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-rangee-3);
+}
+
+.carte-fiche--rangee.carte-fiche--lignes-4 .carte-fiche__ligne {
+  font-size: var(--cm-taille-fiche-mot-rangee-4);
 }
 
 // Discret : invisible tant que la carte n'est ni survolée ni focalisée au clavier.

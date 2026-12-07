@@ -359,6 +359,46 @@ $typographie-material: (
     var(--cm-taille-fiche-mot),
     var(--cm-hauteur-texte-ligne-fiche) / (4 * var(--cm-interligne-fiche))
   );
+  // Planche de catégorisation (story 4.5) : une rangée par Mot, 4 par page. À gauche, la colonne du Mot, 25 % de la
+  // rangée comme le .docx, ses Écritures alignées à gauche ; puis 4 cases d'Image carrées de même largeur, séparées de
+  // l'écart des cartes, sans texte dessous. Le côté d'une case est le plus petit de la hauteur de la rangée et de la
+  // largeur d'une colonne de case : celle-ci, bornée par `--cm-cote-max-case-rangee-fiche`, se déduit de la largeur
+  // utile de la page (100 cqi moins les marges ; la rangée occupe toute la largeur, la grille de la planche n'ayant
+  // qu'une colonne) : (largeur utile × (1 − part du Mot) − 4 écarts) / 4.
+  // Taille des Écritures comme la liste : min(20 pt, hauteur de texte / (n × interligne)). Hauteur de texte d'une
+  // rangée : un quart de la hauteur utile d'une page avec titre et crédits (8 lignes de liste de ≈ 13 cqi, soit
+  // ≈ 104 cqi, et un quart ≈ 26 cqi), arrondie par défaut à 25 cqi pour les marges de cellule du .docx, comme la liste
+  // (≈ 13 → 12 cqi).
+  --cm-part-mot-rangee-fiche: 0.25;
+  --cm-largeur-mot-rangee-fiche: calc(var(--cm-part-mot-rangee-fiche) * 100%);
+  --cm-ecart-rangee-fiche: var(--cm-ecart-cartes-fiche);
+  --cm-cases-rangee-fiche: 4;
+  --cm-cote-max-case-rangee-fiche: calc(
+    (
+        (100cqi - 2 * var(--cm-marge-page-fiche)) *
+          (1 - var(--cm-part-mot-rangee-fiche)) - var(--cm-cases-rangee-fiche) *
+          var(--cm-ecart-rangee-fiche)
+      ) /
+      var(--cm-cases-rangee-fiche)
+  );
+  --cm-rapport-image-rangee-fiche: 1 / 1;
+  --cm-hauteur-texte-rangee-fiche: 25cqi;
+  --cm-taille-fiche-mot-rangee-1: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-rangee-fiche) / (1 * var(--cm-interligne-fiche))
+  );
+  --cm-taille-fiche-mot-rangee-2: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-rangee-fiche) / (2 * var(--cm-interligne-fiche))
+  );
+  --cm-taille-fiche-mot-rangee-3: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-rangee-fiche) / (3 * var(--cm-interligne-fiche))
+  );
+  --cm-taille-fiche-mot-rangee-4: min(
+    var(--cm-taille-fiche-mot),
+    var(--cm-hauteur-texte-rangee-fiche) / (4 * var(--cm-interligne-fiche))
+  );
 }
 
 /// Thème clair, le seul appliqué : à inclure sur `html`.

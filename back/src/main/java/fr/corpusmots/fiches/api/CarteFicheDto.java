@@ -17,10 +17,10 @@ public record CarteFicheDto(
         @Schema(nullable = true, enumeration = { "a_illustrer", "image_supprimee" },
                 description = "Raison du cadre vide, null si la carte porte une Image")
         String cadreVide,
-        @Schema(description = "Planche de catégorisation seulement : autres Images proposables du Sens retenu, dans"
-                + " le classement de la détection, sans l'Image liée ; 3 au plus avec une Image liée, 4 au plus sans."
-                + " Toujours présent, vide pour les autres Modèles. Une rangée qui en porte n'affiche pas de cadre"
-                + " vide. Deviendra obligatoire (required) avec la partie 6 de la story 4.5, côté front")
+        @Schema(required = true, description = "Planche de catégorisation seulement : autres Images proposables du"
+                + " Sens retenu, dans le classement de la détection, sans l'Image liée ; 3 au plus avec une Image liée,"
+                + " 4 au plus sans. Toujours présent, vide pour les autres Modèles. Une rangée qui en porte n'affiche"
+                + " pas de cadre vide")
         List<FicheImageDto> autresImages) {
 
     static CarteFicheDto de(CarteFicheVue vue) {
