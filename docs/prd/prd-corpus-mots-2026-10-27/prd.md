@@ -263,7 +263,7 @@ Une fois validées, les paires deviennent des Images dans Mes mots, rattachées 
 **Description :** l'enseignant produit ses supports à partir de la banque, pas l'inverse. Une Fiche se génère depuis une Préparation (les mots d'un Album ou d'un Module) ou depuis un filtre (par exemple tous les mots « automne », tous Albums confondus). Il choisit un Modèle de fiche et une ou plusieurs Écritures, puis exporte en Word pour imprimer ou en PowerPoint pour projeter ; la mise en forme fine se fait ensuite dans ces logiciels (§7). Réalise UJ-1, UJ-4.
 
 #### FR-26 : Sources d'une Fiche
-Un enseignant peut générer une Fiche à partir d'une Préparation, d'un Module ou du résultat d'un filtre (FR-15). Réalise UJ-1, UJ-4.
+Un enseignant peut générer une Fiche à partir d'une Préparation ou du résultat d'un filtre (FR-15). Réalise UJ-1, UJ-4. *Le Module comme source distincte a été retiré (décision de Paul du 2026-12-01, rétrospective de l'Epic 4) : une Préparation n'a qu'un Module, celui de son en-tête.*
 - Il peut trier les Mots par ordre alphabétique, par ordre de saisie ou par catégorie grammaticale.
 - Il peut désélectionner des Mots avant la génération.
 
