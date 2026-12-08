@@ -1,8 +1,10 @@
 package fr.corpusmots.importation.api;
 
 import fr.corpusmots.commun.api.ErreurMetier;
+import fr.corpusmots.importation.service.CompletionPairesImportCommande;
 import fr.corpusmots.importation.service.FichierPaireImportVue;
 import fr.corpusmots.importation.service.Imports;
+import fr.corpusmots.importation.service.LotImport;
 import fr.corpusmots.importation.service.NouveauSensImportCommande;
 import fr.corpusmots.importation.service.VerificationImport;
 import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
@@ -20,6 +22,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
@@ -31,10 +34,11 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.jboss.resteasy.reactive.ResponseStatus;
 
 /**
- * Brouillons d'Import de l'enseignant connecté (FR-23, FR-24, stories 5.1 et 5.2) : création, dépôt d'un fichier à la
- * fois, lecture, octets d'une paire, et vérification des paires (correction du Mot, choix du Sens, écart). Toute
- * écriture sur une paire exige un brouillon en cours ({@code 409 importation.brouillon_clos}). Le brouillon d'un collègue répond {@code 404 ressource.introuvable}, comme un identifiant
- * inexistant. Aucune Image, aucun Mot, aucun Sens n'est créé avant la validation (AD-11).
+ * Brouillons d'Import de l'enseignant connecté (FR-23, FR-24, stories 5.1 à 5.3) : création, dépôt d'un fichier à la
+ * fois, lecture, octets d'une paire, vérification des paires (correction du Mot, choix du Sens, écart) et lot
+ * (classement complété, écart en une fois). Toute écriture sur une paire exige un brouillon en cours
+ * ({@code 409 importation.brouillon_clos}). Le brouillon d'un collègue répond {@code 404 ressource.introuvable}, comme
+ * un identifiant inexistant. Aucune Image, aucun Mot, aucun Sens n'est créé avant la validation (AD-11).
  */
 @Path("/imports")
 @Produces(MediaType.APPLICATION_JSON)
@@ -50,6 +54,9 @@ public class ImportsResource {
 
     @Inject
     VerificationImport verification;
+
+    @Inject
+    LotImport lots;
 
     @POST
     @ResponseStatus(201)
@@ -161,6 +168,42 @@ public class ImportsResource {
     @APIResponse(responseCode = "204", description = "Paire rétablie")
     public void retablir(@PathParam("id") UUID id, @PathParam("paireId") UUID paireId) {
         verification.retablir(id, paireId);
+    }
+
+    @PATCH
+    @Path("/{id}/paires")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "completerPairesImport",
+            summary = "Compléter en lot le classement de paires d'un brouillon d'Import en cours de l'enseignant"
+                    + " connecté (Album, Module, Thèmes, Sections, type, source, licence) : un champ absent n'est"
+                    + " touché sur aucune paire ; Thèmes et Sections s'ajoutent ou se retirent. Toute la requête"
+                    + " réussit ou échoue")
+    @APIResponse(responseCode = "200", description = "Paires modifiées, dans l'ordre du brouillon",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(type = SchemaType.ARRAY, implementation = ImportPaireDto.class)))
+    public List<ImportPaireDto> completer(@PathParam("id") UUID id,
+            @RequestBody(required = true) ImportCompletionPairesDto lot) {
+        // Valeurs transmises telles quelles : le service les valide après le verrou du brouillon (404, 409, puis 400).
+        ImportCompletionPairesDto valeurs = lot != null ? lot
+                : new ImportCompletionPairesDto(null, null, null, null, null, null, null, null, null, null, null, null);
+        CompletionPairesImportCommande commande = new CompletionPairesImportCommande(valeurs.paireIds(),
+                valeurs.albumId(), Boolean.TRUE.equals(valeurs.retirerAlbum()), valeurs.moduleId(),
+                Boolean.TRUE.equals(valeurs.retirerModule()), valeurs.themeIds(), valeurs.retirerThemeIds(),
+                valeurs.sections(), valeurs.retirerSections(), valeurs.typeImage(), valeurs.source(),
+                valeurs.licence());
+        return lots.completer(id, commande).stream().map(ImportPaireDto::de).toList();
+    }
+
+    @PUT
+    @Path("/{id}/paires/ecart")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @ResponseStatus(204)
+    @Operation(operationId = "ecarterPairesImport",
+            summary = "Écarter ou rétablir en une fois des paires d'un brouillon d'Import en cours de l'enseignant"
+                    + " connecté ; sans effet sur celles qui le sont déjà")
+    @APIResponse(responseCode = "204", description = "Paires écartées ou rétablies")
+    public void ecarterEnLot(@PathParam("id") UUID id, @RequestBody(required = true) ImportEcartPairesDto ecart) {
+        lots.ecarter(id, ecart == null ? null : ecart.paireIds(), ecart == null ? null : ecart.ecartee());
     }
 
     private static boolean miniature(String taille) {

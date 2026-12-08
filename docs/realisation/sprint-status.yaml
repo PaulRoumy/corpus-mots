@@ -82,7 +82,7 @@ development_status:
   epic-5: in-progress
   5-1-déposer-des-fichiers-et-extraire-les-paires-image-mot: done  # deux parties done : back (spec-5-1-1), front (spec-5-1-2)
   5-2-vérifier-et-corriger-les-paires: done  # deux parties done : back (spec-5-2-1), front (spec-5-2-2)
-  5-3-compléter-les-paires-en-lot: backlog
+  5-3-compléter-les-paires-en-lot: in-progress  # découpée : partie 1 back (spec-5-3-1), partie 2 front à venir
   5-4-valider-l-import: backlog
   5-5-reprendre-un-import-interrompu: backlog
   5-6-ajouter-une-photo-depuis-le-téléphone-en-trois-gestes: backlog

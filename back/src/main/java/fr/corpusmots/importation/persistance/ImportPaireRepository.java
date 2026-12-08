@@ -1,10 +1,14 @@
 package fr.corpusmots.importation.persistance;
 
+import fr.corpusmots.commun.service.Section;
 import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -14,7 +18,8 @@ public class ImportPaireRepository implements PanacheRepositoryBase<ImportPaire,
 
     /** Arguments du constructeur de {@link PaireResume}, sur l'alias {@code p}. */
     private static final String RESUME = "(p.id, p.fichierId, p.ordre, p.motPropose, p.largeur, p.hauteur, p.ecartee,"
-            + " p.typeImage, p.sensId, p.nouveauSensLibelle, p.nouveauSensCategorie)";
+            + " p.typeImage, p.sensId, p.nouveauSensLibelle, p.nouveauSensCategorie, p.albumId, p.moduleId, p.source,"
+            + " p.licence)";
 
     /** Identifiant tiré par la base ({@code uuidv7()}), comme toute clé de l'application (conventions). */
     public UUID nouvelIdentifiant() {
@@ -45,6 +50,135 @@ public class ImportPaireRepository implements PanacheRepositoryBase<ImportPaire,
                 .setParameter("brouillon", brouillonId)
                 .getResultStream()
                 .findFirst();
+    }
+
+    /**
+     * Paires {@code paireIds} du brouillon {@code brouillonId}, sans leurs octets, dans l'ordre de dépôt des fichiers
+     * puis du document ; une paire d'un autre brouillon est absente du résultat. L'appelant a vérifié que ce brouillon
+     * est celui de l'enseignant courant.
+     */
+    public List<PaireResume> resumesDuBrouillon(UUID brouillonId, Collection<UUID> paireIds) {
+        if (paireIds.isEmpty()) {
+            return List.of();
+        }
+        return getEntityManager().createQuery("select new " + PaireResume.class.getName() + RESUME
+                + " from ImportPaire p, ImportFichier f where p.id in :paires and f.id = p.fichierId"
+                + " and f.brouillonId = :brouillon order by f.ordre, p.ordre", PaireResume.class)
+                .setParameter("paires", paireIds)
+                .setParameter("brouillon", brouillonId)
+                .getResultList();
+    }
+
+    /** Nombre des paires {@code paireIds} qui appartiennent au brouillon {@code brouillonId}. */
+    public long nombreDuBrouillon(UUID brouillonId, Collection<UUID> paireIds) {
+        if (paireIds.isEmpty()) {
+            return 0;
+        }
+        return getEntityManager().createQuery("select count(p) from ImportPaire p, ImportFichier f"
+                + " where p.id in :paires and f.id = p.fichierId and f.brouillonId = :brouillon", Long.class)
+                .setParameter("paires", paireIds)
+                .setParameter("brouillon", brouillonId)
+                .getSingleResult();
+    }
+
+    /** Sections des paires {@code paireIds}, par paire ; une paire sans Section est absente du résultat. */
+    public Map<UUID, Set<Section>> sections(Collection<UUID> paireIds) {
+        Map<UUID, Set<Section>> parPaire = new HashMap<>();
+        if (paireIds.isEmpty()) {
+            return parPaire;
+        }
+        List<?> lignes = getEntityManager().createNativeQuery("select paire_id, section from import_paire_section"
+                + " where paire_id in (:paires)")
+                .setParameter("paires", paireIds)
+                .getResultList();
+        for (Object ligne : lignes) {
+            Object[] colonnes = (Object[]) ligne;
+            Section section = Section.deValeur((String) colonnes[1])
+                    .orElseThrow(() -> new IllegalStateException("Section inconnue : " + colonnes[1]));
+            parPaire.computeIfAbsent((UUID) colonnes[0], paire -> EnumSet.noneOf(Section.class)).add(section);
+        }
+        return parPaire;
+    }
+
+    /** Thèmes des paires {@code paireIds}, par paire ; une paire sans Thème est absente du résultat. */
+    public Map<UUID, Set<UUID>> themes(Collection<UUID> paireIds) {
+        Map<UUID, Set<UUID>> parPaire = new HashMap<>();
+        if (paireIds.isEmpty()) {
+            return parPaire;
+        }
+        List<?> lignes = getEntityManager().createNativeQuery("select paire_id, theme_id from import_paire_theme"
+                + " where paire_id in (:paires)")
+                .setParameter("paires", paireIds)
+                .getResultList();
+        for (Object ligne : lignes) {
+            Object[] colonnes = (Object[]) ligne;
+            parPaire.computeIfAbsent((UUID) colonnes[0], paire -> new HashSet<>()).add((UUID) colonnes[1]);
+        }
+        return parPaire;
+    }
+
+    /**
+     * Applique aux paires {@code paireIds} les valeurs de classement de {@code champs} (nom d'attribut de
+     * {@link ImportPaire} → valeur, {@code null} pour effacer), en une requête et sans charger leurs octets ; les
+     * attributs absents de {@code champs} ne changent pas.
+     */
+    public void classer(Collection<UUID> paireIds, Map<String, Object> champs) {
+        if (paireIds.isEmpty() || champs.isEmpty()) {
+            return;
+        }
+        StringBuilder requete = new StringBuilder("update ImportPaire p set ");
+        int rang = 0;
+        for (String champ : champs.keySet()) {
+            requete.append(rang++ == 0 ? "" : ", ").append("p.").append(champ).append(" = :").append(champ);
+        }
+        var update = getEntityManager().createQuery(requete.append(" where p.id in :paires").toString())
+                .setParameter("paires", paireIds);
+        champs.forEach(update::setParameter);
+        update.executeUpdate();
+    }
+
+    /** Ajoute la Section {@code section} aux paires {@code paireIds}, sans effet sur celles qui l'ont déjà. */
+    public void ajouterSection(Collection<UUID> paireIds, Section section) {
+        getEntityManager().createNativeQuery("insert into import_paire_section (paire_id, section) select p.id,"
+                + " :section from import_paire p where p.id in (:paires) on conflict do nothing")
+                .setParameter("section", section.valeur())
+                .setParameter("paires", paireIds)
+                .executeUpdate();
+    }
+
+    /** Retire les Sections {@code sections} des paires {@code paireIds}, là où elles sont. */
+    public void retirerSections(Collection<UUID> paireIds, Collection<Section> sections) {
+        getEntityManager().createNativeQuery("delete from import_paire_section where paire_id in (:paires)"
+                + " and section in (:sections)")
+                .setParameter("paires", paireIds)
+                .setParameter("sections", sections.stream().map(Section::valeur).toList())
+                .executeUpdate();
+    }
+
+    /** Ajoute le Thème {@code themeId} aux paires {@code paireIds}, sans effet sur celles qui l'ont déjà. */
+    public void ajouterTheme(Collection<UUID> paireIds, UUID themeId) {
+        getEntityManager().createNativeQuery("insert into import_paire_theme (paire_id, theme_id) select p.id,"
+                + " :theme from import_paire p where p.id in (:paires) on conflict do nothing")
+                .setParameter("theme", themeId)
+                .setParameter("paires", paireIds)
+                .executeUpdate();
+    }
+
+    /** Retire les Thèmes {@code themeIds} des paires {@code paireIds}, là où ils sont. */
+    public void retirerThemes(Collection<UUID> paireIds, Collection<UUID> themeIds) {
+        getEntityManager().createNativeQuery("delete from import_paire_theme where paire_id in (:paires)"
+                + " and theme_id in (:themes)")
+                .setParameter("paires", paireIds)
+                .setParameter("themes", themeIds)
+                .executeUpdate();
+    }
+
+    /** Écarte les paires {@code paireIds}, ou les rétablit. */
+    public void ecarter(Collection<UUID> paireIds, boolean ecartee) {
+        getEntityManager().createQuery("update ImportPaire p set p.ecartee = :ecartee where p.id in :paires")
+                .setParameter("ecartee", ecartee)
+                .setParameter("paires", paireIds)
+                .executeUpdate();
     }
 
     /** Remplace le Mot proposé de la paire {@code paireId} et efface son Sens choisi, sans charger ses octets. */

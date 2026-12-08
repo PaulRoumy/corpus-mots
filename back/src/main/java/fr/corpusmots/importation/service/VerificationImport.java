@@ -2,18 +2,30 @@ package fr.corpusmots.importation.service;
 
 import fr.corpusmots.commun.api.ErreurMetier;
 import fr.corpusmots.commun.service.EnseignantCourant;
+import fr.corpusmots.commun.service.Section;
 import fr.corpusmots.importation.persistance.ImportBrouillonRepository;
 import fr.corpusmots.importation.persistance.ImportPaireRepository;
 import fr.corpusmots.importation.persistance.PaireResume;
+import fr.corpusmots.referentiels.service.AlbumVue;
+import fr.corpusmots.referentiels.service.ModuleVue;
+import fr.corpusmots.referentiels.service.ReferentielsService;
+import fr.corpusmots.referentiels.service.ThemeVue;
 import fr.corpusmots.vocabulaire.service.DetectionFormeVue;
 import fr.corpusmots.vocabulaire.service.DetectionMots;
 import fr.corpusmots.vocabulaire.service.Lexique;
+import fr.corpusmots.vocabulaire.service.TypeImage;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
+import java.text.Collator;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Vérification des paires d'un brouillon d'Import (FR-24, AD-11, story 5.2) : correction du Mot, choix du Sens, écart,
@@ -34,6 +46,9 @@ public class VerificationImport {
     public static final String CODE_MOT_MANQUANT = "importation.mot_manquant";
     public static final String CODE_SENS_INVALIDE = "importation.sens_invalide";
 
+    /** Ordre des noms de Thèmes : alphabétique en français, sans tenir compte de la casse ni des accents. */
+    private static final Collator ORDRE_NOMS = ordreNoms();
+
     @Inject
     EnseignantCourant enseignantCourant;
 
@@ -45,6 +60,9 @@ public class VerificationImport {
 
     @Inject
     DetectionMots detectionMots;
+
+    @Inject
+    ReferentielsService referentiels;
 
     /**
      * Remplace le Mot de la paire {@code paireId} par {@code motPropose}, nettoyé (espaces réduites, rogné) ; un Mot
@@ -123,20 +141,47 @@ public class VerificationImport {
     }
 
     /**
-     * Vues de ces paires, dans le même ordre, avec leur détection : une seule détection pour toutes. Rejoint la
+     * Vues de ces paires, dans le même ordre, avec leur détection et leur classement : une seule détection pour toutes,
+     * une lecture des Sections, des Thèmes et des noms d'Albums, de Modules et de Thèmes pour toutes. Rejoint la
      * transaction de l'appelant, qui a vérifié que ces paires sont celles d'un brouillon de l'enseignant courant.
      */
     List<ImportPaireVue> vues(List<PaireResume> resumes) {
+        if (resumes.isEmpty()) {
+            return List.of();
+        }
         List<String> saisies = resumes.stream().map(PaireResume::motPropose)
                 .filter(mot -> !Lexique.normaliser(mot).isEmpty())
                 .distinct()
                 .toList();
         Map<String, DetectionFormeVue> detections = saisies.isEmpty() ? Map.of()
                 : detectionMots.detecterFormes(saisies);
-        return resumes.stream().map(resume -> vue(resume, detections.get(resume.motPropose()))).toList();
+        Classements classements = classements(resumes);
+        return resumes.stream()
+                .map(resume -> vue(resume, detections.get(resume.motPropose()), classements))
+                .toList();
     }
 
-    private static ImportPaireVue vue(PaireResume paire, DetectionFormeVue detection) {
+    /** Sections et Thèmes des paires, par paire, et Albums, Modules et Thèmes qu'elles portent, par identifiant. */
+    private record Classements(Map<UUID, Set<Section>> sections, Map<UUID, Set<UUID>> themes,
+            Map<UUID, AlbumVue> albums, Map<UUID, ModuleVue> modules, Map<UUID, ThemeVue> nomsThemes) {
+    }
+
+    private Classements classements(List<PaireResume> resumes) {
+        List<UUID> ids = resumes.stream().map(PaireResume::id).toList();
+        Map<UUID, Set<Section>> sections = paires.sections(ids);
+        Map<UUID, Set<UUID>> themes = paires.themes(ids);
+        Set<UUID> albumIds = resumes.stream().map(PaireResume::albumId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> moduleIds = resumes.stream().map(PaireResume::moduleId).filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> themeIds = themes.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+        return new Classements(sections, themes,
+                albumIds.isEmpty() ? Map.of() : referentiels.albums(albumIds),
+                moduleIds.isEmpty() ? Map.of() : referentiels.modules(moduleIds),
+                themeIds.isEmpty() ? Map.of() : referentiels.themes(themeIds));
+    }
+
+    private static ImportPaireVue vue(PaireResume paire, DetectionFormeVue detection, Classements classements) {
         boolean motManquant = Lexique.normaliser(paire.motPropose()).isEmpty();
         ImportDetectionVue detectee = motManquant || detection == null ? null
                 : new ImportDetectionVue(detection.forme(), detection.mot() == null ? null : detection.mot().id(),
@@ -155,8 +200,29 @@ public class VerificationImport {
         }
         boolean sensAChoisir = !paire.ecartee() && detectee != null && detectee.motId() != null && visibles.size() > 1
                 && choisi == null;
+
+        AlbumVue album = paire.albumId() == null ? null : classements.albums().get(paire.albumId());
+        ModuleVue module = paire.moduleId() == null ? null : classements.modules().get(paire.moduleId());
+        List<ImportThemeVue> themes = classements.themes().getOrDefault(paire.id(), Set.of()).stream()
+                .map(classements.nomsThemes()::get)
+                .filter(Objects::nonNull)
+                .map(theme -> new ImportThemeVue(theme.id(), theme.nom()))
+                .sorted(Comparator.comparing(ImportThemeVue::nom, ORDRE_NOMS).thenComparing(ImportThemeVue::id))
+                .toList();
+        List<Section> sections = classements.sections().getOrDefault(paire.id(), Set.of()).stream().sorted().toList();
+        boolean albumRequis = !paire.ecartee() && TypeImage.IMAGE_ALBUM.valeur().equals(paire.typeImage())
+                && album == null;
         return new ImportPaireVue(paire.id(), paire.motPropose(), paire.ordre(), paire.largeur(), paire.hauteur(),
-                paire.ecartee(), paire.typeImage(), motManquant, detectee, choisi, sensAChoisir);
+                paire.ecartee(), paire.typeImage(), motManquant, detectee, choisi, sensAChoisir,
+                album == null ? null : new ImportAlbumVue(album.id(), album.titre()),
+                module == null ? null : new ImportModuleVue(module.id(), module.nom()),
+                themes, sections, paire.source(), paire.licence(), albumRequis);
+    }
+
+    private static Collator ordreNoms() {
+        Collator collator = Collator.getInstance(Locale.FRENCH);
+        collator.setStrength(Collator.PRIMARY);
+        return collator;
     }
 
     /** Paire {@code paireId} du brouillon {@code brouillonId} de l'enseignant connecté, brouillon verrouillé et ouvert. */

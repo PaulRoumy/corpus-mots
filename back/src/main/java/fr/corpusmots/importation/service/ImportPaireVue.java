@@ -1,5 +1,7 @@
 package fr.corpusmots.importation.service;
 
+import fr.corpusmots.commun.service.Section;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -8,8 +10,13 @@ import java.util.UUID;
  * non, type d'Image, {@code motManquant} (Mot vide une fois normalisé), détection du Mot ({@code null} si le Mot
  * manque), Sens choisi ({@code null} si aucun) et {@code sensAChoisir} (paire non écartée, Mot existant à plusieurs
  * Sens visibles, sans Sens choisi).
+ *
+ * <p>Classement (story 5.3) : Album ({@code null} si aucun, ou s'il n'existe plus), Module (de même), Thèmes existants
+ * par nom, Sections dans l'ordre PS, MS, GS, source et licence ({@code null} si aucune), et {@code albumRequis} (paire
+ * non écartée de type {@code image_album} sans Album).
  */
 public record ImportPaireVue(UUID id, String motPropose, int ordre, int largeur, int hauteur, boolean ecartee,
         String typeImage, boolean motManquant, ImportDetectionVue detection, ImportSensChoisiVue sensChoisi,
-        boolean sensAChoisir) {
+        boolean sensAChoisir, ImportAlbumVue album, ImportModuleVue module, List<ImportThemeVue> themes,
+        List<Section> sections, String source, String licence, boolean albumRequis) {
 }

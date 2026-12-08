@@ -14,7 +14,11 @@ import java.util.UUID;
  *
  * <p>Vérification (story 5.2) : la paire peut être écartée ; elle porte son type d'Image et son Sens choisi, un Sens
  * existant ({@code sensId}, UUID de {@code vocabulaire}) ou un nouveau Sens (libellé et catégorie), jamais les deux.
- * Ces champs et le Mot proposé ne s'écrivent que par les mises à jour de {@link ImportPaireRepository}, qui ne
+ *
+ * <p>Classement (story 5.3) : Album, Module (UUID de {@code referentiels}), source et licence ; les Sections et les
+ * Thèmes sont dans {@code import_paire_section} et {@code import_paire_theme}.
+ *
+ * <p>Ces champs et le Mot proposé ne s'écrivent que par les mises à jour de {@link ImportPaireRepository}, qui ne
  * chargent pas les octets.
  */
 @Entity
@@ -68,6 +72,18 @@ public class ImportPaire {
 
     @Column(name = "nouveau_sens_categorie")
     private String nouveauSensCategorie;
+
+    @Column(name = "album_id")
+    private UUID albumId;
+
+    @Column(name = "module_id")
+    private UUID moduleId;
+
+    @Column
+    private String source;
+
+    @Column
+    private String licence;
 
     protected ImportPaire() {
     }

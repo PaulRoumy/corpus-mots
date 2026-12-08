@@ -999,6 +999,18 @@
           }
         }
       },
+      "ImportAlbumDto" : {
+        "type" : "object",
+        "required" : [ "id", "titre" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "titre" : {
+            "type" : "string"
+          }
+        }
+      },
       "ImportBrouillonDto" : {
         "type" : "object",
         "required" : [ "id", "etat", "fichiers" ],
@@ -1031,6 +1043,88 @@
             "description" : "Nouveau Sens, créé seulement à la validation ; absent si sensId est donné",
             "type" : "object",
             "$ref" : "#/components/schemas/ImportNouveauSensDto"
+          }
+        }
+      },
+      "ImportCompletionPairesDto" : {
+        "type" : "object",
+        "required" : [ "paireIds" ],
+        "properties" : {
+          "paireIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Paires du brouillon, 1000 distinctes au plus ; un doublon compte une fois",
+            "minItems" : 1
+          },
+          "albumId" : {
+            "description" : "Album d'origine donné à chaque paire ; exclut retirerAlbum",
+            "type" : "string",
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "retirerAlbum" : {
+            "type" : "boolean",
+            "description" : "Vrai pour retirer l'Album de chaque paire"
+          },
+          "moduleId" : {
+            "description" : "Module, de n'importe quel Album, donné à chaque paire ; exclut retirerModule",
+            "type" : "string",
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "retirerModule" : {
+            "type" : "boolean",
+            "description" : "Vrai pour retirer le Module de chaque paire"
+          },
+          "themeIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Thèmes ajoutés à ceux de chaque paire, 100 au plus",
+            "maxItems" : 100
+          },
+          "retirerThemeIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Thèmes retirés de chaque paire, là où ils sont, 100 au plus",
+            "maxItems" : 100
+          },
+          "sections" : {
+            "description" : "Sections ajoutées à celles de chaque paire",
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ImportSectionDto"
+            }
+          },
+          "retirerSections" : {
+            "description" : "Sections retirées de chaque paire, là où elles sont",
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ImportSectionDto"
+            }
+          },
+          "typeImage" : {
+            "type" : "string",
+            "description" : "Type d'Image donné à chaque paire",
+            "enum" : [ "image_album", "image_libre", "photo_personnelle", "inconnu" ]
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Source donnée à chaque paire : rognée, 500 caractères au plus ; vide pour la retirer"
+          },
+          "licence" : {
+            "type" : "string",
+            "description" : "Licence du Sélecteur de licence donnée à chaque paire",
+            "enum" : [ "arasaac_cc_by_nc_sa", "sclera_cc_by_nc", "mulberry_cc_by_sa", "cc0_domaine_public", "pixabay", "autre_inconnue" ]
           }
         }
       },
@@ -1077,6 +1171,26 @@
           }
         }
       },
+      "ImportEcartPairesDto" : {
+        "type" : "object",
+        "required" : [ "paireIds", "ecartee" ],
+        "properties" : {
+          "paireIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            },
+            "description" : "Paires du brouillon, 1000 distinctes au plus ; un doublon compte une fois",
+            "minItems" : 1
+          },
+          "ecartee" : {
+            "type" : "boolean",
+            "description" : "Vrai pour écarter les paires, faux pour les rétablir"
+          }
+        }
+      },
       "ImportFichierDto" : {
         "type" : "object",
         "required" : [ "id", "nom", "ordre", "statut", "imagesIgnorees", "paires" ],
@@ -1116,6 +1230,18 @@
           }
         }
       },
+      "ImportModuleDto" : {
+        "type" : "object",
+        "required" : [ "id", "nom" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "nom" : {
+            "type" : "string"
+          }
+        }
+      },
       "ImportNouveauSensDto" : {
         "type" : "object",
         "required" : [ "libelle", "categorie" ],
@@ -1134,7 +1260,7 @@
       },
       "ImportPaireDto" : {
         "type" : "object",
-        "required" : [ "id", "motPropose", "ordre", "largeur", "hauteur", "ecartee", "typeImage", "motManquant", "sensAChoisir" ],
+        "required" : [ "id", "motPropose", "ordre", "largeur", "hauteur", "ecartee", "typeImage", "motManquant", "sensAChoisir", "themes", "sections", "albumRequis" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -1184,8 +1310,58 @@
           "sensAChoisir" : {
             "type" : "boolean",
             "description" : "Vrai pour une paire non écartée dont le Mot existant a plusieurs Sens visibles, sans Sens choisi : la validation refusera la paire dans cet état"
+          },
+          "album" : {
+            "description" : "Album d'origine ; null si aucun (ou s'il n'existe plus)",
+            "type" : [ "object", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ImportAlbumDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "module" : {
+            "description" : "Module, de n'importe quel Album ; null si aucun (ou s'il n'existe plus)",
+            "type" : [ "object", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ImportModuleDto"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "themes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ImportThemeDto"
+            },
+            "description" : "Thèmes de la paire, par nom"
+          },
+          "sections" : {
+            "description" : "Sections de la paire, dans l'ordre PS, MS, GS",
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ImportSectionDto"
+            }
+          },
+          "source" : {
+            "type" : [ "string", "null" ],
+            "description" : "Source, null si elle n'est pas renseignée"
+          },
+          "licence" : {
+            "type" : [ "string", "null" ],
+            "description" : "Licence choisie dans le Sélecteur de licence, null si aucune",
+            "enum" : [ "arasaac_cc_by_nc_sa", "sclera_cc_by_nc", "mulberry_cc_by_sa", "cc0_domaine_public", "pixabay", "autre_inconnue" ]
+          },
+          "albumRequis" : {
+            "type" : "boolean",
+            "description" : "Vrai pour une paire non écartée de type image d'album sans Album (Album d'origine requis) : la validation refusera la paire dans cet état"
           }
         }
+      },
+      "ImportSectionDto" : {
+        "description" : "Section de maternelle : ps, ms ou gs",
+        "type" : "string",
+        "enum" : [ "ps", "ms", "gs" ]
       },
       "ImportSensChoisiDto" : {
         "type" : "object",
@@ -1220,6 +1396,18 @@
           "aCompleter" : {
             "type" : "boolean",
             "description" : "Vrai pour le Sens par défaut « à compléter »"
+          }
+        }
+      },
+      "ImportThemeDto" : {
+        "type" : "object",
+        "required" : [ "id", "nom" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "nom" : {
+            "type" : "string"
           }
         }
       },
@@ -3368,6 +3556,79 @@
                 }
               }
             }
+          }
+        },
+        "tags" : [ "Imports Resource" ]
+      }
+    },
+    "/api/imports/{id}/paires" : {
+      "patch" : {
+        "summary" : "Compléter en lot le classement de paires d'un brouillon d'Import en cours de l'enseignant connecté (Album, Module, Thèmes, Sections, type, source, licence) : un champ absent n'est touché sur aucune paire ; Thèmes et Sections s'ajoutent ou se retirent. Toute la requête réussit ou échoue",
+        "operationId" : "completerPairesImport",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ImportCompletionPairesDto"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Paires modifiées, dans l'ordre du brouillon",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ImportPaireDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "Imports Resource" ]
+      }
+    },
+    "/api/imports/{id}/paires/ecart" : {
+      "put" : {
+        "summary" : "Écarter ou rétablir en une fois des paires d'un brouillon d'Import en cours de l'enseignant connecté ; sans effet sur celles qui le sont déjà",
+        "operationId" : "ecarterPairesImport",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ImportEcartPairesDto"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Paires écartées ou rétablies"
+          },
+          "400" : {
+            "description" : "Bad Request"
           }
         },
         "tags" : [ "Imports Resource" ]
