@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-30-2026 18:50
-last_updated: 12-07-2026 21:23
+last_updated: 12-08-2026 13:30
 project: corpus-mots
 project_key: NOKEY
 tracking_system: file-system
@@ -275,7 +275,7 @@ action_items:
       (polices, modifiable, pages égales à l Aperçu, crédits longs), consigner ce
       qui est vu"
     owner: "Paul"
-    status: open
+    status: done  # démo du 2026-12-08 : « tout marche bien » (Paul), aucune correction
     ref: "docs/realisation/epic-4-retro-2026-12-07.md"
   - id: "epic-4-retro-item-24-polices-de-fiche-playwrite-statique-et-chargement"
     epic: 4
@@ -283,7 +283,7 @@ action_items:
       variable s affiche mal, chargement des polices de Fiche sans repli (font-display),
       entrées de deferred-work.md marquées"
     owner: "Paul (bmad-build)"
-    status: open
+    status: open  # démo du 2026-12-08 : la police s affiche, l instance statique n est pas nécessaire ; reste le chargement des polices de l Aperçu (font-display)
     ref: "docs/realisation/epic-4-retro-2026-12-07.md"
   - id: "epic-4-retro-item-25-reconcilier-epics-et-deferred-work"
     epic: 4
