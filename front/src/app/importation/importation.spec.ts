@@ -7,6 +7,8 @@ import { provideRouter, Router, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ImportBrouillonDto } from '../api/models/import-brouillon-dto';
 import { ImportFichierDto } from '../api/models/import-fichier-dto';
+import { ImportPaireDto } from '../api/models/import-paire-dto';
+import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
 import { MESSAGES_PAR_CODE } from '../commun/erreurs/message-erreur';
 import { provideIcones } from '../commun/icones';
 import { Importation, problemes } from './importation';
@@ -134,7 +136,7 @@ describe('Page d’Import', () => {
     [...racine().querySelectorAll('.probleme')].map((carte) => texte(carte));
   const cartes = () =>
     [...racine().querySelectorAll('app-carte-verification')].map((carte) => ({
-      mot: texte(carte.querySelector('.carte-verification__mot')),
+      mot: carte.querySelector<HTMLInputElement>('input.carte-verification__mot')?.value,
       fichier: texte(carte.querySelector('.carte-verification__fichier')),
     }));
   const bandeau = () => racine().querySelector('app-bandeau-erreur');
@@ -382,15 +384,15 @@ describe('Page d’Import', () => {
     expect(texte(compteur())).toBe('6 fichiers sur 6');
   });
 
-  it('Mot vide : « Aucun mot proposé » en italique', async () => {
+  it('Mot vide : champ vide, « Aucun mot proposé » en texte d’aide', async () => {
     await ouvrir();
     await deposer(fichier('x.docx'));
     await creer();
     await repondre(extrait('x.docx', ['']));
 
-    const mot = racine().querySelector('.carte-verification__mot')!;
-    expect(texte(mot)).toBe('Aucun mot proposé');
-    expect(mot.classList).toContain('carte-verification__mot--absent');
+    const mot = racine().querySelector<HTMLInputElement>('input.carte-verification__mot')!;
+    expect(mot.value).toBe('');
+    expect(mot.placeholder).toBe('Aucun mot proposé');
   });
 
   it('Rechargement : lireImport, vérification directe, cartes de problème comprises', async () => {
@@ -631,5 +633,290 @@ describe('Page d’Import', () => {
     zone()!.dispatchEvent(dehors);
     await stabiliser();
     expect(zone()!.classList).not.toContain('depot--survol');
+  });
+  describe('Vérification des paires (story 5.2)', () => {
+    let afficher: ReturnType<typeof vi.fn<(message: string, annuler: () => unknown) => void>>;
+    let paires: ImportPaireDto[];
+
+    beforeEach(() => {
+      afficher = vi.fn<(message: string, annuler: () => unknown) => void>();
+      vi.spyOn(TestBed.inject(BandeauAnnuler), 'afficher').mockImplementation(afficher);
+    });
+
+    const urlPaire = (paire: ImportPaireDto) => `/api/imports/${BROUILLON}/paires/${paire.id}`;
+    const urlEcart = (paire: ImportPaireDto) => `${urlPaire(paire)}/ecart`;
+    const boutonEcarter = (mot: string) => bouton(`Écarter la paire « ${mot} »`);
+    const champ = (mot: string) =>
+      [...racine().querySelectorAll<HTMLInputElement>('input.carte-verification__mot')].find(
+        (element) => element.value === mot,
+      )!;
+
+    /** Brouillon relu avec trois paires « loup », « lune », « four » (et les paires données en plus). */
+    async function ouvrirBrouillon(ajout: (fichier: ImportFichierDto) => void = () => undefined) {
+      const lu = extrait('Imagier.docx', ['loup', 'lune', 'four']);
+      ajout(lu);
+      paires = lu.paires;
+      await ouvrir(`/importation?brouillon=${BROUILLON}`);
+      serveur
+        .expectOne({ method: 'GET', url: URL_LECTURE })
+        .flush({ id: BROUILLON, etat: 'en_cours', fichiers: [lu] } satisfies ImportBrouillonDto);
+      await stabiliser();
+    }
+
+    async function ecarter(mot: string) {
+      boutonEcarter(mot)!.focus();
+      boutonEcarter(mot)!.click();
+      await stabiliser();
+    }
+
+    async function annuler() {
+      afficher.mock.lastCall![1]();
+      await stabiliser();
+    }
+
+    it('Correction : la paire renvoyée remplace l’ancienne dans la page', async () => {
+      await ouvrirBrouillon();
+      const lune = champ('lune');
+      lune.focus();
+      lune.value = 'lunes';
+      lune.dispatchEvent(new Event('input'));
+      lune.dispatchEvent(new Event('blur'));
+      await stabiliser();
+
+      const correction = serveur.expectOne({ method: 'PATCH', url: urlPaire(paires[1]) });
+      correction.flush({
+        ...paires[1],
+        motPropose: 'lunettes',
+        detection: { forme: 'lunettes', motId: '0190f0a0-0000-7000-8000-00000000c009', sens: [] },
+      } satisfies ImportPaireDto);
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lunettes', 'four']);
+      expect(
+        texte(
+          racine()
+            .querySelectorAll('app-carte-verification')[1]
+            .querySelector('.carte-verification__etat'),
+        ),
+      ).toBe('existe déjà');
+    });
+
+    it('Écarter puis Annuler : carte retirée, Bandeau « Paire « loup » écartée. », puis carte revenue à sa place', async () => {
+      await ouvrirBrouillon();
+
+      await ecarter('loup');
+      const ecart = serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) });
+      // Sans confirmation, et la carte reste jusqu'à la réponse.
+      expect(document.querySelector('mat-dialog-container')).toBeNull();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune', 'four']);
+      ecart.flush(null);
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune', 'four']);
+      expect(afficher).toHaveBeenCalledTimes(1);
+      expect(afficher.mock.lastCall![0]).toBe('Paire « loup » écartée.');
+      expect(document.activeElement).toBe(boutonEcarter('lune'));
+
+      // Le focus était sur « Annuler » du Bandeau, qui a disparu.
+      boutonEcarter('lune')!.blur();
+      await annuler();
+      serveur.expectOne({ method: 'DELETE', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune', 'four']);
+      expect(document.activeElement).toBe(boutonEcarter('loup'));
+      expect(annonce()).toBe('Paire « loup » rétablie.');
+    });
+
+    it('Écarter la dernière carte : focus sur la précédente ; toutes écartées : message et titre focalisé', async () => {
+      await ouvrirBrouillon();
+      await ecarter('four');
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[2]) }).flush(null);
+      await stabiliser();
+      expect(document.activeElement).toBe(boutonEcarter('lune'));
+
+      for (const [mot, paire] of [
+        ['lune', paires[1]],
+        ['loup', paires[0]],
+      ] as const) {
+        await ecarter(mot);
+        serveur.expectOne({ method: 'PUT', url: urlEcart(paire) }).flush(null);
+        await stabiliser();
+      }
+      expect(cartes()).toEqual([]);
+      expect(texte(racine().querySelector('.verification__vide'))).toBe(
+        'Toutes les paires sont écartées.',
+      );
+      expect(document.activeElement).toBe(racine().querySelector('h2.verification__titre'));
+    });
+
+    it('Rechargement : une paire écartée ne s’affiche pas', async () => {
+      await ouvrirBrouillon((lu) => {
+        lu.paires[1] = { ...lu.paires[1], ecartee: true };
+      });
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'four']);
+      expect(annonce()).toBe('Vérification : 2 paires à vérifier.');
+    });
+
+    it('Échec du rétablissement : Bandeau d’erreur avec « Réessayer », la carte ne revient qu’après succès', async () => {
+      await ouvrirBrouillon();
+      await ecarter('loup');
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+
+      await annuler();
+      serveur
+        .expectOne({ method: 'DELETE', url: urlEcart(paires[0]) })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['erreur.interne']);
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune', 'four']);
+      bouton('Réessayer')!.click();
+      await stabiliser();
+      serveur.expectOne({ method: 'DELETE', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+
+      expect(bandeau()).toBeNull();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune', 'four']);
+    });
+
+    it('Échec de l’écart : la carte reste, Bandeau d’erreur ; un refus n’a pas de « Réessayer »', async () => {
+      await ouvrirBrouillon();
+      await ecarter('loup');
+      serveur
+        .expectOne({ method: 'PUT', url: urlEcart(paires[0]) })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune', 'four']);
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['importation.brouillon_clos']);
+      expect(bouton('Réessayer')).toBeUndefined();
+      expect(afficher).not.toHaveBeenCalled();
+    });
+
+    it('Carte changée pendant la requête : « Écarter » pendant une correction, la correction est appliquée, puis l’écart part', async () => {
+      await ouvrirBrouillon();
+      const loup = champ('loup');
+      loup.focus();
+      loup.value = 'loups';
+      loup.dispatchEvent(new Event('input'));
+      loup.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      const correction = serveur.expectOne({ method: 'PATCH', url: urlPaire(paires[0]) });
+
+      await ecarter('loup');
+      serveur.expectNone({ method: 'PUT', url: urlEcart(paires[0]) });
+      correction.flush({ ...paires[0], motPropose: 'loups' } satisfies ImportPaireDto);
+      await stabiliser();
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune', 'four']);
+      expect(afficher.mock.lastCall![0]).toBe('Paire « loups » écartée.');
+      expect(bandeau()).toBeNull();
+
+      await annuler();
+      serveur.expectOne({ method: 'DELETE', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loups', 'lune', 'four']);
+    });
+
+    it('Bandeau d’erreur d’une paire : écarter une autre paire ne l’efface pas', async () => {
+      await ouvrirBrouillon();
+      await ecarter('loup');
+      serveur
+        .expectOne({ method: 'PUT', url: urlEcart(paires[0]) })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(bouton('Réessayer')).toBeDefined();
+
+      await ecarter('four');
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[2]) }).flush(null);
+      await stabiliser();
+
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['erreur.interne']);
+      bouton('Réessayer')!.click();
+      await stabiliser();
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+      expect(bandeau()).toBeNull();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune']);
+    });
+
+    it('Focus ailleurs pendant l’écart : il n’est pas déplacé', async () => {
+      await ouvrirBrouillon();
+      await ecarter('loup');
+      const ecart = serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) });
+      const four = champ('four');
+      four.focus();
+      ecart.flush(null);
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune', 'four']);
+      expect(document.activeElement).toBe(four);
+    });
+
+    it('Deux rétablissements de la même paire : la région est vidée puis réécrite à chaque fois', async () => {
+      await ouvrirBrouillon();
+      const region = racine().querySelector('.importation__annonce')!;
+      // Valeurs successives du texte de la région, d'après les anciennes valeurs des mutations.
+      const anciennes: string[] = [];
+      const observateur = new MutationObserver((mutations) =>
+        mutations.forEach((mutation) => anciennes.push((mutation.oldValue ?? '').trim())),
+      );
+      observateur.observe(region, {
+        characterData: true,
+        characterDataOldValue: true,
+        subtree: true,
+      });
+      for (let fois = 0; fois < 2; fois++) {
+        await ecarter('loup');
+        serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) }).flush(null);
+        await stabiliser();
+        await annuler();
+        serveur.expectOne({ method: 'DELETE', url: urlEcart(paires[0]) }).flush(null);
+        await stabiliser();
+        expect(annonce()).toBe('Paire « loup » rétablie.');
+      }
+      observateur.disconnect();
+      // Vidée avant chaque écriture : le même message est passé deux fois par une région vide.
+      expect(
+        anciennes.filter((valeur, index) => valeur === '' && index > 0).length,
+      ).toBeGreaterThanOrEqual(2);
+      expect(anciennes).toContain('Paire « loup » rétablie.');
+    });
+
+    it('Page quittée pendant la requête : ni état ni message ensuite, aucun Bandeau « Annuler »', async () => {
+      await ouvrirBrouillon();
+      const lune = champ('lune');
+      lune.focus();
+      lune.value = 'lunes';
+      lune.dispatchEvent(new Event('input'));
+      lune.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      const correction = serveur.expectOne({ method: 'PATCH', url: urlPaire(paires[1]) });
+      await ecarter('loup');
+      const ecart = serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) });
+
+      await harnais.navigateByUrl('/ailleurs');
+      await stabiliser();
+      correction.flush(null, { status: 500, statusText: 'Erreur' });
+      ecart.flush(null);
+      await stabiliser();
+
+      expect(texte(harnais.routeNativeElement)).toBe('Ailleurs');
+      expect(afficher).not.toHaveBeenCalled();
+    });
+
+    it('Geste concurrent : double clic sur « Écarter », une seule requête', async () => {
+      await ouvrirBrouillon();
+      boutonEcarter('loup')!.click();
+      boutonEcarter('loup')!.click();
+      await stabiliser();
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+      expect(afficher).toHaveBeenCalledTimes(1);
+    });
   });
 });

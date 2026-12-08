@@ -13,6 +13,7 @@ const SERVICE_INDISPONIBLE = 'Le service ne répond pas comme prévu. Réessayez
 // Messages communs à plusieurs codes, écrits une seule fois.
 const ALBUM_DISPARU = "Cet album n'existe plus. Choisissez-en un autre.";
 const MOT_INVALIDE = 'Saisissez un mot de 1 à 100 caractères.';
+const SENS_NON_PROPOSE = "Ce sens n'est plus proposé pour ce mot. Choisissez-en un autre.";
 
 /** Statut `0` : la requête n'a pas atteint le serveur (réseau coupé, serveur arrêté). */
 export const MESSAGE_RESEAU =
@@ -51,7 +52,7 @@ export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'image.versement.reutilisee': 'Des collègues utilisent cette image.',
   'image.theme_introuvable': "Un de ces thèmes n'existe plus. Retirez-le, puis réessayez.",
   'image.module_introuvable': "Ce module n'existe plus. Choisissez-en un autre.",
-  'image.sens_invalide': "Ce sens n'est plus proposé pour ce mot. Choisissez-en un autre.",
+  'image.sens_invalide': SENS_NON_PROPOSE,
   'image.sens_non_modifiable':
     'Cette image est déjà utilisée dans une préparation : son sens ne peut plus changer. Pour un autre sens, ajoutez une nouvelle image.',
   'sens.libelle_invalide':
@@ -76,6 +77,9 @@ export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'arasaac.pictogramme_introuvable': "Ce pictogramme n'est plus disponible chez ARASAAC.",
   'importation.brouillon_clos':
     "Cet import est terminé : lancez un nouvel import pour déposer d'autres fichiers.",
+  'importation.mot_invalide': 'Le mot ne doit pas dépasser 100 caractères.',
+  'importation.mot_manquant': "Saisissez d'abord le mot de la paire, puis choisissez son sens.",
+  'importation.sens_invalide': SENS_NON_PROPOSE,
   'ressource.introuvable': "Cet élément n'existe plus. Rechargez la page.",
   'ressource.modifiee_entre_temps':
     "Cet élément vient d'être modifié par ailleurs. Rechargez la page, puis réessayez.",

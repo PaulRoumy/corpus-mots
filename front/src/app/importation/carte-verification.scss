@@ -37,19 +37,128 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-// Mot de vocabulaire en cursive (DESIGN.md › typography.word-cursive).
-.carte-verification__mot {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font: var(--cm-typo-word-cursive);
-  color: var(--mat-sys-primary);
+// Carte à problème (« mot manquant ») : `error-container`, avec un libellé et une icône, pas la couleur seule.
+.carte-verification--probleme {
+  border-color: var(--mat-sys-error);
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+
+  .carte-verification__fichier,
+  .carte-verification__etat {
+    color: var(--mat-sys-on-error-container);
+  }
 }
 
-// Sans Mot proposé : texte d'interface en italique, distinct du Mot par la forme et pas seulement par la couleur.
-.carte-verification__mot--absent {
-  font: var(--cm-typo-body);
-  font-style: italic;
+.carte-verification__probleme,
+.carte-verification__a-choisir {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  font: var(--cm-typo-label);
+}
+
+.carte-verification__alerte {
+  flex: none;
+  width: var(--cm-taille-icone-badge);
+  height: var(--cm-taille-icone-badge);
+}
+
+.carte-verification__champ {
+  width: 100%;
+}
+
+// Mot de vocabulaire en cursive (DESIGN.md › typography.word-cursive).
+.carte-verification__mot {
+  font: var(--cm-typo-word-cursive);
+  color: var(--mat-sys-primary);
+
+  &::placeholder {
+    font: var(--cm-typo-body);
+    font-style: italic;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.carte-verification__erreur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-error);
+}
+
+.carte-verification--probleme .carte-verification__erreur {
+  color: var(--mat-sys-on-error-container);
+}
+
+.carte-verification__detection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+}
+
+.carte-verification__etat,
+.carte-verification__sens {
+  margin: 0;
+  font: var(--cm-typo-body-sm);
   color: var(--mat-sys-on-surface-variant);
+}
+
+.carte-verification__sens {
+  color: var(--mat-sys-on-surface);
+}
+
+// Puces de Sens : bascules en pilule, comme dans le Panneau de détection ; la puce choisie porte une coche.
+.carte-verification__puces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-espace-2);
+}
+
+.carte-verification__puce {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  min-height: var(--cm-hauteur-badge);
+  padding: var(--cm-espace-1) var(--cm-espace-3);
+  border: var(--cm-epaisseur-separateur) solid var(--mat-sys-outline);
+  border-radius: var(--cm-arrondi-plein);
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--cm-typo-label);
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--cm-anneau-focus-epaisseur) solid var(--mat-sys-primary);
+    outline-offset: var(--cm-anneau-focus-decalage);
+  }
+
+  &[aria-disabled='true'] {
+    cursor: progress;
+  }
+}
+
+.carte-verification__puce--choisie {
+  border-color: var(--mat-sys-secondary-container);
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+.carte-verification__coche {
+  width: var(--cm-taille-icone-badge);
+  height: var(--cm-taille-icone-badge);
+}
+
+.carte-verification__pied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cm-espace-2);
+  margin-top: auto;
 }
 
 .carte-verification__fichier {

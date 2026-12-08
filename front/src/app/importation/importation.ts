@@ -20,13 +20,16 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api } from '../api/api';
 import { creerImport } from '../api/fn/imports-resource/creer-import';
 import { deposerFichierImport } from '../api/fn/imports-resource/deposer-fichier-import';
+import { ecarterPaireImport } from '../api/fn/imports-resource/ecarter-paire-import';
 import { lireImport } from '../api/fn/imports-resource/lire-import';
+import { retablirPaireImport } from '../api/fn/imports-resource/retablir-paire-import';
 import { ImportFichierDto } from '../api/models/import-fichier-dto';
 import { ImportPaireDto } from '../api/models/import-paire-dto';
+import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
 import { BandeauErreur } from '../commun/bandeau-erreur/bandeau-erreur';
 import { erreurPassagere, messageErreur } from '../commun/erreurs/message-erreur';
 import { Squelette } from '../commun/squelette/squelette';
-import { CarteVerification } from './carte-verification';
+import { CarteVerification, nomPaire } from './carte-verification';
 
 /** 20 Mo par fichier, comme Caddy et Quarkus : un fichier plus lourd n'est pas envoyé. */
 export const TAILLE_MAX_FICHIER_IMPORT = 20 * 1024 * 1024;
@@ -108,6 +111,13 @@ interface ErreurPage {
   readonly reessayable: boolean;
 }
 
+/** Échec d'un écart ou d'un rétablissement : « Réessayer » renvoie la même requête. */
+interface ErreurPaire extends ErreurPage {
+  /** Paire concernée : un geste sur une autre paire n'efface pas ce Bandeau. */
+  readonly paireId: string;
+  readonly reessayer: () => void;
+}
+
 /** Phrases des cartes de problème d'un fichier traité ou refusé (aucune pour un fichier sans souci). */
 function phrasesProbleme(ligne: LigneFichier): string[] {
   if (ligne.etat === 'refuse' && ligne.refus) {
@@ -138,8 +148,14 @@ let numeroLigne = 0;
  * créé et l'adresse devient `?brouillon=<id>` ; les fichiers partent un par un, dans l'ordre, chacun avec sa ligne
  * (en attente, extraction, nombre de paires, problème) et un compteur annoncé. Un fichier de plus de 20 Mo, ou qui
  * ferait dépasser 100 Mo à l'Import, n'est pas envoyé. L'extraction finie, l'écran de vérification : une carte de
- * problème par fichier qui en a, puis la grille des Cartes de vérification, en lecture. Rechargée, la page relit le
- * brouillon et affiche directement la vérification. Quittée, elle n'envoie plus rien et n'écrit plus rien.
+ * problème par fichier qui en a, puis la grille des Cartes de vérification. Rechargée, la page relit le brouillon et
+ * affiche directement la vérification. Quittée, elle n'envoie plus rien et n'écrit plus rien.
+ *
+ * Vérification (story 5.2) : la page garde les paires et remplace chacune par la réponse du back à une correction ou
+ * à un choix de Sens (fait par la carte). « Écarter » envoie `ecarterPaireImport`, sans confirmation : la carte quitte
+ * la grille et le Bandeau « Annuler » (8 s) propose `retablirPaireImport`, après quoi la carte revient à sa place. Les
+ * paires écartées ne s'affichent pas, au rechargement non plus. Un écart ou un rétablissement en échec s'affiche dans
+ * un Bandeau d'erreur, avec « Réessayer » pour une erreur passagère.
  */
 @Component({
   selector: 'app-importation',
@@ -170,6 +186,14 @@ let numeroLigne = 0;
           [reessayable]="affichee.reessayable"
           (reessayer)="reessayerPage()"
           (fermer)="fermerErreur()"
+        />
+      }
+      @if (erreurPaire(); as affichee) {
+        <app-bandeau-erreur
+          [message]="affichee.message"
+          [reessayable]="affichee.reessayable"
+          (reessayer)="reessayerPaire()"
+          (fermer)="erreurPaire.set(null)"
         />
       }
       @if (lectureEchouee()) {
@@ -264,7 +288,14 @@ let numeroLigne = 0;
       }
       @if (verification()) {
         <section class="verification" aria-labelledby="importation-verification-titre">
-          <h2 id="importation-verification-titre" class="verification__titre">Vérification</h2>
+          <h2
+            #titreVerification
+            id="importation-verification-titre"
+            class="verification__titre"
+            tabindex="-1"
+          >
+            Vérification
+          </h2>
           @if (cartesProbleme().length > 0) {
             <ul class="importation__problemes" aria-label="Fichiers à problème">
               @for (carte of cartesProbleme(); track carte.cle) {
@@ -281,17 +312,21 @@ let numeroLigne = 0;
             </ul>
           }
           @if (paires().length > 0 && brouillonId(); as id) {
-            <ul class="verification__grille" aria-label="Paires extraites">
+            <ul #grille class="verification__grille" aria-label="Paires extraites">
               @for (element of paires(); track element.paire.id) {
-                <li>
+                <li [attr.data-paire]="element.paire.id">
                   <app-carte-verification
                     [brouillonId]="id"
                     [paire]="element.paire"
                     [nomFichier]="element.nomFichier"
+                    (modifiee)="remplacerPaire($event)"
+                    (ecarter)="ecarter(element.paire.id)"
                   />
                 </li>
               }
             </ul>
+          } @else if (pairesEcartees()) {
+            <p class="verification__vide">Toutes les paires sont écartées.</p>
           } @else {
             <p class="verification__vide">Aucune paire image + mot extraite.</p>
           }
@@ -308,7 +343,11 @@ export class Importation {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly injecteur = inject(Injector);
+  private readonly destruction = inject(DestroyRef);
+  private readonly bandeauAnnuler = inject(BandeauAnnuler);
   private readonly titre = viewChild.required<ElementRef<HTMLElement>>('titre');
+  private readonly titreVerification = viewChild<ElementRef<HTMLElement>>('titreVerification');
+  private readonly grille = viewChild<ElementRef<HTMLElement>>('grille');
 
   protected readonly extensions = EXTENSIONS_IMPORT;
 
@@ -319,6 +358,8 @@ export class Importation {
   protected readonly verification = signal(false);
   protected readonly chargement = signal(false);
   protected readonly erreur = signal<ErreurPage | null>(null);
+  /** Échec d'un écart ou d'un rétablissement de paire. */
+  protected readonly erreurPaire = signal<ErreurPaire | null>(null);
   /** Vrai si la lecture du brouillon a échoué : « Nouvel import » est proposé. */
   protected readonly lectureEchouee = signal(false);
   protected readonly survol = signal(false);
@@ -364,15 +405,21 @@ export class Importation {
     ),
   );
 
-  /** Paires dans l'ordre de dépôt des fichiers, puis dans l'ordre du document. */
+  /** Paires non écartées, dans l'ordre de dépôt des fichiers, puis dans l'ordre du document. */
   protected readonly paires = computed<readonly PaireAffichee[]>(() =>
     this.lignesOrdonnees().flatMap((ligne) =>
       ligne.etat === 'traite' && ligne.resultat
         ? [...ligne.resultat.paires]
+            .filter((paire) => !paire.ecartee)
             .sort((a, b) => a.ordre - b.ordre)
             .map((paire) => ({ paire, nomFichier: ligne.nom }))
         : [],
     ),
+  );
+
+  /** Vrai si au moins une paire du brouillon est écartée. */
+  protected readonly pairesEcartees = computed(() =>
+    this.lignes().some((ligne) => ligne.resultat?.paires.some((paire) => paire.ecartee)),
   );
 
   /** Incrémenté à chaque changement de brouillon et à la sortie de la page : une suite dépassée n'écrit plus rien. */
@@ -383,6 +430,8 @@ export class Importation {
   private fileEnCours = false;
   /** Octets déjà acceptés pour l'Import (envoyés ou en attente), pour le plafond de 100 Mo. */
   private octetsAcceptes = 0;
+  /** Paires dont l'écart ou le rétablissement est en cours : un double clic n'envoie qu'une requête. */
+  private readonly gestesEnCours = new Set<string>();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.generation++);
@@ -614,6 +663,8 @@ export class Importation {
     this.lignes.set([]);
     this.verification.set(false);
     this.erreur.set(null);
+    this.erreurPaire.set(null);
+    this.gestesEnCours.clear();
     this.lectureEchouee.set(false);
     this.survol.set(false);
     this.annonce.set('');
@@ -658,6 +709,201 @@ export class Importation {
         this.chargement.set(false);
       }
     }
+  }
+
+  /** Réponse du back à une correction ou à un choix de Sens : remplace la paire de même identifiant. */
+  protected remplacerPaire(paire: ImportPaireDto): void {
+    this.modifierPaire(paire.id, () => paire);
+  }
+
+  /**
+   * « Écarter » : sans confirmation. Après succès, la carte quitte la grille, le focus passe au « Écarter » de la carte
+   * suivante (sinon de la précédente, sinon au titre de la vérification), et le Bandeau « Annuler » propose de rétablir.
+   * La paire est nommée d'après son état courant.
+   */
+  protected async ecarter(paireId: string): Promise<void> {
+    const id = this.brouillonId();
+    if (id === null || this.gestesEnCours.has(paireId)) {
+      return;
+    }
+    const generation = this.generation;
+    this.gestesEnCours.add(paireId);
+    this.effacerErreurPaire(paireId);
+    try {
+      await this.api.invoke(ecarterPaireImport, { id, paireId });
+      if (generation !== this.generation) {
+        return;
+      }
+      const position = this.paires().findIndex((element) => element.paire.id === paireId);
+      const focusDansCarte = this.carte(paireId)?.contains(document.activeElement) ?? false;
+      this.modifierPaire(paireId, (actuelle) => ({ ...actuelle, ecartee: true }));
+      this.focaliserApresEcart(position, focusDansCarte);
+      this.bandeauAnnuler.afficher(
+        `Paire ${this.nomPaireCourante(paireId)} écartée.`,
+        () => void this.retablir(paireId, generation),
+        this.destruction,
+      );
+    } catch (erreur) {
+      if (generation === this.generation) {
+        this.erreurPaire.set({
+          paireId,
+          message: messageErreur(erreur),
+          reessayable: erreurPassagere(erreur),
+          reessayer: () => void this.ecarter(paireId),
+        });
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.gestesEnCours.delete(paireId);
+      }
+    }
+  }
+
+  /** « Annuler » du Bandeau : rétablit la paire ; sa carte ne revient à sa place qu'après succès. */
+  private async retablir(paireId: string, generation: number): Promise<void> {
+    const id = this.brouillonId();
+    if (id === null || generation !== this.generation || this.gestesEnCours.has(paireId)) {
+      return;
+    }
+    this.gestesEnCours.add(paireId);
+    this.effacerErreurPaire(paireId);
+    try {
+      await this.api.invoke(retablirPaireImport, { id, paireId });
+      if (generation !== this.generation) {
+        return;
+      }
+      this.modifierPaire(paireId, (actuelle) => ({ ...actuelle, ecartee: false }));
+      this.annoncer(`Paire ${this.nomPaireCourante(paireId)} rétablie.`, generation);
+      afterNextRender(
+        () => {
+          if (this.focusLibre()) {
+            this.boutonEcarter(paireId)?.focus();
+          }
+        },
+        { injector: this.injecteur },
+      );
+    } catch (erreur) {
+      if (generation === this.generation) {
+        this.erreurPaire.set({
+          paireId,
+          message: messageErreur(erreur),
+          reessayable: erreurPassagere(erreur),
+          reessayer: () => void this.retablir(paireId, generation),
+        });
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.gestesEnCours.delete(paireId);
+      }
+    }
+  }
+
+  /** « Réessayer » du Bandeau d'erreur d'une paire : renvoie l'écart ou le rétablissement, une fois. */
+  protected reessayerPaire(): void {
+    const reessai = this.erreurPaire()?.reessayer;
+    this.erreurPaire.set(null);
+    reessai?.();
+  }
+
+  /** Efface le Bandeau d'erreur s'il concerne cette paire ; celui d'une autre paire reste. */
+  private effacerErreurPaire(paireId: string): void {
+    if (this.erreurPaire()?.paireId === paireId) {
+      this.erreurPaire.set(null);
+    }
+  }
+
+  /**
+   * Vide la région `aria-live`, puis l'écrit après le rendu : un même message (deuxième rétablissement de la même
+   * paire) est annoncé de nouveau.
+   */
+  private annoncer(message: string, generation: number): void {
+    this.annonce.set('');
+    afterNextRender(
+      () => {
+        if (generation === this.generation) {
+          this.annonce.set(message);
+        }
+      },
+      { injector: this.injecteur },
+    );
+  }
+
+  /** Vrai si l'enseignante n'a pas mis le focus ailleurs : il est absent, sur `body` ou dans le Bandeau « Annuler ». */
+  private focusLibre(): boolean {
+    const actif = document.activeElement;
+    return (
+      actif === null ||
+      actif === document.body ||
+      actif.closest('.mat-mdc-snack-bar-container, mat-snack-bar-container') !== null
+    );
+  }
+
+  /**
+   * Après un écart, le « Écarter » de la carte venue à `position`, sinon de la précédente, sinon le titre ; seulement si
+   * le focus était dans la carte retirée ou n'est nulle part (l'enseignante est peut-être passée à autre chose).
+   */
+  private focaliserApresEcart(position: number, focusDansCarte: boolean): void {
+    afterNextRender(
+      () => {
+        if (!focusDansCarte && !this.focusLibre()) {
+          return;
+        }
+        const boutons = [
+          ...(this.grille()?.nativeElement.querySelectorAll<HTMLElement>(
+            '.carte-verification__ecarter',
+          ) ?? []),
+        ];
+        const cible = boutons[Math.min(position, boutons.length - 1)];
+        (cible ?? this.titreVerification()?.nativeElement)?.focus();
+      },
+      { injector: this.injecteur },
+    );
+  }
+
+  /** « « loup » » d'après l'état courant de la paire (corrections comprises), ou « sans mot ». */
+  private nomPaireCourante(paireId: string): string {
+    for (const ligne of this.lignes()) {
+      const paire = ligne.resultat?.paires.find((autre) => autre.id === paireId);
+      if (paire) {
+        return nomPaire(paire);
+      }
+    }
+    return 'sans mot';
+  }
+
+  private carte(paireId: string): HTMLElement | null {
+    return (
+      this.grille()?.nativeElement.querySelector<HTMLElement>(`[data-paire="${paireId}"]`) ?? null
+    );
+  }
+
+  private boutonEcarter(paireId: string): HTMLElement | null {
+    return (
+      this.grille()?.nativeElement.querySelector<HTMLElement>(
+        `[data-paire="${paireId}"] .carte-verification__ecarter`,
+      ) ?? null
+    );
+  }
+
+  private modifierPaire(
+    paireId: string,
+    modifier: (paire: ImportPaireDto) => ImportPaireDto,
+  ): void {
+    this.lignes.update((lignes) =>
+      lignes.map((ligne) =>
+        ligne.resultat?.paires.some((paire) => paire.id === paireId)
+          ? {
+              ...ligne,
+              resultat: {
+                ...ligne.resultat,
+                paires: ligne.resultat.paires.map((paire) =>
+                  paire.id === paireId ? modifier(paire) : paire,
+                ),
+              },
+            }
+          : ligne,
+      ),
+    );
   }
 
   private modifierLigne(cle: number, modification: Partial<LigneFichier>): void {

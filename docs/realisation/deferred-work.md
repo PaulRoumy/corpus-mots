@@ -415,9 +415,16 @@
 - source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
   summary: Story 5.2 partie 2 (front) : Carte de vérification modifiable — Mot corrigé sur place, enregistré à la sortie du champ (`corrigerPaireImport`) ; « existe déjà » ou « nouveau mot » et Sens proposés (`detection`) ; « Sens à choisir » avec puces de Sens et Création de Sens dépliée sur place (`choisirSensPaireImport`) ; carte « mot manquant » en `error-container` ; « Écarter » sans confirmation avec Bandeau « Annuler » de 8 s (`ecarterPaireImport`, `retablirPaireImport`), paires écartées masquées au rechargement ; badge de type (`typeImage`, « inconnu »).
   evidence: Découpage de la story 5.2 décidé par Paul le 2026-12-08 (a).
+  status: fait (`docs/realisation/spec-5-2-2-verifier-les-paires-cote-front.md`).
 - source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
   summary: Validation (5.4) : refuser une paire dont le Mot extrait dépasse 100 caractères une fois normalisé (texte extrait jusqu'à 200), et le signaler sur la carte (mot à corriger) ; appliquer aussi la règle du Sens unique, calculée à la lecture et non enregistrée dans `sens_id`.
   evidence: Revue de la story 5.2 partie 1 (BH-2, ECH-1, ECH-2), 2026-12-08 ; aujourd'hui seule une correction est refusée (`importation.mot_invalide`).
 - source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
   summary: `DetectionMots.detecterFormes` fait une requête par forme (`parCle`) et charge tous les Sens et Images des Mots détectés, à chaque lecture ou écriture d'un brouillon ; passer à une requête `forme_cle in (…)` si un brouillon de centaines de paires devient lent.
   evidence: Revue de la story 5.2 partie 1 (BH-5), 2026-12-08 ; acceptable pour quelques dizaines de paires.
+- source_spec: `docs/realisation/spec-5-2-2-verifier-les-paires-cote-front.md`
+  summary: Vérification manuelle de la story 5.2 partie 2 : sur un vrai Import dans l'application lancée, corriger un Mot, choisir un Sens, créer un Sens, écarter une paire puis l'annuler, et relire le brouillon.
+  evidence: Implémentation du 2026-12-08 : tests Vitest et build verts, mais aucun parcours connecté (Keycloak) n'a été mené par l'agent. Renvoyé à la démo de fin de l'Epic 5.
+- source_spec: `docs/realisation/spec-5-2-2-verifier-les-paires-cote-front.md`
+  summary: Carte de vérification : pour un Mot à un seul Sens, une fois un « Nouveau sens » choisi, rien ne permet de revenir au Sens existant (les puces ne s'affichent qu'à partir de deux Sens) ; afficher la puce du Sens unique quand un nouveau Sens est choisi.
+  evidence: Revue de la story 5.2 partie 2 (BH-11), 2026-12-08.

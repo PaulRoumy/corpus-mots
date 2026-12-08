@@ -1,34 +1,109 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   inject,
+  Injector,
   input,
   linkedSignal,
+  output,
+  signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { Api } from '../api/api';
+import { choisirSensPaireImport } from '../api/fn/imports-resource/choisir-sens-paire-import';
+import { corrigerPaireImport } from '../api/fn/imports-resource/corriger-paire-import';
 import { fichierPaireImport } from '../api/fn/imports-resource/fichier-paire-import';
+import { ImportChoixSensDto } from '../api/models/import-choix-sens-dto';
 import { ImportPaireDto } from '../api/models/import-paire-dto';
+import { ImportSensDetecteDto } from '../api/models/import-sens-detecte-dto';
+import { BadgeTypeImage } from '../commun/badge-type-image/badge-type-image';
+import { CreationSens, NouveauSens } from '../commun/creation-sens/creation-sens';
+import { erreurPassagere, messageErreur } from '../commun/erreurs/message-erreur';
 import { ChargementImage, ImageSecurisee } from '../commun/image-securisee/image-securisee';
+import { LONGUEUR_MAX_SAISIE } from '../preparations/longueurs-mot';
 
 let numeroCarte = 0;
 
-/** Mot proposé vide : texte affiché en italique à sa place. */
+/** Mot proposé vide : texte d'aide du champ « Mot ». */
 export const AUCUN_MOT_PROPOSE = 'Aucun mot proposé';
 
+/** Libellé d'une carte dont le Mot manque (DESIGN.md › carte-verification-import). */
+export const MOT_MANQUANT = 'mot manquant';
+
 /**
- * Carte de vérification d'Import (story 5.1, DESIGN.md › carte-verification-import), en lecture : miniature de la paire
- * (servie par le client généré, `taille: 'miniature'`), Mot proposé en cursive, ou « Aucun mot proposé » en italique,
- * et nom du fichier d'origine. La correction du Mot, la détection et la sélection viendront avec les stories 5.2 et 5.3.
+ * Libellé d'un Sens : libellé, puis catégorie entre parenthèses si le Sens en a une (« chute (nom) », « méchant » ; le
+ * Sens par défaut, sans catégorie, donne « à compléter »). Exactement la règle de `libellePuceSens` du Panneau de
+ * détection, recopiée ici pour ne pas charger la Préparation dans le morceau différé de l'Import.
+ */
+export function libelleSensImport(sens: {
+  readonly libelle: string;
+  readonly categorie?: string;
+}): string {
+  return sens.categorie ? `${sens.libelle} (${sens.categorie})` : sens.libelle;
+}
+
+/** « « loup » », ou « sans mot » : la paire dans les noms accessibles et les messages. */
+export function nomPaire(paire: ImportPaireDto): string {
+  return paire.motPropose ? `« ${paire.motPropose} »` : 'sans mot';
+}
+
+interface ErreurCarte {
+  readonly message: string;
+  /** Renvoie la même requête, une fois ; absent pour un refus du back. */
+  readonly reessayer?: () => void;
+}
+
+/**
+ * Carte de vérification d'Import (stories 5.1 et 5.2 ; DESIGN.md › carte-verification-import, UX-DR-32) : miniature de
+ * la paire (client généré, `taille: 'miniature'`), champ « Mot », détection, Sens, Badge de type, fichier d'origine et
+ * « Écarter ».
+ *
+ * Le Mot se corrige dans le champ : quitter le champ, ou Entrée, envoie `corrigerPaireImport` si la valeur a changé
+ * (rien pendant la frappe) ; Échap rétablit la dernière valeur enregistrée. Sous le champ, la détection rendue par le
+ * back (jamais filtrée ici) : « existe déjà » ou « nouveau mot », le Sens choisi (« Sens : … » ou « Nouveau sens : … »),
+ * « Sens à choisir », une puce par Sens pour un Mot à plusieurs Sens (`choisirSensPaireImport` avec `sensId`) et la
+ * Création de Sens dépliée sur place (`nouveauSens`). Une paire sans Mot est une carte à problème (`error-container`,
+ * « mot manquant »), sans détection ni Sens.
+ *
+ * Chaque réponse est émise par `modifiee`, et la page remplace la paire. Les requêtes d'une carte partent une à une :
+ * une correction demandée pendant une requête attend (seule la dernière valeur est gardée) et part après ; puces et
+ * Création de Sens restent désactivées pendant toute requête. À la réponse, le champ ne prend le Mot renvoyé que s'il
+ * contient encore la valeur envoyée ; Échap pendant un envoi remet la valeur en cours d'envoi et abandonne l'attente.
+ * Rien n'est écrit ni émis une fois la carte détruite (page quittée). Un échec s'annonce sous la carte
+ * (`role="alert"`) ; une erreur passagère propose « Réessayer », seul moyen de renvoyer la valeur en échec (quitter le
+ * champ ne la renvoie pas), et une nouvelle frappe remplace la tentative.
+ *
+ * « Écarter » émet `ecarter` une fois la requête en cours (et la correction en attente) terminée : la page écarte la
+ * paire, sans confirmation, avec un Bandeau « Annuler ».
  */
 @Component({
   selector: 'app-carte-verification',
-  imports: [ImageSecurisee, MatIconModule],
+  imports: [
+    BadgeTypeImage,
+    CreationSens,
+    ImageSecurisee,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './carte-verification.scss',
   template: `
-    <article class="carte-verification" [attr.aria-labelledby]="idMot">
+    <article
+      class="carte-verification"
+      [class.carte-verification--probleme]="paire().motManquant"
+      [attr.aria-labelledby]="idNom"
+    >
+      <span [id]="idNom" class="cm-visuellement-masque">{{ nomCarte() }}</span>
       <span class="carte-verification__photo">
         @if (echec()) {
           <mat-icon class="carte-verification__repli" svgIcon="image" aria-hidden="true" />
@@ -42,13 +117,104 @@ export const AUCUN_MOT_PROPOSE = 'Aucun mot proposé';
           />
         }
       </span>
-      @if (paire().motPropose) {
-        <p class="carte-verification__mot" [id]="idMot">{{ paire().motPropose }}</p>
-      } @else {
-        <p class="carte-verification__mot carte-verification__mot--absent" [id]="idMot">
-          {{ aucunMot }}
+      @if (paire().motManquant) {
+        <p class="carte-verification__probleme">
+          <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
+          {{ motManquant }}
         </p>
       }
+      <mat-form-field class="carte-verification__champ" subscriptSizing="dynamic">
+        <mat-label>Mot</mat-label>
+        <input
+          matInput
+          class="carte-verification__mot"
+          type="text"
+          autocomplete="off"
+          [attr.aria-label]="nomChamp()"
+          [maxLength]="longueurMax"
+          [placeholder]="aucunMot"
+          [value]="saisie()"
+          (input)="taper($event)"
+          (blur)="enregistrer()"
+          (keydown.enter)="entree($event)"
+          (keydown.escape)="echap($event)"
+        />
+      </mat-form-field>
+      @if (erreur(); as affichee) {
+        <p class="carte-verification__erreur" role="alert">
+          {{ affichee.message }}
+          @if (affichee.reessayer) {
+            <button
+              matButton
+              class="carte-verification__reessayer"
+              type="button"
+              [attr.aria-label]="'Réessayer pour la paire ' + nomPaire()"
+              (click)="reessayer()"
+            >
+              Réessayer
+            </button>
+          }
+        </p>
+      }
+      @if (!paire().motManquant && paire().detection; as detection) {
+        <div class="carte-verification__detection" role="group" [attr.aria-label]="nomSens()">
+          <p class="carte-verification__etat">
+            {{ detection.motId ? 'existe déjà' : 'nouveau mot' }}
+          </p>
+          @if (libelleSensChoisi(); as libelle) {
+            <p class="carte-verification__sens">{{ libelle }}</p>
+          }
+          @if (paire().sensAChoisir) {
+            <p class="carte-verification__a-choisir">
+              <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
+              Sens à choisir
+            </p>
+          }
+          @if (detection.sens.length > 1) {
+            <div class="carte-verification__puces">
+              @for (sens of detection.sens; track sens.id) {
+                <button
+                  type="button"
+                  class="carte-verification__puce"
+                  [class.carte-verification__puce--choisie]="estChoisi(sens)"
+                  [attr.aria-pressed]="estChoisi(sens)"
+                  [attr.aria-disabled]="enCours()"
+                  (click)="choisirSens(sens)"
+                >
+                  @if (estChoisi(sens)) {
+                    <mat-icon
+                      class="carte-verification__coche"
+                      svgIcon="coche"
+                      aria-hidden="true"
+                    />
+                  }
+                  {{ libelleSens(sens)
+                  }}<span class="cm-visuellement-masque">, sens de {{ nomPaire() }}</span>
+                </button>
+              }
+            </div>
+          }
+          <app-creation-sens
+            class="carte-verification__creation-sens"
+            [categorieInitiale]="categorieInitiale()"
+            [desactive]="enCours()"
+            [envoyer]="envoyerNouveauSens"
+            (creee)="focaliserNouveauSens()"
+          />
+        </div>
+      }
+      <div class="carte-verification__pied">
+        <app-badge-type-image [type]="typeImage()" />
+        <button
+          matButton
+          class="carte-verification__ecarter"
+          type="button"
+          [attr.aria-label]="'Écarter la paire ' + nomPaire()"
+          (click)="demanderEcart()"
+        >
+          Écarter
+        </button>
+      </div>
       <p class="carte-verification__fichier">
         <span class="cm-visuellement-masque">Fichier d'origine : </span>{{ nomFichier() }}
       </p>
@@ -62,12 +228,83 @@ export class CarteVerification {
   /** Nom du fichier d'où la paire a été extraite. */
   readonly nomFichier = input.required<string>();
 
+  /** Paire renvoyée par le back après une correction ou un choix de Sens : la page remplace l'ancienne. */
+  readonly modifiee = output<ImportPaireDto>();
+  /** « Écarter » : la page écarte la paire. */
+  readonly ecarter = output<void>();
+
   private readonly api = inject(Api);
+  private readonly injecteur = inject(Injector);
   private readonly paireId = computed(() => this.paire().id);
+  protected readonly creationSens = viewChild(CreationSens);
 
   protected readonly aucunMot = AUCUN_MOT_PROPOSE;
-  /** Identifiant du Mot proposé, nom accessible de la carte ; unique dans la page. */
-  protected readonly idMot = `carte-verification-mot-${++numeroCarte}`;
+  protected readonly motManquant = MOT_MANQUANT;
+  protected readonly longueurMax = LONGUEUR_MAX_SAISIE;
+  protected readonly libelleSens = libelleSensImport;
+  /** Identifiant du nom accessible de la carte ; unique dans la page. */
+  protected readonly idNom = `carte-verification-nom-${++numeroCarte}`;
+
+  /** Valeur du champ « Mot » ; revient au Mot enregistré quand la carte change de paire. */
+  protected readonly saisie = linkedSignal({
+    source: this.paireId,
+    // Hors suivi : une réponse du back ne remplace pas la saisie (voir `corriger`), seul un changement de paire le fait.
+    computation: () => untracked(() => this.paire().motPropose),
+  });
+  protected readonly erreur = signal<ErreurCarte | null>(null);
+  /** Vrai pendant une requête : puces et Création de Sens attendent la réponse. */
+  protected readonly enCours = signal(false);
+
+  /** Mot de la correction en cours d'envoi, s'il y en a une. */
+  private correctionEnVol: string | null = null;
+  /** Correction demandée pendant une requête : part à la fin de celle-ci. */
+  private correctionEnAttente: string | null = null;
+  /** Mot de la dernière correction en échec : quitter le champ ne le renvoie pas, seul « Réessayer » le fait. */
+  private valeurEnEchec: string | null = null;
+  /** « Écarter » cliqué pendant une requête : émis à la fin de celle-ci. */
+  private ecartEnAttente = false;
+  private detruite = false;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => (this.detruite = true));
+  }
+
+  protected readonly nomPaire = computed(() => nomPaire(this.paire()));
+  /** Type de l'Image à créer, « inconnu » par défaut. */
+  protected readonly typeImage = computed(() => this.paire().typeImage || 'inconnu');
+  /** Nom de la carte : le Mot enregistré, ou « mot manquant ». */
+  protected readonly nomCarte = computed(() => this.paire().motPropose || MOT_MANQUANT);
+  protected readonly nomChamp = computed(() =>
+    this.paire().motPropose ? `Mot « ${this.paire().motPropose} »` : 'Mot, aucun mot proposé',
+  );
+  protected readonly nomSens = computed(() => `Sens de ${this.nomPaire()}`);
+
+  /** « Sens : animal (nom) », « Nouveau sens : animal (nom) », ou `null` sans Sens choisi. */
+  protected readonly libelleSensChoisi = computed(() => {
+    const paire = this.paire();
+    const choisi = paire.sensChoisi;
+    if (choisi?.nouveauSens) {
+      const nouveau = choisi.nouveauSens;
+      return `Nouveau sens : ${libelleSensImport(nouveau)}`;
+    }
+    const sens = paire.detection?.sens.find((autre) => autre.id === choisi?.sensId);
+    return sens ? `Sens : ${libelleSensImport(sens)}` : null;
+  });
+
+  /** Catégorie préremplie de la Création de Sens : celle du Sens choisi, sinon du premier Sens qui en a une. */
+  protected readonly categorieInitiale = computed(() => {
+    const paire = this.paire();
+    const choisi = paire.sensChoisi;
+    if (choisi?.nouveauSens) {
+      return choisi.nouveauSens.categorie;
+    }
+    const sens = paire.detection?.sens ?? [];
+    return (
+      sens.find((autre) => autre.id === choisi?.sensId)?.categorie ??
+      sens.find((autre) => autre.categorie)?.categorie ??
+      null
+    );
+  });
 
   /** Chargement de la miniature, d'identité stable tant que la paire ne change pas. */
   protected readonly charger = computed<ChargementImage>(() => {
@@ -81,4 +318,190 @@ export class CarteVerification {
   protected readonly alternative = computed(() =>
     this.paire().motPropose ? `Image de « ${this.paire().motPropose} »` : 'Image sans mot proposé',
   );
+
+  /** Création de Sens : choisit le nouveau Sens ; rejette en échec, que la Création de Sens affiche. */
+  protected readonly envoyerNouveauSens = (sens: NouveauSens): Promise<void> =>
+    this.envoyerSens({ nouveauSens: { libelle: sens.libelle, categorie: sens.categorie } }, true);
+
+  /** Sens créé : le formulaire replié, « Nouveau sens » reprend le focus. */
+  protected focaliserNouveauSens(): void {
+    afterNextRender(() => this.creationSens()?.focus(), { injector: this.injecteur });
+  }
+
+  protected estChoisi(sens: ImportSensDetecteDto): boolean {
+    return this.paire().sensChoisi?.sensId === sens.id;
+  }
+
+  /** Une frappe remplace la tentative échouée : son message et son « Réessayer » disparaissent. */
+  protected taper(evenement: Event): void {
+    this.saisie.set((evenement.target as HTMLInputElement).value);
+    this.erreur.set(null);
+    this.valeurEnEchec = null;
+  }
+
+  protected entree(evenement: Event): void {
+    evenement.preventDefault();
+    this.enregistrer();
+  }
+
+  /**
+   * Échap : rétablit la dernière valeur enregistrée, ou celle en cours d'envoi, et abandonne la correction en attente ;
+   * sans appel.
+   */
+  protected echap(evenement: Event): void {
+    evenement.preventDefault();
+    this.correctionEnAttente = null;
+    this.saisie.set(this.correctionEnVol ?? this.paire().motPropose);
+    this.erreur.set(null);
+    this.valeurEnEchec = null;
+  }
+
+  /**
+   * Sortie du champ ou Entrée : envoie la correction si la valeur diffère du Mot enregistré (ou en cours d'envoi) ;
+   * pendant une requête, la met en attente. La valeur en échec ne repart que par « Réessayer ».
+   */
+  protected enregistrer(): void {
+    const valeur = this.saisie();
+    if (valeur === this.valeurEnEchec) {
+      return;
+    }
+    if (this.enCours()) {
+      this.correctionEnAttente =
+        valeur === (this.correctionEnVol ?? this.paire().motPropose) ? null : valeur;
+      return;
+    }
+    if (valeur !== this.paire().motPropose) {
+      void this.corriger(valeur);
+    }
+  }
+
+  protected reessayer(): void {
+    const reessai = this.erreur()?.reessayer;
+    this.erreur.set(null);
+    this.valeurEnEchec = null;
+    reessai?.();
+  }
+
+  protected choisirSens(sens: ImportSensDetecteDto): void {
+    if (this.enCours() || this.estChoisi(sens)) {
+      return;
+    }
+    void this.envoyerSens({ sensId: sens.id }, false).catch(() => undefined);
+  }
+
+  /** « Écarter » : émis tout de suite, ou à la fin de la requête en cours (le clic n'est pas perdu). */
+  protected demanderEcart(): void {
+    if (this.enCours()) {
+      this.ecartEnAttente = true;
+    } else {
+      this.ecarter.emit();
+    }
+  }
+
+  private async corriger(valeur: string): Promise<void> {
+    if (this.enCours()) {
+      this.correctionEnAttente = valeur;
+      return;
+    }
+    this.correctionEnVol = valeur;
+    this.enCours.set(true);
+    this.erreur.set(null);
+    this.valeurEnEchec = null;
+    let motEnregistre = this.paire().motPropose;
+    try {
+      const paire = await this.api.invoke(corrigerPaireImport, {
+        id: this.brouillonId(),
+        paireId: this.paireId(),
+        body: { motPropose: valeur },
+      });
+      if (this.detruite) {
+        return;
+      }
+      // Le Mot change : un formulaire de Création de Sens déplié pour l'ancien Mot se replie.
+      if (paire.detection?.forme !== this.paire().detection?.forme) {
+        this.creationSens()?.reinitialiser();
+      }
+      // Une frappe faite pendant l'envoi reste dans le champ.
+      if (this.saisie() === valeur) {
+        this.saisie.set(paire.motPropose);
+      }
+      motEnregistre = paire.motPropose;
+      this.modifiee.emit(paire);
+    } catch (erreur) {
+      if (this.detruite) {
+        return;
+      }
+      // Une correction plus récente attend : c'est elle qui compte.
+      if (this.correctionEnAttente === null) {
+        // La valeur saisie reste dans le champ.
+        this.valeurEnEchec = valeur;
+        this.erreur.set({
+          message: messageErreur(erreur),
+          reessayer: erreurPassagere(erreur) ? () => void this.corriger(valeur) : undefined,
+        });
+      }
+    } finally {
+      if (!this.detruite) {
+        this.terminer(motEnregistre);
+      }
+    }
+  }
+
+  /**
+   * Choix d'un Sens existant ou nouveau. Pour la Création de Sens (`rejeter`), tout échec est renvoyé tel quel et
+   * affiché par elle ; pour une puce, il s'affiche sous la carte.
+   */
+  private async envoyerSens(body: ImportChoixSensDto, rejeter: boolean): Promise<void> {
+    if (this.enCours()) {
+      // Création de Sens désactivée pendant une requête : ce cas ne se produit pas, mais il ne passe pas pour un succès.
+      if (rejeter) {
+        throw new Error('Une requête de la carte est déjà en cours.');
+      }
+      return;
+    }
+    this.enCours.set(true);
+    this.erreur.set(null);
+    let motEnregistre = this.paire().motPropose;
+    try {
+      const paire = await this.api.invoke(choisirSensPaireImport, {
+        id: this.brouillonId(),
+        paireId: this.paireId(),
+        body,
+      });
+      if (!this.detruite) {
+        motEnregistre = paire.motPropose;
+        this.modifiee.emit(paire);
+      }
+    } catch (erreur) {
+      if (rejeter) {
+        throw erreur;
+      }
+      if (!this.detruite) {
+        this.erreur.set({
+          message: messageErreur(erreur),
+          reessayer: erreurPassagere(erreur) ? () => void this.envoyerSens(body, false) : undefined,
+        });
+      }
+    } finally {
+      if (!this.detruite) {
+        this.terminer(motEnregistre);
+      }
+    }
+  }
+
+  /** Fin d'une requête : la correction en attente part, sinon l'écart demandé est émis. */
+  private terminer(motEnregistre: string): void {
+    this.correctionEnVol = null;
+    this.enCours.set(false);
+    const attente = this.correctionEnAttente;
+    this.correctionEnAttente = null;
+    if (attente !== null && attente !== motEnregistre) {
+      void this.corriger(attente);
+      return;
+    }
+    if (this.ecartEnAttente) {
+      this.ecartEnAttente = false;
+      this.ecarter.emit();
+    }
+  }
 }
