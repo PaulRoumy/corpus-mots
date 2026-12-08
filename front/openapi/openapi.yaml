@@ -1179,6 +1179,28 @@ components:
           items:
             $ref: "#/components/schemas/ImportFichierDto"
           description: "Fichiers déposés, dans l'ordre de dépôt"
+    ImportChoixSensDto:
+      type: object
+      properties:
+        sensId:
+          description: Sens visible du Mot de la paire ; absent si nouveauSens est
+            donné
+          type: string
+          $ref: "#/components/schemas/UUID"
+        nouveauSens:
+          description: "Nouveau Sens, créé seulement à la validation ; absent si sensId\
+            \ est donné"
+          type: object
+          $ref: "#/components/schemas/ImportNouveauSensDto"
+    ImportCorrectionPaireDto:
+      type: object
+      required:
+      - motPropose
+      properties:
+        motPropose:
+          type: string
+          description: "Mot corrigé : espaces réduites et rogné ; 100 caractères au\
+            \ plus une fois normalisé ; vide accepté (mot manquant)"
     ImportDepotDto:
       type: object
       required:
@@ -1189,6 +1211,26 @@ components:
           format: binary
           description: "Fichier .docx ou .pptx, 20 Mo au plus ; son nom, extension\
             \ comprise, est gardé"
+    ImportDetectionDto:
+      type: object
+      required:
+      - forme
+      - sens
+      properties:
+        forme:
+          type: string
+          description: Mot normalisé (article initial retiré)
+        motId:
+          description: "Mot existant de cette forme, accents compris ; absent pour\
+            \ un Mot nouveau"
+          type: string
+          $ref: "#/components/schemas/UUID"
+        sens:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportSensDetecteDto"
+          description: "Sens visibles du Mot existant, par libellé, « à compléter\
+            \ » en dernier ; vide pour un Mot nouveau"
     ImportFichierDto:
       type: object
       required:
@@ -1231,6 +1273,25 @@ components:
           description: "Paires extraites, dans l'ordre du document ; vide pour un\
             \ fichier en problème. Une image déjà gardée dans le brouillon n'en donne\
             \ pas une seconde"
+    ImportNouveauSensDto:
+      type: object
+      required:
+      - libelle
+      - categorie
+      properties:
+        libelle:
+          type: string
+          maxLength: 40
+          description: "Libellé court du Sens, autre que « à compléter »"
+        categorie:
+          type: string
+          description: Catégorie grammaticale du Sens
+          enum:
+          - nom
+          - verbe
+          - adjectif
+          - adverbe
+          - autre
     ImportPaireDto:
       type: object
       required:
@@ -1239,13 +1300,18 @@ components:
       - ordre
       - largeur
       - hauteur
+      - ecartee
+      - typeImage
+      - motManquant
+      - sensAChoisir
       properties:
         id:
           $ref: "#/components/schemas/UUID"
         motPropose:
           type: string
-          description: "Texte brut voisin de l'image (espaces réduites, rogné, 200\
-            \ caractères au plus) ; vide si aucun texte n'était voisin"
+          description: "Mot de la paire : texte brut voisin de l'image (espaces ré\
+            duites, rogné, 200 caractères au plus), ou correction de l'enseignant\
+            \ ; vide si aucun texte n'était voisin"
         ordre:
           type: integer
           format: int32
@@ -1258,6 +1324,71 @@ components:
           type: integer
           format: int32
           description: "Hauteur de l'image réduite, en pixels"
+        ecartee:
+          type: boolean
+          description: "Vrai si l'enseignant a écarté la paire : elle ne sera pas\
+            \ importée"
+        typeImage:
+          type: string
+          description: "Type de l'Image à créer, inconnu par défaut"
+          enum:
+          - image_album
+          - image_libre
+          - photo_personnelle
+          - inconnu
+        motManquant:
+          type: boolean
+          description: "Vrai si le Mot est vide une fois normalisé : la paire est\
+            \ bloquante jusqu'à correction ou écart"
+        detection:
+          description: "Détection du Mot, absente si le Mot manque"
+          type: object
+          $ref: "#/components/schemas/ImportDetectionDto"
+        sensChoisi:
+          description: "Sens choisi, absent si aucun ; le Sens unique d'un Mot existant\
+            \ est choisi d'office"
+          type: object
+          $ref: "#/components/schemas/ImportSensChoisiDto"
+        sensAChoisir:
+          type: boolean
+          description: "Vrai pour une paire non écartée dont le Mot existant a plusieurs\
+            \ Sens visibles, sans Sens choisi : la validation refusera la paire dans\
+            \ cet état"
+    ImportSensChoisiDto:
+      type: object
+      properties:
+        sensId:
+          description: Sens existant choisi ; absent si un nouveau Sens est choisi
+          type: string
+          $ref: "#/components/schemas/UUID"
+        nouveauSens:
+          description: "Nouveau Sens, créé à la validation ; absent si un Sens existant\
+            \ est choisi"
+          type: object
+          $ref: "#/components/schemas/ImportNouveauSensDto"
+    ImportSensDetecteDto:
+      type: object
+      required:
+      - id
+      - libelle
+      - aCompleter
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        libelle:
+          type: string
+        categorie:
+          type: string
+          description: "Catégorie grammaticale, absente si elle reste à compléter"
+          enum:
+          - nom
+          - verbe
+          - adjectif
+          - adverbe
+          - autre
+        aCompleter:
+          type: boolean
+          description: Vrai pour le Sens par défaut « à compléter »
     InvitationDto:
       type: object
       required:
@@ -3126,6 +3257,79 @@ paths:
                 $ref: "#/components/schemas/ImportFichierDto"
       tags:
       - Imports Resource
+  /api/imports/{id}/paires/{paireId}:
+    patch:
+      summary: "Corriger le Mot d'une paire d'un brouillon d'Import en cours de l'enseignant\
+        \ connecté ; le Sens choisi est effacé, puis repris d'office si le Mot n'a\
+        \ qu'un Sens visible. Rien n'est créé"
+      operationId: corrigerPaireImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - name: paireId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportCorrectionPaireDto"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportPaireDto"
+      tags:
+      - Imports Resource
+  /api/imports/{id}/paires/{paireId}/ecart:
+    delete:
+      summary: Rétablir une paire écartée d'un brouillon d'Import en cours de l'enseignant
+        connecté ; sans effet si elle ne l'était pas
+      operationId: retablirPaireImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - name: paireId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      responses:
+        "204":
+          description: Paire rétablie
+      tags:
+      - Imports Resource
+    put:
+      summary: Écarter une paire d'un brouillon d'Import en cours de l'enseignant
+        connecté ; sans effet si elle l'est déjà
+      operationId: ecarterPaireImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - name: paireId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      responses:
+        "204":
+          description: Paire écartée
+      tags:
+      - Imports Resource
   /api/imports/{id}/paires/{paireId}/fichier:
     get:
       summary: "Image d'une paire d'un brouillon d'Import de l'enseignant connecté\
@@ -3159,6 +3363,40 @@ paths:
               schema:
                 format: binary
                 type: string
+      tags:
+      - Imports Resource
+  /api/imports/{id}/paires/{paireId}/sens:
+    put:
+      summary: "Choisir le Sens d'une paire d'un brouillon d'Import en cours de l'enseignant\
+        \ connecté : un Sens visible de son Mot, ou un nouveau Sens, créé seulement\
+        \ à la validation"
+      operationId: choisirSensPaireImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - name: paireId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportChoixSensDto"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportPaireDto"
+        "400":
+          description: Bad Request
       tags:
       - Imports Resource
   /api/modules/{id}:

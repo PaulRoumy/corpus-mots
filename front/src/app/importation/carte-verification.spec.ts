@@ -12,6 +12,10 @@ const PAIRE: ImportPaireDto = {
   ordre: 1,
   largeur: 200,
   hauteur: 150,
+  ecartee: false,
+  typeImage: 'inconnu',
+  motManquant: false,
+  sensAChoisir: false,
 };
 const URL_MINIATURE = `/api/imports/${BROUILLON}/paires/${PAIRE.id}/fichier`;
 

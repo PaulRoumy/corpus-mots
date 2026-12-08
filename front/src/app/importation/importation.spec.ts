@@ -36,6 +36,10 @@ function extrait(nom: string, mots: string[], ordre = 1, imagesIgnorees = 0): Im
       ordre: index + 1,
       largeur: 200,
       hauteur: 150,
+      ecartee: false,
+      typeImage: 'inconnu',
+      motManquant: false,
+      sensAChoisir: false,
     })),
   };
 }

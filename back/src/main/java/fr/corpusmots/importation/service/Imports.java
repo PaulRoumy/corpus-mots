@@ -73,6 +73,9 @@ public class Imports {
     @Inject
     ImportPaireRepository paires;
 
+    @Inject
+    VerificationImport verification;
+
     /** Crée un brouillon {@code en_cours}, vide, pour l'enseignant connecté. */
     @Transactional
     public ImportBrouillonVue creer() {
@@ -83,7 +86,7 @@ public class Imports {
 
     /**
      * Brouillon {@code brouillonId} de l'enseignant connecté : ses fichiers dans l'ordre de dépôt, et les paires de
-     * chacun dans l'ordre du document.
+     * chacun dans l'ordre du document, avec leur vérification ({@link VerificationImport}).
      *
      * @throws ErreurMetier {@code 404 ressource.introuvable} pour le brouillon d'un collègue ou inconnu
      */
@@ -94,9 +97,10 @@ public class Imports {
         List<ImportFichier> deposes = fichiers.duBrouillon(brouillonId);
         Map<UUID, List<ImportPaireVue>> parFichier = new LinkedHashMap<>();
         deposes.forEach(fichier -> parFichier.put(fichier.id(), new ArrayList<>()));
-        for (PaireResume paire : paires.resumes(parFichier.keySet())) {
-            parFichier.get(paire.fichierId()).add(new ImportPaireVue(paire.id(), paire.motPropose(), paire.ordre(),
-                    paire.largeur(), paire.hauteur()));
+        List<PaireResume> resumes = paires.resumes(parFichier.keySet());
+        List<ImportPaireVue> vues = verification.vues(resumes);
+        for (int rang = 0; rang < resumes.size(); rang++) {
+            parFichier.get(resumes.get(rang).fichierId()).add(vues.get(rang));
         }
         return new ImportBrouillonVue(brouillon.id(), brouillon.etat(), deposes.stream()
                 .map(fichier -> new ImportFichierVue(fichier.id(), fichier.nom(), fichier.ordre(), fichier.statut(),

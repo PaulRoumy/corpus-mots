@@ -412,3 +412,12 @@
 - source_spec: `docs/realisation/spec-5-1-2-depot-et-verification-cote-front.md`
   summary: Page d'Import et brouillon clos (avec 5.4 et 5.5) : au rechargement, lire `etat` et ne plus proposer la Zone de dépôt pour un brouillon `valide` ou `abandonne` ; sur un 409 `importation.brouillon_clos`, arrêter la file d'envoi et proposer « Nouvel import ».
   evidence: Revue de la story 5.1 partie 2 (BH-3, BH-4b, ECH-3, ECH-4), 2026-12-08 ; injoignable tant que la validation et l'abandon n'existent pas.
+- source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
+  summary: Story 5.2 partie 2 (front) : Carte de vérification modifiable — Mot corrigé sur place, enregistré à la sortie du champ (`corrigerPaireImport`) ; « existe déjà » ou « nouveau mot » et Sens proposés (`detection`) ; « Sens à choisir » avec puces de Sens et Création de Sens dépliée sur place (`choisirSensPaireImport`) ; carte « mot manquant » en `error-container` ; « Écarter » sans confirmation avec Bandeau « Annuler » de 8 s (`ecarterPaireImport`, `retablirPaireImport`), paires écartées masquées au rechargement ; badge de type (`typeImage`, « inconnu »).
+  evidence: Découpage de la story 5.2 décidé par Paul le 2026-12-08 (a).
+- source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
+  summary: Validation (5.4) : refuser une paire dont le Mot extrait dépasse 100 caractères une fois normalisé (texte extrait jusqu'à 200), et le signaler sur la carte (mot à corriger) ; appliquer aussi la règle du Sens unique, calculée à la lecture et non enregistrée dans `sens_id`.
+  evidence: Revue de la story 5.2 partie 1 (BH-2, ECH-1, ECH-2), 2026-12-08 ; aujourd'hui seule une correction est refusée (`importation.mot_invalide`).
+- source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
+  summary: `DetectionMots.detecterFormes` fait une requête par forme (`parCle`) et charge tous les Sens et Images des Mots détectés, à chaque lecture ou écriture d'un brouillon ; passer à une requête `forme_cle in (…)` si un brouillon de centaines de paires devient lent.
+  evidence: Revue de la story 5.2 partie 1 (BH-5), 2026-12-08 ; acceptable pour quelques dizaines de paires.

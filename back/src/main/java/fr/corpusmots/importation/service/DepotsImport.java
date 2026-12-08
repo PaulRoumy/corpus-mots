@@ -11,7 +11,6 @@ import fr.corpusmots.vocabulaire.service.ImageReduiteVue;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -32,6 +31,9 @@ public class DepotsImport {
     @Inject
     ImportPaireRepository paires;
 
+    @Inject
+    VerificationImport verification;
+
     /**
      * Vérifie que le brouillon {@code brouillonId} appartient à l'enseignant et reçoit encore des fichiers, et rend les
      * empreintes des images qu'il garde déjà.
@@ -48,7 +50,7 @@ public class DepotsImport {
     /**
      * Écrit un fichier déposé et ses paires, sous le verrou du brouillon, au rang de dépôt suivant. Une paire dont
      * l'image est déjà gardée dans le brouillon (déposée entre-temps) n'est pas écrite ; les autres sont numérotées dans
-     * l'ordre du document, à partir de 1.
+     * l'ordre du document, à partir de 1, et rendues avec leur vérification ({@link VerificationImport}).
      *
      * @throws ErreurMetier comme {@link #empreintesSiOuvert}
      */
@@ -62,25 +64,25 @@ public class DepotsImport {
         fichiers.persist(fichier);
         // Le fichier d'abord : ses paires le référencent par clé étrangère.
         fichiers.flush();
-        List<ImportPaireVue> vues = new ArrayList<>();
+        int ordre = 0;
         for (PaireReduite extraite : extraites) {
             if (!gardees.add(extraite.empreinte())) {
                 continue;
             }
             ImageReduiteVue image = extraite.image();
-            ImportPaire paire = ImportPaire.nouvelle(paires.nouvelIdentifiant(), fichier.id(), vues.size() + 1,
+            ordre++;
+            paires.persist(ImportPaire.nouvelle(paires.nouvelIdentifiant(), fichier.id(), ordre,
                     extraite.motPropose(), new ImportPaire.Image(image.octets(), image.miniature(), image.typeMime(),
-                            image.largeur(), image.hauteur()), extraite.empreinte());
-            paires.persist(paire);
-            vues.add(new ImportPaireVue(paire.id(), extraite.motPropose(), vues.size() + 1, image.largeur(),
-                    image.hauteur()));
+                            image.largeur(), image.hauteur()), extraite.empreinte()));
         }
+        paires.flush();
         brouillons.toucher(brouillonId);
+        List<ImportPaireVue> vues = ordre == 0 ? List.of() : verification.vues(paires.resumes(List.of(fichier.id())));
         return new ImportFichierVue(fichier.id(), fichier.nom(), fichier.ordre(), fichier.statut(),
                 fichier.codeProbleme(), fichier.imagesIgnorees(), List.copyOf(vues));
     }
 
-    private static void ouvert(ImportBrouillon brouillon) {
+    static void ouvert(ImportBrouillon brouillon) {
         if (!brouillon.enCours()) {
             throw new ErreurMetier(409, Imports.CODE_BROUILLON_CLOS, "Ce brouillon d'import est clos");
         }

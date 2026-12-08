@@ -11,10 +11,18 @@ import java.util.UUID;
  * (texte brut voisin de l'image, vide s'il n'y en a pas), l'image réduite et sa miniature, produites par
  * {@code vocabulaire.service.ReductionImages} (AD-8), et l'empreinte SHA-256 des octets d'origine. Les octets ne se
  * lisent que par {@link ImportPaireRepository#fichier} ; les listes passent par {@link PaireResume}.
+ *
+ * <p>Vérification (story 5.2) : la paire peut être écartée ; elle porte son type d'Image et son Sens choisi, un Sens
+ * existant ({@code sensId}, UUID de {@code vocabulaire}) ou un nouveau Sens (libellé et catégorie), jamais les deux.
+ * Ces champs et le Mot proposé ne s'écrivent que par les mises à jour de {@link ImportPaireRepository}, qui ne
+ * chargent pas les octets.
  */
 @Entity
 @Table(name = "import_paire")
 public class ImportPaire {
+
+    /** Type d'Image d'une paire extraite (AD-8), en attendant le lot (story 5.3). */
+    public static final String TYPE_IMAGE_PAR_DEFAUT = "inconnu";
 
     @Id
     private UUID id;
@@ -45,6 +53,21 @@ public class ImportPaire {
 
     @Column(nullable = false, updatable = false)
     private String empreinte;
+
+    @Column(nullable = false)
+    private boolean ecartee;
+
+    @Column(name = "type_image", nullable = false)
+    private String typeImage = TYPE_IMAGE_PAR_DEFAUT;
+
+    @Column(name = "sens_id")
+    private UUID sensId;
+
+    @Column(name = "nouveau_sens_libelle")
+    private String nouveauSensLibelle;
+
+    @Column(name = "nouveau_sens_categorie")
+    private String nouveauSensCategorie;
 
     protected ImportPaire() {
     }

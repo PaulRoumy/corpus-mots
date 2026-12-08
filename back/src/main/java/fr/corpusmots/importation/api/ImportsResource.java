@@ -3,10 +3,16 @@ package fr.corpusmots.importation.api;
 import fr.corpusmots.commun.api.ErreurMetier;
 import fr.corpusmots.importation.service.FichierPaireImportVue;
 import fr.corpusmots.importation.service.Imports;
+import fr.corpusmots.importation.service.NouveauSensImportCommande;
+import fr.corpusmots.importation.service.VerificationImport;
+import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.PATCH;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -20,12 +26,14 @@ import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
+import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.jboss.resteasy.reactive.ResponseStatus;
 
 /**
- * Brouillons d'Import de l'enseignant connecté (FR-23, story 5.1) : création, dépôt d'un fichier à la fois, lecture et
- * octets d'une paire. Le brouillon d'un collègue répond {@code 404 ressource.introuvable}, comme un identifiant
+ * Brouillons d'Import de l'enseignant connecté (FR-23, FR-24, stories 5.1 et 5.2) : création, dépôt d'un fichier à la
+ * fois, lecture, octets d'une paire, et vérification des paires (correction du Mot, choix du Sens, écart). Toute
+ * écriture sur une paire exige un brouillon en cours ({@code 409 importation.brouillon_clos}). Le brouillon d'un collègue répond {@code 404 ressource.introuvable}, comme un identifiant
  * inexistant. Aucune Image, aucun Mot, aucun Sens n'est créé avant la validation (AD-11).
  */
 @Path("/imports")
@@ -39,6 +47,9 @@ public class ImportsResource {
 
     @Inject
     Imports imports;
+
+    @Inject
+    VerificationImport verification;
 
     @POST
     @ResponseStatus(201)
@@ -93,6 +104,63 @@ public class ImportsResource {
         return Response.ok(fichier.octets(), fichier.typeMime())
                 .header(HttpHeaders.CACHE_CONTROL, CACHE_FICHIER)
                 .build();
+    }
+
+    @PATCH
+    @Path("/{id}/paires/{paireId}")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "corrigerPaireImport",
+            summary = "Corriger le Mot d'une paire d'un brouillon d'Import en cours de l'enseignant connecté ; le Sens"
+                    + " choisi est effacé, puis repris d'office si le Mot n'a qu'un Sens visible. Rien n'est créé")
+    public ImportPaireDto corriger(@PathParam("id") UUID id, @PathParam("paireId") UUID paireId,
+            @RequestBody(required = true) ImportCorrectionPaireDto correction) {
+        if (correction == null || correction.motPropose() == null) {
+            throw new ErreurMetier(400, "requete.invalide", "Le mot est obligatoire, vide accepté");
+        }
+        return ImportPaireDto.de(verification.corriger(id, paireId, correction.motPropose()));
+    }
+
+    @PUT
+    @Path("/{id}/paires/{paireId}/sens")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "choisirSensPaireImport",
+            summary = "Choisir le Sens d'une paire d'un brouillon d'Import en cours de l'enseignant connecté : un Sens"
+                    + " visible de son Mot, ou un nouveau Sens, créé seulement à la validation")
+    public ImportPaireDto choisirSens(@PathParam("id") UUID id, @PathParam("paireId") UUID paireId,
+            @RequestBody(required = true) ImportChoixSensDto choix) {
+        if (choix == null || (choix.sensId() == null) == (choix.nouveauSens() == null)) {
+            throw new ErreurMetier(400, "requete.invalide", "Donnez un sens existant ou un nouveau sens, l'un ou l'autre");
+        }
+        NouveauSensImportCommande nouveauSens = null;
+        if (choix.nouveauSens() != null) {
+            CategorieGrammaticale categorie = CategorieGrammaticale.deValeur(choix.nouveauSens().categorie())
+                    .orElseThrow(() -> new ErreurMetier(400, "requete.invalide",
+                            "Catégorie grammaticale absente ou inconnue"));
+            nouveauSens = new NouveauSensImportCommande(choix.nouveauSens().libelle(), categorie);
+        }
+        return ImportPaireDto.de(verification.choisirSens(id, paireId, choix.sensId(), nouveauSens));
+    }
+
+    @PUT
+    @Path("/{id}/paires/{paireId}/ecart")
+    @ResponseStatus(204)
+    @Operation(operationId = "ecarterPaireImport",
+            summary = "Écarter une paire d'un brouillon d'Import en cours de l'enseignant connecté ; sans effet si elle"
+                    + " l'est déjà")
+    @APIResponse(responseCode = "204", description = "Paire écartée")
+    public void ecarter(@PathParam("id") UUID id, @PathParam("paireId") UUID paireId) {
+        verification.ecarter(id, paireId);
+    }
+
+    @DELETE
+    @Path("/{id}/paires/{paireId}/ecart")
+    @ResponseStatus(204)
+    @Operation(operationId = "retablirPaireImport",
+            summary = "Rétablir une paire écartée d'un brouillon d'Import en cours de l'enseignant connecté ; sans effet"
+                    + " si elle ne l'était pas")
+    @APIResponse(responseCode = "204", description = "Paire rétablie")
+    public void retablir(@PathParam("id") UUID id, @PathParam("paireId") UUID paireId) {
+        verification.retablir(id, paireId);
     }
 
     private static boolean miniature(String taille) {

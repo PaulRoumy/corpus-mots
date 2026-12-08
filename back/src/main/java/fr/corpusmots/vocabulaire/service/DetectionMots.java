@@ -103,6 +103,75 @@ public class DetectionMots {
     }
 
     /**
+     * Détection des Mots d'un Import (FR-24, story 5.2), sans Album ni Section : pour chaque saisie, le Mot existant
+     * exactement de sa forme normalisée ({@code forme_cle}, accents comptés, AD-10 : celui que la validation obtiendra par
+     * {@link Lexique#obtenirOuCreerMot}) et ses Sens visibles, selon la règle de la détection ({@link #sensVisibles}). Un
+     * Mot sans Sens visible de l'enseignant courant, une saisie vide ou de plus de {@value Lexique#LONGUEUR_MAX_FORME}
+     * caractères normalisés, ou l'absence d'enseignant donnent un Mot nouveau (AD-2). Sans minimum de
+     * {@value #LONGUEUR_MIN_SAISIE} caractères : un Mot existant d'un caractère (« y ») est celui que la validation
+     * reprendra.
+     * Lecture seule : aucun Mot ni Sens n'est créé (AD-19).
+     *
+     * @return la détection de chaque saisie distincte, par saisie
+     */
+    @Transactional
+    public Map<String, DetectionFormeVue> detecterFormes(Collection<String> saisies) {
+        UUID enseignant = enseignantCourant.id();
+        Map<String, String> formes = new HashMap<>();
+        Map<String, Mot> motParCle = new HashMap<>();
+        for (String saisie : new HashSet<>(saisies)) {
+            String forme = Lexique.normaliser(saisie);
+            formes.put(saisie, forme);
+            String cle = Lexique.cle(forme);
+            if (enseignant != null && !forme.isEmpty() && forme.length() <= Lexique.LONGUEUR_MAX_FORME
+                    && !motParCle.containsKey(cle)) {
+                motParCle.put(cle, mots.parCle(cle).orElse(null));
+            }
+        }
+        List<UUID> motIds = motParCle.values().stream().filter(Objects::nonNull).map(Mot::id).toList();
+        Map<UUID, List<SensProposeVue>> sensParMot = enseignant == null ? Map.of()
+                : sensVisiblesParMot(motIds, enseignant);
+        Map<String, DetectionFormeVue> detections = new HashMap<>();
+        formes.forEach((saisie, forme) -> {
+            Mot mot = motParCle.get(Lexique.cle(forme));
+            List<SensProposeVue> sensDuMot = mot == null ? List.of() : sensParMot.getOrDefault(mot.id(), List.of());
+            detections.put(saisie, sensDuMot.isEmpty() ? new DetectionFormeVue(forme, null, List.of())
+                    : new DetectionFormeVue(forme, new MotVue(mot.id(), mot.forme(), mot.article()), sensDuMot));
+        });
+        return detections;
+    }
+
+    /** Sens visibles de l'enseignant de chacun de ces Mots, classés comme la détection ; un Mot sans Sens visible est absent. */
+    private Map<UUID, List<SensProposeVue>> sensVisiblesParMot(List<UUID> motIds, UUID enseignant) {
+        if (motIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Sens> sensParId = sens.deMots(motIds).stream()
+                .collect(Collectors.toMap(Sens::id, Function.identity()));
+        List<Image> proposables = images.deSensAvecSections(sensParId.keySet()).stream()
+                .filter(image -> visibilite.proposable(image, enseignant))
+                .toList();
+        List<SensRetenu> retenus = sensRetenus.deMots(enseignant, motIds);
+        Collator collation = Collator.getInstance(Locale.FRENCH);
+        Map<UUID, List<SensProposeVue>> parMot = new HashMap<>();
+        for (UUID motId : motIds) {
+            List<SensProposeVue> visibles = sensVisibles(
+                    proposables.stream().filter(image -> motId.equals(sensParId.get(image.sensId()).motId())).toList(),
+                    retenus.stream().filter(retenu -> motId.equals(sensParId.get(retenu.sensId()).motId())).toList())
+                    .stream()
+                    .map(id -> propose(sensParId.get(id)))
+                    .sorted(Comparator.comparing(SensProposeVue::aCompleter)
+                            .thenComparing(propose -> propose.sens().libelle(), collation)
+                            .thenComparing(propose -> propose.sens().id()))
+                    .toList();
+            if (!visibles.isEmpty()) {
+                parMot.put(motId, visibles);
+            }
+        }
+        return parMot;
+    }
+
+    /**
      * Propositions d'Images pour le Mot {@code motId}, qui figure dans une Préparation de l'enseignant courant de
      * l'Album {@code albumId} et de la Section {@code section} (Panneau de choix d'Image, story 2.7) : ses Sens visibles,
      * ses Albums et ses Images {@link VisibiliteImages#proposable proposables}, classées comme la détection : celles du

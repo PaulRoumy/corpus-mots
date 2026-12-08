@@ -1,0 +1,174 @@
+package fr.corpusmots.importation.service;
+
+import fr.corpusmots.commun.api.ErreurMetier;
+import fr.corpusmots.commun.service.EnseignantCourant;
+import fr.corpusmots.importation.persistance.ImportBrouillonRepository;
+import fr.corpusmots.importation.persistance.ImportPaireRepository;
+import fr.corpusmots.importation.persistance.PaireResume;
+import fr.corpusmots.vocabulaire.service.DetectionFormeVue;
+import fr.corpusmots.vocabulaire.service.DetectionMots;
+import fr.corpusmots.vocabulaire.service.Lexique;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Vérification des paires d'un brouillon d'Import (FR-24, AD-11, story 5.2) : correction du Mot, choix du Sens, écart,
+ * et détection des Mots existants, calculée par {@link DetectionMots} (AD-2) ; {@code importation} ne filtre rien.
+ * Aucun Mot ni Sens n'est créé avant la validation (AD-19).
+ *
+ * <p>Sens choisi d'une paire : le Sens existant ou le nouveau Sens enregistré ; à défaut, le Sens d'un Mot existant qui
+ * n'a qu'un seul Sens visible, pris d'office à chaque lecture. Un Sens enregistré qui n'est plus visible est ignoré. Un
+ * Mot existant à plusieurs Sens visibles, sans Sens choisi, est « Sens à choisir », sauf si la paire est écartée. Un
+ * Mot nouveau n'a aucun Sens à choisir : sans nouveau Sens, la validation créera le Sens « à compléter ».
+ *
+ * <p>Toute écriture verrouille le brouillon, qui doit être {@code en_cours} et appartenir à l'enseignant connecté.
+ */
+@ApplicationScoped
+public class VerificationImport {
+
+    public static final String CODE_MOT_INVALIDE = "importation.mot_invalide";
+    public static final String CODE_MOT_MANQUANT = "importation.mot_manquant";
+    public static final String CODE_SENS_INVALIDE = "importation.sens_invalide";
+
+    @Inject
+    EnseignantCourant enseignantCourant;
+
+    @Inject
+    ImportBrouillonRepository brouillons;
+
+    @Inject
+    ImportPaireRepository paires;
+
+    @Inject
+    DetectionMots detectionMots;
+
+    /**
+     * Remplace le Mot de la paire {@code paireId} par {@code motPropose}, nettoyé (espaces réduites, rogné) ; un Mot
+     * vide est accepté (« mot manquant »). Le Sens choisi est effacé, puis repris d'office si le Mot n'a qu'un Sens.
+     *
+     * @throws ErreurMetier {@code 404 ressource.introuvable} pour le brouillon d'un collègue ou inconnu, ou une paire
+     *         d'un autre brouillon ; {@code 409 importation.brouillon_clos} s'il n'est plus {@code en_cours} ;
+     *         {@code 400 importation.mot_invalide} si le Mot normalisé dépasse {@value Lexique#LONGUEUR_MAX_FORME}
+     *         caractères
+     */
+    @Transactional
+    public ImportPaireVue corriger(UUID brouillonId, UUID paireId, String motPropose) {
+        PaireResume paire = paireOuverte(brouillonId, paireId);
+        String mot = TextePropose.nettoyer(motPropose);
+        if (Lexique.normaliser(mot).length() > Lexique.LONGUEUR_MAX_FORME) {
+            throw new ErreurMetier(400, CODE_MOT_INVALIDE,
+                    "Le mot doit compter au plus " + Lexique.LONGUEUR_MAX_FORME + " caractères");
+        }
+        paires.corriger(paire.id(), mot);
+        return relire(brouillonId, paire.id());
+    }
+
+    /**
+     * Choisit le Sens de la paire {@code paireId} : un Sens visible de son Mot ({@code sensId}), ou un nouveau Sens
+     * ({@code nouveauSens}), qui ne sera créé qu'à la validation.
+     *
+     * @throws ErreurMetier comme {@link #corriger} ; {@code 400 importation.mot_manquant} si la paire n'a pas de Mot ;
+     *         {@code 400 importation.sens_invalide} si {@code sensId} n'est pas un Sens visible du Mot de la paire ;
+     *         {@code 400 sens.libelle_invalide} si le libellé du nouveau Sens est vide, trop long ou réservé
+     * @throws IllegalArgumentException si aucun ou les deux sont donnés, ou si la catégorie du nouveau Sens manque :
+     *         l'appelant le vérifie avant
+     */
+    @Transactional
+    public ImportPaireVue choisirSens(UUID brouillonId, UUID paireId, UUID sensId,
+            NouveauSensImportCommande nouveauSens) {
+        if ((sensId == null) == (nouveauSens == null) || nouveauSens != null && nouveauSens.categorie() == null) {
+            throw new IllegalArgumentException("Un Sens existant ou un nouveau Sens complet, l'un ou l'autre");
+        }
+        PaireResume paire = paireOuverte(brouillonId, paireId);
+        if (Lexique.normaliser(paire.motPropose()).isEmpty()) {
+            throw new ErreurMetier(400, CODE_MOT_MANQUANT, "Cette paire n'a pas de mot");
+        }
+        if (sensId != null) {
+            DetectionFormeVue detection = detectionMots.detecterFormes(List.of(paire.motPropose()))
+                    .get(paire.motPropose());
+            if (detection.mot() == null
+                    || detection.sens().stream().noneMatch(propose -> sensId.equals(propose.sens().id()))) {
+                throw new ErreurMetier(400, CODE_SENS_INVALIDE, "Ce sens n'est pas un sens visible du mot de la paire");
+            }
+            paires.choisirSens(paire.id(), sensId, null, null);
+        } else {
+            paires.choisirSens(paire.id(), null, Lexique.libelleSensSaisi(nouveauSens.libelle()),
+                    nouveauSens.categorie().valeur());
+        }
+        return relire(brouillonId, paire.id());
+    }
+
+    /**
+     * Écarte la paire {@code paireId}, sans effet si elle l'est déjà.
+     *
+     * @throws ErreurMetier comme {@link #corriger}
+     */
+    @Transactional
+    public void ecarter(UUID brouillonId, UUID paireId) {
+        paires.ecarter(paireOuverte(brouillonId, paireId).id(), true);
+    }
+
+    /**
+     * Rétablit la paire écartée {@code paireId}, sans effet si elle ne l'est pas.
+     *
+     * @throws ErreurMetier comme {@link #corriger}
+     */
+    @Transactional
+    public void retablir(UUID brouillonId, UUID paireId) {
+        paires.ecarter(paireOuverte(brouillonId, paireId).id(), false);
+    }
+
+    /**
+     * Vues de ces paires, dans le même ordre, avec leur détection : une seule détection pour toutes. Rejoint la
+     * transaction de l'appelant, qui a vérifié que ces paires sont celles d'un brouillon de l'enseignant courant.
+     */
+    List<ImportPaireVue> vues(List<PaireResume> resumes) {
+        List<String> saisies = resumes.stream().map(PaireResume::motPropose)
+                .filter(mot -> !Lexique.normaliser(mot).isEmpty())
+                .distinct()
+                .toList();
+        Map<String, DetectionFormeVue> detections = saisies.isEmpty() ? Map.of()
+                : detectionMots.detecterFormes(saisies);
+        return resumes.stream().map(resume -> vue(resume, detections.get(resume.motPropose()))).toList();
+    }
+
+    private static ImportPaireVue vue(PaireResume paire, DetectionFormeVue detection) {
+        boolean motManquant = Lexique.normaliser(paire.motPropose()).isEmpty();
+        ImportDetectionVue detectee = motManquant || detection == null ? null
+                : new ImportDetectionVue(detection.forme(), detection.mot() == null ? null : detection.mot().id(),
+                        detection.sens().stream()
+                                .map(propose -> new ImportSensDetecteVue(propose.sens().id(), propose.sens().libelle(),
+                                        propose.sens().categorie(), propose.aCompleter()))
+                                .toList());
+        List<ImportSensDetecteVue> visibles = detectee == null ? List.of() : detectee.sens();
+        ImportSensChoisiVue choisi = null;
+        if (paire.nouveauSensLibelle() != null) {
+            choisi = new ImportSensChoisiVue(null, paire.nouveauSensLibelle(), paire.nouveauSensCategorie());
+        } else if (paire.sensId() != null && visibles.stream().anyMatch(sens -> paire.sensId().equals(sens.id()))) {
+            choisi = new ImportSensChoisiVue(paire.sensId(), null, null);
+        } else if (visibles.size() == 1) {
+            choisi = new ImportSensChoisiVue(visibles.get(0).id(), null, null);
+        }
+        boolean sensAChoisir = !paire.ecartee() && detectee != null && detectee.motId() != null && visibles.size() > 1
+                && choisi == null;
+        return new ImportPaireVue(paire.id(), paire.motPropose(), paire.ordre(), paire.largeur(), paire.hauteur(),
+                paire.ecartee(), paire.typeImage(), motManquant, detectee, choisi, sensAChoisir);
+    }
+
+    /** Paire {@code paireId} du brouillon {@code brouillonId} de l'enseignant connecté, brouillon verrouillé et ouvert. */
+    private PaireResume paireOuverte(UUID brouillonId, UUID paireId) {
+        DepotsImport.ouvert(brouillons.verrouille(brouillonId, enseignantCourant.id())
+                .orElseThrow(Imports::introuvable));
+        PaireResume paire = paires.resumeDuBrouillon(brouillonId, paireId).orElseThrow(Imports::introuvable);
+        brouillons.toucher(brouillonId);
+        return paire;
+    }
+
+    private ImportPaireVue relire(UUID brouillonId, UUID paireId) {
+        return vues(List.of(paires.resumeDuBrouillon(brouillonId, paireId).orElseThrow(Imports::introuvable))).get(0);
+    }
+}

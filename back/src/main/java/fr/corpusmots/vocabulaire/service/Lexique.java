@@ -219,6 +219,18 @@ public class Lexique {
         if (categorie == null) {
             throw new IllegalArgumentException("Catégorie grammaticale absente");
         }
+        return obtenirOuCreerSens(motId, libelleSensSaisi(libelle), categorie.valeur());
+    }
+
+    /**
+     * Libellé d'un Sens tapé dans la Création de Sens, nettoyé, sans rien créer : la règle de
+     * {@link #obtenirOuCreerSensSaisi}, aussi appliquée au nouveau Sens d'une paire d'Import, créé seulement à la
+     * validation (AD-19).
+     *
+     * @throws ErreurMetier {@code 400 sens.libelle_invalide} si le libellé est vide, de plus de
+     *         {@value #LONGUEUR_MAX_LIBELLE_SENS} caractères une fois nettoyé, ou vaut « à compléter »
+     */
+    public static String libelleSensSaisi(String libelle) {
         String nettoye = nettoyer(libelle);
         if (nettoye.isEmpty() || nettoye.length() > LONGUEUR_MAX_LIBELLE_SENS
                 || cle(nettoye).equals(cle(Usages.LIBELLE_A_COMPLETER))) {
@@ -226,7 +238,7 @@ public class Lexique {
                     + LONGUEUR_MAX_LIBELLE_SENS + " caractères et ne pas valoir « " + Usages.LIBELLE_A_COMPLETER
                     + " »");
         }
-        return obtenirOuCreerSens(motId, nettoye, categorie.valeur());
+        return nettoye;
     }
 
     /** Mots de ces identifiants, par identifiant ; les identifiants inconnus sont absents. */
