@@ -1,0 +1,164 @@
+// Page d'Import (story 5.1) : Zone de dépôt, lignes de fichier, cartes de problème, grille de vérification.
+
+// Zone de dépôt de l'Import (DESIGN.md › zone-depot-import) : le glisser-déposer s'ajoute au bouton « Choisir des
+// fichiers », jamais à sa place.
+.depot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cm-espace-3);
+  padding: var(--cm-espace-6) var(--cm-espace-4);
+  border: var(--cm-epaisseur-bordure-zone-depot) dashed var(--mat-sys-outline);
+  border-radius: var(--cm-arrondi-lg);
+  background: var(--mat-sys-surface-container-low);
+  text-align: center;
+}
+
+// Survol de dépôt : couleur, et texte « Relâchez pour déposer les fichiers » (jamais la couleur seule).
+.depot--survol {
+  border-color: var(--mat-sys-primary);
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+}
+
+.depot__icone {
+  width: var(--cm-taille-illustration);
+  height: var(--cm-taille-illustration);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.depot__titre {
+  margin: 0;
+  font: var(--cm-typo-title);
+}
+
+.depot__etat,
+.depot__aide {
+  margin: 0;
+  font: var(--cm-typo-body-sm);
+}
+
+.depot__aide {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.depot--survol .depot__aide {
+  color: inherit;
+}
+
+.fichiers,
+.verification {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-3);
+}
+
+.fichiers__titre,
+.verification__titre {
+  margin: 0;
+  font: var(--cm-typo-title);
+}
+
+.fichiers__compteur,
+.verification__vide {
+  margin: 0;
+  font: var(--cm-typo-body);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.fichiers__liste,
+.importation__problemes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ligne-fichier {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-1) var(--cm-espace-3);
+  padding: var(--cm-espace-2) var(--cm-espace-3);
+  border-radius: var(--cm-arrondi-md);
+  background: var(--mat-sys-surface-container-low);
+  font: var(--cm-typo-body);
+}
+
+.ligne-fichier__nom {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ligne-fichier__etat {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Fichier en problème ou en échec : son état le dit en toutes lettres ; la couleur ne fait que le souligner.
+.ligne-fichier--souci .ligne-fichier__etat {
+  color: var(--mat-sys-error);
+  font-weight: var(--cm-graisse-forte);
+}
+
+.ligne-fichier__progression,
+.ligne-fichier__erreur {
+  flex: 1 0 100%;
+}
+
+.ligne-fichier__erreur {
+  font: var(--cm-typo-body-sm);
+}
+
+// Carte de problème d'un fichier (DESIGN.md › carte-verification-import, problem-background).
+.probleme {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cm-espace-2);
+  padding: var(--cm-espace-3);
+  border-radius: var(--cm-arrondi-lg);
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+  font: var(--cm-typo-body);
+}
+
+.probleme__icone {
+  flex: none;
+}
+
+.probleme__corps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-1);
+  min-width: 0;
+}
+
+.probleme__nom {
+  overflow-wrap: anywhere;
+  font-weight: var(--cm-graisse-forte);
+}
+
+.probleme__phrase {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+// La grille gagne des colonnes sur grand écran (EXPERIENCE.md › Grand écran).
+.verification__grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--cm-largeur-carte-verification-min), 1fr));
+  gap: var(--cm-espace-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.verification__grille > li {
+  display: grid;
+}
+
+.importation__nouvel {
+  margin: 0;
+}

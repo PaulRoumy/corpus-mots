@@ -9,7 +9,7 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Authentification } from '../commun/authentification/authentification';
 import { CompteCourant } from '../commun/compte-courant';
 import { AjouterImage } from '../preparations/ajouter-image';
@@ -27,7 +27,6 @@ import { NouvellePreparation } from '../preparations/nouvelle-preparation';
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './menus.scss',
   template: `
-    <!-- « Importer des fichiers » s'ajoute avec les stories 5.x. -->
     <button
       #plus
       matButton="filled"
@@ -47,12 +46,17 @@ import { NouvellePreparation } from '../preparations/nouvelle-preparation';
         <mat-icon svgIcon="image" aria-hidden="true" />
         Ajouter une image
       </button>
+      <button mat-menu-item type="button" (click)="ouvrirImportation()">
+        <mat-icon svgIcon="importer" aria-hidden="true" />
+        Importer des fichiers
+      </button>
     </mat-menu>
   `,
 })
 export class MenuAjouter {
   private readonly nouvellePreparation = inject(NouvellePreparation);
   private readonly ajouterImage = inject(AjouterImage);
+  private readonly router = inject(Router);
   private readonly boutonPlus = viewChild('plus', { read: ElementRef<HTMLElement> });
 
   /** Choix « Nouvelle préparation » du Bouton « + » : le focus revient au « + » quand le dialogue se ferme. */
@@ -63,6 +67,11 @@ export class MenuAjouter {
   /** Choix « Ajouter une image » du Bouton « + » : le focus revient au « + » quand le dialogue se ferme. */
   protected ouvrirAjouterImage(): void {
     void this.ajouterImage.ouvrir(this.boutonPlus()?.nativeElement);
+  }
+
+  /** Choix « Importer des fichiers » du Bouton « + » : page d'Import, sans brouillon (Zone de dépôt). */
+  protected ouvrirImportation(): void {
+    void this.router.navigate(['/importation']);
   }
 }
 

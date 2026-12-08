@@ -74,6 +74,8 @@ export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'theme.utilise': 'Ce thème est utilisé par des images : réaffectez-les avant de le supprimer.',
   'arasaac.indisponible': "ARASAAC ne répond pas pour l'instant.",
   'arasaac.pictogramme_introuvable': "Ce pictogramme n'est plus disponible chez ARASAAC.",
+  'importation.brouillon_clos':
+    "Cet import est terminé : lancez un nouvel import pour déposer d'autres fichiers.",
   'ressource.introuvable': "Cet élément n'existe plus. Rechargez la page.",
   'ressource.modifiee_entre_temps':
     "Cet élément vient d'être modifié par ailleurs. Rechargez la page, puis réessayez.",

@@ -384,6 +384,7 @@
 - source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
   summary: Story 5.1 partie 2 (front) : entrée « Importer des fichiers » du menu « + » vers une route différée `importation/` ; Zone de dépôt (glisser-déposer et bouton « Choisir des fichiers », plusieurs .docx/.pptx, 20 Mo par fichier et 100 Mo au total contrôlés avant envoi) ; POST /imports puis un POST /imports/{id}/fichiers par fichier, l'un après l'autre, avec la progression de chaque fichier ; carte de problème par fichier (format ancien, illisible, images non reprises) ; écran de vérification en lecture (Carte de vérification : image par GET …/paires/{paireId}/fichier, Mot proposé, fichier d'origine). Codes à traduire : `importation.format_ancien`, `importation.fichier_illisible` (`codeProbleme` d'un fichier) et `importation.brouillon_clos` (409 au dépôt).
   evidence: Découpage de la story 5.1 décidé par Paul le 2026-12-08 (1a).
+  status: fait (`docs/realisation/spec-5-1-2-depot-et-verification-cote-front.md`).
 - source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
   summary: Les brouillons d'Import (`import_brouillon`, en cascade `import_fichier` et `import_paire`) devront être purgés avec la suppression de compte (AD-18), comme l'historique des Fiches et les Notifications.
   evidence: Story 5.1 partie 1 (2026-12-08) : la suppression de compte n'existe pas encore ; la page Données personnelles annonce déjà l'effacement des données à la suppression du compte.
@@ -405,3 +406,9 @@
 - source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
   summary: Avec la validation et l'abandon (5.4, 5.5), compléter le texte de conservation des brouillons d'Import (page Données personnelles, `deploiement/README.md`) : effacés 30 jours après la validation ou l'abandon.
   evidence: Revue de la story 5.1 partie 1 (BH-1, ECH-16), 2026-12-08 ; le texte dit aujourd'hui seulement « conservé tant que l'Import n'est pas terminé ».
+- source_spec: `docs/realisation/spec-5-1-2-depot-et-verification-cote-front.md`
+  summary: Vérification manuelle de la story 5.1 partie 2 : déposer un vrai .docx et un vrai .pptx dans l'application lancée, puis lire la progression par fichier, les cartes de problème et les Cartes de vérification (miniatures comprises).
+  evidence: Implémentation du 2026-12-08 : tests Vitest et build verts, mais aucun parcours connecté (Keycloak) n'a pu être mené par l'agent. Renvoyé à la démo de fin de l'Epic 5.
+- source_spec: `docs/realisation/spec-5-1-2-depot-et-verification-cote-front.md`
+  summary: Page d'Import et brouillon clos (avec 5.4 et 5.5) : au rechargement, lire `etat` et ne plus proposer la Zone de dépôt pour un brouillon `valide` ou `abandonne` ; sur un 409 `importation.brouillon_clos`, arrêter la file d'envoi et proposer « Nouvel import ».
+  evidence: Revue de la story 5.1 partie 2 (BH-3, BH-4b, ECH-3, ECH-4), 2026-12-08 ; injoignable tant que la validation et l'abandon n'existent pas.

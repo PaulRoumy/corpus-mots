@@ -218,14 +218,18 @@ describe('Coquille', () => {
       expect(bouton(page(fixture), 'Rubriques')).toBeUndefined();
     });
 
-    it('Bouton « + » : « Nouvelle préparation », puis « Ajouter une image » ; la première ouvre son dialogue', async () => {
+    it('Bouton « + » : « Nouvelle préparation », « Ajouter une image », « Importer des fichiers » ; la première ouvre son dialogue', async () => {
       const fixture = await ouvrir('/', enCompte(ENSEIGNANTE));
       const plus = bouton(page(fixture), 'Ajouter')!;
       plus.click();
       await fixture.whenStable();
 
       expect(plus.getAttribute('aria-expanded')).toBe('true');
-      expect(entreesDuMenu()).toEqual(['Nouvelle préparation', 'Ajouter une image']);
+      expect(entreesDuMenu()).toEqual([
+        'Nouvelle préparation',
+        'Ajouter une image',
+        'Importer des fichiers',
+      ]);
       expect(
         bouton(document, 'Ajouter une image')!
           .querySelector('mat-icon')

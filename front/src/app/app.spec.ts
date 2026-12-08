@@ -26,6 +26,7 @@ const precharger = () =>
     import('./fiches/generation/generation-fiche'),
     import('./compte/mon-compte'),
     import('./compte/donnees-personnelles'),
+    import('./importation/importation'),
   ]);
 
 describe('App', () => {
@@ -171,6 +172,22 @@ describe('App', () => {
     expect(TestBed.inject(Title).getTitle()).toBe('Générer une fiche · corpus-mots');
     const actives = [...page.querySelectorAll('.coquille__rubrique--active')];
     expect(actives.map((lien) => lien.textContent?.trim())).toEqual(['Fiches']);
+  });
+
+  it('/importation : Zone de dépôt sous le titre « Importer des fichiers »', async () => {
+    const page = await ouvrir('/importation');
+
+    expect(page.querySelector('h1')?.textContent?.trim()).toBe('Importer des fichiers');
+    expect(TestBed.inject(Title).getTitle()).toBe('Importer des fichiers · corpus-mots');
+    expect(page.querySelector('app-importation .depot')).not.toBeNull();
+  });
+
+  it('/importation?brouillon=<id> : la route lie le brouillon, relu par GET /api/imports/<id>', async () => {
+    const id = '0190f0a0-0000-7000-8000-0000000b0001';
+    await ouvrir(`/importation?brouillon=${id}`);
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: `/api/imports/${id}` })
+      .flush({ id, etat: 'en_cours', fichiers: [] });
   });
 
   it('/mon-compte : nom affiché modifiable, e-mail et rôle', async () => {

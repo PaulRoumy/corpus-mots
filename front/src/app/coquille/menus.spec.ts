@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { Authentification } from '../commun/authentification/authentification';
 import { CompteCourant } from '../commun/compte-courant';
 import { provideIcones } from '../commun/icones';
@@ -63,13 +63,28 @@ describe('Menus de la barre supérieure', () => {
     const plus = await ouvrirMenu(fixture);
 
     expect(plus.getAttribute('aria-label')).toBe('Ajouter');
-    expect(entrees()).toEqual(['Nouvelle préparation', 'Ajouter une image']);
+    expect(entrees()).toEqual([
+      'Nouvelle préparation',
+      'Ajouter une image',
+      'Importer des fichiers',
+    ]);
     entree('Nouvelle préparation').click();
     expect(ouvrirNouvellePreparation).toHaveBeenCalledWith(plus);
 
     await ouvrirMenu(fixture);
     entree('Ajouter une image').click();
     expect(ouvrirAjouterImage).toHaveBeenCalledWith(plus);
+  });
+
+  it('« + › Importer des fichiers » : icône « importer », ouvre la page d’Import sans brouillon', async () => {
+    const naviguer = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(MenuAjouter);
+    await ouvrirMenu(fixture);
+
+    const importer = entree('Importer des fichiers');
+    expect(importer.querySelector('mat-icon')?.getAttribute('svgIcon')).toBe('importer');
+    importer.click();
+    expect(naviguer).toHaveBeenCalledWith(['/importation']);
   });
 
   it('Menu de profil : initiale, nom, entrées sans Administration ; Se déconnecter', async () => {

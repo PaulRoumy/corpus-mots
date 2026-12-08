@@ -241,6 +241,12 @@ $typographie-material: (
   --cm-largeur-vignette-banque-min: 150px;
   --cm-hauteur-photo-banque: 108px;
   --cm-taille-image-banque: 96px;
+  // Import (DESIGN.md › zone-depot-import, carte-verification-import, story 5.1) : bordure de la Zone de dépôt en tirets
+  // de 2 px ; Cartes de vérification de 176 px au moins, zone de l'image de 144 px de haut, miniature de 128 px au plus.
+  --cm-epaisseur-bordure-zone-depot: 2px;
+  --cm-largeur-carte-verification-min: 176px;
+  --cm-hauteur-photo-verification: 144px;
+  --cm-taille-image-verification: 128px;
   // Vignette de la Banque dont la Carte d'identité est ouverte (story 3.1, partie 2) : anneau `primary` de 2 px
   // (DESIGN.md › case-selection, selected-card-ring).
   --cm-epaisseur-anneau-vignette-ouverte: 2px;

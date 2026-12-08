@@ -56,6 +56,13 @@ export const routes: Routes = [
         title: 'Fiches · corpus-mots',
       },
       {
+        // Import (story 5.1), ouvert par « + › Importer des fichiers » ; `?brouillon=<id>`, lu en `input()`, relit un
+        // brouillon. Chargé à la demande : Zone de dépôt et Cartes de vérification hors du paquet initial.
+        path: 'importation',
+        loadComponent: () => import('./importation/importation').then((m) => m.Importation),
+        title: 'Importer des fichiers · corpus-mots',
+      },
+      {
         path: 'mon-compte',
         // Chargée à la demande : les formulaires Material restent hors du paquet initial.
         loadComponent: () => import('./compte/mon-compte').then((m) => m.MonCompte),
