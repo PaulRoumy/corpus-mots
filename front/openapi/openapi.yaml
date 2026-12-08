@@ -1159,6 +1159,105 @@ components:
           - adjectif
           - adverbe
           - autre
+    ImportBrouillonDto:
+      type: object
+      required:
+      - id
+      - etat
+      - fichiers
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        etat:
+          type: string
+          enum:
+          - en_cours
+          - valide
+          - abandonne
+        fichiers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportFichierDto"
+          description: "Fichiers déposés, dans l'ordre de dépôt"
+    ImportDepotDto:
+      type: object
+      required:
+      - fichier
+      properties:
+        fichier:
+          type: string
+          format: binary
+          description: "Fichier .docx ou .pptx, 20 Mo au plus ; son nom, extension\
+            \ comprise, est gardé"
+    ImportFichierDto:
+      type: object
+      required:
+      - id
+      - nom
+      - ordre
+      - statut
+      - imagesIgnorees
+      - paires
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        nom:
+          type: string
+          description: Nom du fichier déposé
+        ordre:
+          type: integer
+          format: int32
+          description: "Rang de dépôt dans le brouillon, à partir de 1"
+        statut:
+          type: string
+          enum:
+          - extrait
+          - probleme
+        codeProbleme:
+          type: string
+          description: "Code du problème, présent seulement si statut = probleme"
+          enum:
+          - importation.format_ancien
+          - importation.fichier_illisible
+        imagesIgnorees:
+          type: integer
+          format: int32
+          description: "Images du fichier non reprises, d'un format refusé (EMF, WMF,\
+            \ TIFF, SVG…) ou absentes du fichier"
+        paires:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportPaireDto"
+          description: "Paires extraites, dans l'ordre du document ; vide pour un\
+            \ fichier en problème. Une image déjà gardée dans le brouillon n'en donne\
+            \ pas une seconde"
+    ImportPaireDto:
+      type: object
+      required:
+      - id
+      - motPropose
+      - ordre
+      - largeur
+      - hauteur
+      properties:
+        id:
+          $ref: "#/components/schemas/UUID"
+        motPropose:
+          type: string
+          description: "Texte brut voisin de l'image (espaces réduites, rogné, 200\
+            \ caractères au plus) ; vide si aucun texte n'était voisin"
+        ordre:
+          type: integer
+          format: int32
+          description: "Rang dans le document, à partir de 1"
+        largeur:
+          type: integer
+          format: int32
+          description: "Largeur de l'image réduite, en pixels"
+        hauteur:
+          type: integer
+          format: int32
+          description: "Hauteur de l'image réduite, en pixels"
     InvitationDto:
       type: object
       required:
@@ -2966,6 +3065,102 @@ paths:
                 $ref: "#/components/schemas/CarteIdentiteImageDto"
       tags:
       - Images Resource
+  /api/imports:
+    post:
+      summary: "Créer un brouillon d'Import vide, en cours, pour l'enseignant connecté"
+      operationId: creerImport
+      responses:
+        "201":
+          description: "Brouillon créé, sans fichier"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportBrouillonDto"
+      tags:
+      - Imports Resource
+  /api/imports/{id}:
+    get:
+      summary: "Brouillon d'Import de l'enseignant connecté : état, fichiers dans\
+        \ l'ordre de dépôt, paires de chaque fichier dans l'ordre du document"
+      operationId: lireImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportBrouillonDto"
+      tags:
+      - Imports Resource
+  /api/imports/{id}/fichiers:
+    post:
+      summary: "Déposer un fichier .docx ou .pptx dans un brouillon d'Import en cours\
+        \ et en extraire les paires image + mot ; un fichier .doc, .ppt ou illisible\
+        \ est gardé en problème, sans paire. 409 importation.brouillon_clos si le\
+        \ brouillon n'est plus en cours"
+      operationId: deposerFichierImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ImportDepotDto"
+        required: true
+      responses:
+        "201":
+          description: "Fichier déposé, extrait ou en problème"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportFichierDto"
+      tags:
+      - Imports Resource
+  /api/imports/{id}/paires/{paireId}/fichier:
+    get:
+      summary: "Image d'une paire d'un brouillon d'Import de l'enseignant connecté\
+        \ (JPEG ou PNG, sans métadonnées)"
+      operationId: fichierPaireImport
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - name: paireId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - description: "miniature (256 px au plus, pour les listes) ou grande (par dé\
+          faut)"
+        schema:
+          type: string
+          enum:
+          - miniature
+          - grande
+        name: taille
+        in: query
+      responses:
+        "200":
+          description: "Image de la paire, à la taille demandée"
+          content:
+            image/*:
+              schema:
+                format: binary
+                type: string
+      tags:
+      - Imports Resource
   /api/modules/{id}:
     delete:
       summary: "Supprimer un Module (son créateur ou l'administrateur) : les Préparations\

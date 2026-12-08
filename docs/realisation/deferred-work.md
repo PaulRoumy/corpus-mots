@@ -172,6 +172,7 @@
 - source_spec: none
   summary: Fixer `quarkus.http.body.uploads-directory` vers un dossier inscriptible par l'utilisateur 1001 (`${java.io.tmpdir}` ou `tmpfs` du `compose.yaml`), vérifier un téléversement sur l'image construite (`podman run`), et corriger dans `deploiement/README.md` la phrase « aucun fichier sur le disque du serveur ».
   evidence: Revue de mi-epic de l'Epic 2 (2026-11-13, diff 757d63c..8a08761, action 11 de la rétrospective de l'Epic 1), lentille adversarial (non vérifié dans un conteneur, gravité haute si confirmé) : le réglage n'est pas fixé, Quarkus écrit les fichiers reçus par rapport au répertoire courant `/app`, créé par root, alors que le `Containerfile` passe en `USER 1001` ; les `@QuarkusTest`, hors conteneur, ne le voient pas.
+  status: fait (`docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md` : `uploads-directory=${java.io.tmpdir}`, phrase du README corrigée ; vérification sur l'image construite renvoyée à la démo de fin de l'Epic 5).
 - source_spec: none
   summary: Limiter les réductions d'images simultanées dans `ReductionImages` (sémaphore, 503 au-delà) pour borner la mémoire du décodage AWT.
   evidence: Revue de mi-epic de l'Epic 2 (2026-11-13, diff 757d63c..8a08761, action 11 de la rétrospective de l'Epic 1), lentille edge-case-hunter : plusieurs fichiers de 20 Mo décodés en parallèle peuvent épuiser le tas et faire tomber tout le back.
@@ -380,3 +381,27 @@
   summary: Story 4.7 partie 2 (front) : rubrique Fiches avec Lignes d'historique (titre, Modèle, source, date, « Refaire » tonal ; squelette de liste ; État vide « Fiche thématique » sans Fiche ; source indisponible signalée et « Refaire » désactivé) via GET /fiches ; « Refaire » rouvre la Génération de Fiche avec la même source (adresse) et les mêmes réglages ; une nouvelle Fiche reprend Modèle, Écritures, article, tri et cartes par page de la dernière (GET /fiches, premier élément).
   evidence: Découpage de la story 4.7 décidé par Paul le 2026-12-07 (4a).
   status: fait (`docs/realisation/spec-4-7-2-historique-des-fiches-cote-front.md`).
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Story 5.1 partie 2 (front) : entrée « Importer des fichiers » du menu « + » vers une route différée `importation/` ; Zone de dépôt (glisser-déposer et bouton « Choisir des fichiers », plusieurs .docx/.pptx, 20 Mo par fichier et 100 Mo au total contrôlés avant envoi) ; POST /imports puis un POST /imports/{id}/fichiers par fichier, l'un après l'autre, avec la progression de chaque fichier ; carte de problème par fichier (format ancien, illisible, images non reprises) ; écran de vérification en lecture (Carte de vérification : image par GET …/paires/{paireId}/fichier, Mot proposé, fichier d'origine). Codes à traduire : `importation.format_ancien`, `importation.fichier_illisible` (`codeProbleme` d'un fichier) et `importation.brouillon_clos` (409 au dépôt).
+  evidence: Découpage de la story 5.1 décidé par Paul le 2026-12-08 (1a).
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Les brouillons d'Import (`import_brouillon`, en cascade `import_fichier` et `import_paire`) devront être purgés avec la suppression de compte (AD-18), comme l'historique des Fiches et les Notifications.
+  evidence: Story 5.1 partie 1 (2026-12-08) : la suppression de compte n'existe pas encore ; la page Données personnelles annonce déjà l'effacement des données à la suppression du compte.
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Vérifier `quarkus.http.body.uploads-directory=${java.io.tmpdir}` sur l'image construite (`podman run`, utilisateur 1001) : un dépôt d'Import écrit puis efface son fichier temporaire.
+  evidence: Revue de la story 5.1 partie 1 (Verification Gap, VG-6), 2026-12-08 ; les @QuarkusTest tournent hors conteneur. Renvoyé à la démo de fin de l'Epic 5.
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Un brouillon d'Import `en_cours` vide ou délaissé n'est jamais purgé, et rien n'impose un seul brouillon ouvert par enseignant ; décider en 5.5 (reprise du brouillon ouvert, ou index unique partiel) et l'inclure dans la purge.
+  evidence: Revue de la story 5.1 partie 1 (Blind Hunter BH-2, Edge Case Hunter ECH-15), 2026-12-08 ; chaque POST /imports crée un brouillon ; la purge d'AD-11 ne vise que `valide` et `abandonne`.
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Borner un dépôt d'Import : nombre de paires par fichier, mémoire des réductions (avec le sémaphore de `ReductionImages` déjà reporté) et taille décompressée des .docx et .pptx (`ZipSecureFile`), pour éviter un `OutOfMemoryError`.
+  evidence: Revue de la story 5.1 partie 1 (BH-4, ECH-4, ECH-5), 2026-12-08 ; toutes les images réduites d'un fichier restent en mémoire jusqu'à l'écriture.
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Couverture de l'extraction à confronter aux vrais imagiers (démo) : images dans un contrôle de contenu, une zone de texte ou en VML (.docx) et dans un tableau ou un remplissage (.pptx), ni extraites ni comptées ; cellules fusionnées (cellule du dessous prise par rang) ; texte d'une zone de texte Word non lu ; plusieurs images d'un paragraphe avec la même ligne ; ordre d'empilement au lieu de l'ordre de lecture.
+  evidence: Revue de la story 5.1 partie 1 (BH-5, BH-6, BH-7, ECH-10, ECH-11, ECH-13, VG-o1), 2026-12-08 ; constaté par lecture de POI, fréquence inconnue.
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Réconcilier AD-11 dans la spine (et `epic-5-context.md`) : troisième table `import_fichier` (fichiers en problème gardés pour leur carte), empreinte SHA-256 qui ne garde qu'une fois une image répétée par brouillon, un fichier par requête de dépôt.
+  evidence: Revue de la story 5.1 partie 1 (BH-12), 2026-12-08.
+- source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
+  summary: Avec la validation et l'abandon (5.4, 5.5), compléter le texte de conservation des brouillons d'Import (page Données personnelles, `deploiement/README.md`) : effacés 30 jours après la validation ou l'abandon.
+  evidence: Revue de la story 5.1 partie 1 (BH-1, ECH-16), 2026-12-08 ; le texte dit aujourd'hui seulement « conservé tant que l'Import n'est pas terminé ».

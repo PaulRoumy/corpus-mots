@@ -55,6 +55,12 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
           </li>
           <li>l'historique des Fiches que vous générez ;</li>
           <li>
+            les brouillons de vos Imports : le nom des fichiers .docx et .pptx déposés, les images
+            qui en sont extraites, réduites et sans métadonnées, et les mots proposés à côté ; le
+            fichier déposé lui-même n'est pas gardé. Un brouillon est conservé tant que l'Import
+            n'est pas terminé ;
+          </li>
+          <li>
             les notifications reçues quand une Image que vous utilisez est retirée de la banque ou
             supprimée par son propriétaire ;
           </li>
