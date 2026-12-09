@@ -406,6 +406,7 @@
 - source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
   summary: Avec la validation et l'abandon (5.4, 5.5), compléter le texte de conservation des brouillons d'Import (page Données personnelles, `deploiement/README.md`) : effacés 30 jours après la validation ou l'abandon.
   evidence: Revue de la story 5.1 partie 1 (BH-1, ECH-16), 2026-12-08 ; le texte dit aujourd'hui seulement « conservé tant que l'Import n'est pas terminé ».
+  status: fait (`docs/realisation/spec-5-4-1-valider-l-import-cote-back.md` : page Données personnelles, `deploiement/README.md`, `deploiement/RESTAURATION.md`).
 - source_spec: `docs/realisation/spec-5-1-2-depot-et-verification-cote-front.md`
   summary: Vérification manuelle de la story 5.1 partie 2 : déposer un vrai .docx et un vrai .pptx dans l'application lancée, puis lire la progression par fichier, les cartes de problème et les Cartes de vérification (miniatures comprises).
   evidence: Implémentation du 2026-12-08 : tests Vitest et build verts, mais aucun parcours connecté (Keycloak) n'a pu être mené par l'agent. Renvoyé à la démo de fin de l'Epic 5.
@@ -419,6 +420,7 @@
 - source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
   summary: Validation (5.4) : refuser une paire dont le Mot extrait dépasse 100 caractères une fois normalisé (texte extrait jusqu'à 200), et le signaler sur la carte (mot à corriger) ; appliquer aussi la règle du Sens unique, calculée à la lecture et non enregistrée dans `sens_id`.
   evidence: Revue de la story 5.2 partie 1 (BH-2, ECH-1, ECH-2), 2026-12-08 ; aujourd'hui seule une correction est refusée (`importation.mot_invalide`).
+  status: fait côté back (`docs/realisation/spec-5-4-1-valider-l-import-cote-back.md` : 409 `importation.paire_bloquante`, raison `mot_invalide` ; Sens unique repris à la validation) ; le signalement sur la carte revient à la partie 2 (front).
 - source_spec: `docs/realisation/spec-5-2-1-verifier-les-paires-cote-back.md`
   summary: `DetectionMots.detecterFormes` fait une requête par forme (`parCle`) et charge tous les Sens et Images des Mots détectés, à chaque lecture ou écriture d'un brouillon ; passer à une requête `forme_cle in (…)` si un brouillon de centaines de paires devient lent.
   evidence: Revue de la story 5.2 partie 1 (BH-5), 2026-12-08 ; acceptable pour quelques dizaines de paires.
@@ -435,6 +437,13 @@
 - source_spec: `docs/realisation/spec-5-3-1-completer-en-lot-cote-back.md`
   summary: Validation (5.4) : un Album, un Module ou un Thème supprimé après avoir été donné à une paire reste dans le brouillon par son UUID (aucune clé étrangère, aucun observateur de `ThemeSupprime` ni `ModuleSupprime` dans `importation`, un Thème porté seulement par un brouillon ne compte pas pour `UtilisationThemes`) ; la lecture l'ignore déjà (Album ou Module nul, `albumRequis` recalculé, Thème omis), la validation doit relire les référentiels (verrous partagés `moduleVerrouille`, `themesVerrouilles`) et ignorer ou refuser ces valeurs.
   evidence: Implémentation de la story 5.3 partie 1, 2026-12-08.
+  status: fait (`docs/realisation/spec-5-4-1-valider-l-import-cote-back.md` : Module et Thèmes relus en verrou partagé et ignorés s'ils ont disparu ; Album relu par la vérification, `album_requis` s'il manque ; les Albums ne se suppriment pas, d'où aucun verrou).
 - source_spec: `docs/realisation/spec-5-3-2-completer-en-lot-cote-front.md`
   summary: Vérification manuelle de la story 5.3 partie 2 : sur un vrai Import dans l'application lancée, plage par Maj+clic, Album et Module (et création d'Album dans le panneau), Thème, type « image d'album » sans Album (carte « Album d'origine requis »), Écarter en lot puis Annuler.
   evidence: Implémentation du 2026-12-09 : tests Vitest et build verts, mais aucun parcours connecté (Keycloak) n'a été mené par l'agent. Renvoyé à la démo de fin de l'Epic 5.
+- source_spec: `docs/realisation/spec-5-4-1-valider-l-import-cote-back.md`
+  summary: Story 5.4 partie 2 (front) : bouton « Valider » désactivé tant qu'une carte bloque (mot manquant, Sens à choisir, Album d'origine requis) ; choix facultatif d'une Préparation (`DialogueChoixPreparation`) ; validation paire par paire (`validerPaireImport`) avec progression ; carte signalée quand le Mot existait déjà (`motExistant`) ou quand l'Image n'a pas été liée à la Préparation (`non_liee`, « déjà illustré dans la préparation ») ; Bandeau d'erreur « Réessayer » pour les paires restantes, paires créées gardées ; fin vers la Banque sur Mes mots ; brouillon `valide` au rechargement (plus de Zone de dépôt ni de vérification modifiable) et 409 `importation.brouillon_clos` traité ; codes `importation.paire_bloquante` (raison lue dans le champ `raison` du problème : `mot_manquant`, `mot_invalide`, `sens_a_choisir`, `album_requis`, `ecartee`), `importation.paire_validee` et `importation.paire_modifiee` traduits ; paires validées exclues de la sélection et des corrections.
+  evidence: Découpage de la story 5.4 décidé par Paul le 2026-12-09 (1a).
+- source_spec: `docs/realisation/spec-5-4-1-valider-l-import-cote-back.md`
+  summary: Abandon (5.5) : poser `clos_le = now()` en même temps que `etat = 'abandonne'` (sinon la purge ne l'efface jamais), et envisager la contrainte `(etat = 'en_cours') = (clos_le is null)` ; traiter aussi le brouillon dont toutes les paires sont écartées sans aucune Image.
+  evidence: Revue de la story 5.4 partie 1 (BH-7, ECH-5), 2026-12-09.

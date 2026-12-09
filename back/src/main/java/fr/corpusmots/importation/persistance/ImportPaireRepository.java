@@ -19,7 +19,7 @@ public class ImportPaireRepository implements PanacheRepositoryBase<ImportPaire,
     /** Arguments du constructeur de {@link PaireResume}, sur l'alias {@code p}. */
     private static final String RESUME = "(p.id, p.fichierId, p.ordre, p.motPropose, p.largeur, p.hauteur, p.ecartee,"
             + " p.typeImage, p.sensId, p.nouveauSensLibelle, p.nouveauSensCategorie, p.albumId, p.moduleId, p.source,"
-            + " p.licence)";
+            + " p.licence, p.imageId)";
 
     /** Identifiant tiré par la base ({@code uuidv7()}), comme toute clé de l'application (conventions). */
     public UUID nouvelIdentifiant() {
@@ -210,6 +210,64 @@ public class ImportPaireRepository implements PanacheRepositoryBase<ImportPaire,
                 .setParameter("ecartee", ecartee)
                 .setParameter("paire", paireId)
                 .executeUpdate();
+    }
+
+    /**
+     * Enregistre l'Image {@code imageId} créée par la validation de la paire {@code paireId}, et si son Mot existait
+     * déjà.
+     */
+    public void valider(UUID paireId, UUID imageId, boolean motExistant) {
+        getEntityManager().createQuery("update ImportPaire p set p.imageId = :image, p.motExistant = :existant"
+                + " where p.id = :paire")
+                .setParameter("image", imageId)
+                .setParameter("existant", motExistant)
+                .setParameter("paire", paireId)
+                .executeUpdate();
+    }
+
+    /** Vrai si le Mot de la paire validée {@code paireId} existait déjà au moment de sa validation. */
+    public boolean motExistant(UUID paireId) {
+        return Boolean.TRUE.equals(getEntityManager().createQuery("select p.motExistant from ImportPaire p"
+                + " where p.id = :paire", Boolean.class)
+                .setParameter("paire", paireId)
+                .getSingleResult());
+    }
+
+    /** Vrai si l'une des paires {@code paireIds} est déjà validée (elle porte une Image). */
+    public boolean contientValidee(Collection<UUID> paireIds) {
+        return !paireIds.isEmpty() && getEntityManager().createQuery("select count(p) from ImportPaire p"
+                + " where p.id in :paires and p.imageId is not null", Long.class)
+                .setParameter("paires", paireIds)
+                .getSingleResult() > 0;
+    }
+
+    /** Nombre de paires du brouillon {@code brouillonId} déjà validées. */
+    public long nombreValidees(UUID brouillonId) {
+        return getEntityManager().createQuery("select count(p) from ImportPaire p, ImportFichier f"
+                + " where f.id = p.fichierId and f.brouillonId = :brouillon and p.imageId is not null", Long.class)
+                .setParameter("brouillon", brouillonId)
+                .getSingleResult();
+    }
+
+    /** Nombre de paires non écartées du brouillon {@code brouillonId} qui n'ont pas encore d'Image. */
+    public long nombreAValider(UUID brouillonId) {
+        return getEntityManager().createQuery("select count(p) from ImportPaire p, ImportFichier f"
+                + " where f.id = p.fichierId and f.brouillonId = :brouillon and p.ecartee = false"
+                + " and p.imageId is null", Long.class)
+                .setParameter("brouillon", brouillonId)
+                .getSingleResult();
+    }
+
+    /**
+     * Image réduite de la paire {@code paireId} (octets, miniature, format, dimensions) ; l'appelant a vérifié que la
+     * paire est celle d'un brouillon de l'enseignant courant.
+     */
+    public ImagePaire image(UUID paireId) {
+        return getEntityManager().createQuery("select new " + ImagePaire.class.getName()
+                + "(p.octets, p.miniature, p.typeMime, p.largeur, p.hauteur) from ImportPaire p where p.id = :paire",
+                ImagePaire.class)
+                .setParameter("paire", paireId)
+                .getSingleResult();
     }
 
     /** Empreintes des images déjà gardées dans le brouillon. */

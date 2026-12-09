@@ -9,7 +9,9 @@ import java.util.UUID;
 /**
  * Brouillon d'Import d'un enseignant (FR-23, AD-11) : ses fichiers déposés ({@link ImportFichier}) et leurs paires
  * ({@link ImportPaire}), écrits uniquement par {@code importation.service}. L'enseignant appartient à {@code comptes}
- * et est référencé par UUID (AD-1). États : {@code en_cours}, {@code valide}, {@code abandonne}.
+ * et est référencé par UUID (AD-1). États : {@code en_cours}, {@code valide}, {@code abandonne} ; un brouillon clos
+ * porte la date de sa clôture ({@code clos_le}, écrite par {@link ImportBrouillonRepository#valider}), d'où part le
+ * délai de purge (story 5.4).
  */
 @Entity
 @Table(name = "import_brouillon")
@@ -54,5 +56,9 @@ public class ImportBrouillon {
 
     public boolean enCours() {
         return EN_COURS.equals(etat);
+    }
+
+    public boolean abandonne() {
+        return ABANDONNE.equals(etat);
     }
 }

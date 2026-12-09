@@ -46,7 +46,7 @@ describe('TexteDonneesPersonnelles', () => {
       "un Mot tapé rejoint le lexique de l'école, sans nom d'auteur",
       "Les Mots tapés restent dans le lexique de l'école, sans nom d'auteur.",
       "l'historique des Fiches",
-      "les brouillons de vos Imports : le nom des fichiers .docx et .pptx déposés, les images qui en sont extraites, réduites et sans métadonnées, et les mots proposés à côté ; le fichier déposé lui-même n'est pas gardé. Un brouillon est conservé tant que l'Import n'est pas terminé",
+      "les brouillons de vos Imports : le nom des fichiers .docx et .pptx déposés, les images qui en sont extraites, réduites et sans métadonnées, et les mots proposés à côté ; le fichier déposé lui-même n'est pas gardé. Un Import non terminé est conservé tant que vous ne l'avez ni validé ni abandonné ; son brouillon est effacé 30 jours après la validation ou l'abandon, et les Images créées en validant restent dans Mes mots",
       'les notifications reçues quand une Image que vous utilisez est retirée de la banque ou supprimée par son propriétaire',
       "vous pouvez supprimer une de vos Images : elle est effacée, sauf si des collègues l'utilisent ; elle est alors gardée dans leurs Préparations, hors de la banque, et effacée quand plus aucun ne l'utilise",
       'les mois au cours desquels vous avez utilisé',

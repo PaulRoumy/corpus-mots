@@ -492,6 +492,43 @@ public class Images {
      */
     @Transactional
     public ImageVue televerser(TeleverserImageCommande commande) {
+        return creer(commande, null);
+    }
+
+    /**
+     * Crée, comme {@link #televerser}, l'Image de la paire d'Import {@code importPaireId} validée par l'enseignant
+     * courant (FR-25, story 5.4) : {@code privee}, jamais versée, marquée de cette paire. Une paire ne crée qu'une Image
+     * ({@code image.import_paire_id} unique) : l'appelant, sous le verrou du brouillon, ne l'appelle que pour une paire
+     * qui n'a pas encore d'Image. Rejoint la transaction de l'appelant.
+     *
+     * @throws ErreurMetier les refus de {@link #televerser}
+     * @throws IllegalArgumentException si la paire manque, ou comme {@link #televerser}
+     */
+    @Transactional
+    public ImageVue televerserDepuisImport(UUID importPaireId, TeleverserImageCommande commande) {
+        if (importPaireId == null) {
+            throw new IllegalArgumentException("Paire d'Import absente");
+        }
+        return creer(commande, importPaireId);
+    }
+
+    /**
+     * Image créée par la validation de la paire d'Import {@code importPaireId} : son identifiant, son Sens et le Mot de
+     * ce Sens ; vide s'il n'y en a pas (ou si elle a été supprimée depuis). L'appelant a vérifié que la paire est celle
+     * d'un brouillon de l'enseignant courant. Lecture seule.
+     */
+    @Transactional
+    public Optional<ImageImportVue> deLaPaireImport(UUID importPaireId) {
+        if (importPaireId == null) {
+            return Optional.empty();
+        }
+        return images.deLaPaireImport(importPaireId)
+                .map(image -> new ImageImportVue(image.id(), image.sensId(), lexique.sens(image.sensId())
+                        .orElseThrow(() -> new IllegalStateException("Sens introuvable de l'Image " + image.id()))
+                        .motId()));
+    }
+
+    private ImageVue creer(TeleverserImageCommande commande, UUID importPaireId) {
         TypeImage type = commande.typeImage();
         if (type == null) {
             throw new ErreurMetier(400, CODE_REQUETE_INVALIDE, "Le type d'image est obligatoire");
@@ -508,6 +545,9 @@ public class Images {
         Image image = Image.nouvelle(images.nouvelIdentifiant(), proprietaire, commande.sensId(), TYPE_MEDIA_IMAGE,
                 type.valeur(), licence == null ? null : licence.valeur(), source, auteur, albumId,
                 EtatImage.PRIVEE.valeur(), commande.arasaacId());
+        if (importPaireId != null) {
+            image.provenirDeLaPaire(importPaireId);
+        }
         if (commande.section() != null) {
             image.classer(Set.of(commande.section()), null, Set.of());
         }

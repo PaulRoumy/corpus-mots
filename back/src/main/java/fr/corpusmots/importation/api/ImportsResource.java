@@ -6,6 +6,7 @@ import fr.corpusmots.importation.service.FichierPaireImportVue;
 import fr.corpusmots.importation.service.Imports;
 import fr.corpusmots.importation.service.LotImport;
 import fr.corpusmots.importation.service.NouveauSensImportCommande;
+import fr.corpusmots.importation.service.ValidationImport;
 import fr.corpusmots.importation.service.VerificationImport;
 import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
 import jakarta.inject.Inject;
@@ -34,11 +35,12 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.jboss.resteasy.reactive.ResponseStatus;
 
 /**
- * Brouillons d'Import de l'enseignant connecté (FR-23, FR-24, stories 5.1 à 5.3) : création, dépôt d'un fichier à la
- * fois, lecture, octets d'une paire, vérification des paires (correction du Mot, choix du Sens, écart) et lot
- * (classement complété, écart en une fois). Toute écriture sur une paire exige un brouillon en cours
- * ({@code 409 importation.brouillon_clos}). Le brouillon d'un collègue répond {@code 404 ressource.introuvable}, comme
- * un identifiant inexistant. Aucune Image, aucun Mot, aucun Sens n'est créé avant la validation (AD-11).
+ * Brouillons d'Import de l'enseignant connecté (FR-23 à FR-25, stories 5.1 à 5.4) : création, dépôt d'un fichier à
+ * la fois, lecture, octets d'une paire, vérification des paires (correction du Mot, choix du Sens, écart), lot
+ * (classement complété, écart en une fois) et validation, paire par paire. Toute écriture sur une paire exige un
+ * brouillon en cours ({@code 409 importation.brouillon_clos}). Le brouillon d'un collègue répond
+ * {@code 404 ressource.introuvable}, comme un identifiant inexistant. Aucune Image, aucun Mot, aucun Sens n'est créé
+ * avant la validation (AD-11).
  */
 @Path("/imports")
 @Produces(MediaType.APPLICATION_JSON)
@@ -57,6 +59,9 @@ public class ImportsResource {
 
     @Inject
     LotImport lots;
+
+    @Inject
+    ValidationImport validation;
 
     @POST
     @ResponseStatus(201)
@@ -204,6 +209,25 @@ public class ImportsResource {
     @APIResponse(responseCode = "204", description = "Paires écartées ou rétablies")
     public void ecarterEnLot(@PathParam("id") UUID id, @RequestBody(required = true) ImportEcartPairesDto ecart) {
         lots.ecarter(id, ecart == null ? null : ecart.paireIds(), ecart == null ? null : ecart.ecartee());
+    }
+
+    @POST
+    @Path("/{id}/paires/{paireId}/validation")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(operationId = "validerPaireImport",
+            summary = "Valider une paire d'un brouillon d'Import de l'enseignant connecté : son Image est créée dans"
+                    + " Mes mots, privee, jamais versée, et liée à la Préparation facultative. Rejouée, la même Image"
+                    + " est rendue sans rien créer. La paire qui termine le brouillon le passe à valide. 409"
+                    + " importation.brouillon_clos si le brouillon est abandonné, ou validé pour une paire sans Image ;"
+                    + " 409 importation.paire_bloquante, avec la raison (ecartee, mot_manquant, mot_invalide,"
+                    + " sens_a_choisir, album_requis)")
+    @APIResponse(responseCode = "200", description = "Paire validée",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = ImportResultatValidationDto.class)))
+    public ImportResultatValidationDto valider(@PathParam("id") UUID id, @PathParam("paireId") UUID paireId,
+            @RequestBody(required = false) ImportValidationPaireDto corps) {
+        return ImportResultatValidationDto.de(validation.valider(id, paireId,
+                corps == null ? null : corps.preparationId()));
     }
 
     private static boolean miniature(String taille) {

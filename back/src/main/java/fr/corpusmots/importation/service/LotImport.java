@@ -72,6 +72,7 @@ public class LotImport {
      *         inconnu ; {@code 409 importation.brouillon_clos} s'il n'est plus {@code en_cours} ;
      *         {@code 400 requete.invalide} pour une liste de paires absente, vide, trop longue ou qui contient
      *         {@code null} ; {@code 404 ressource.introuvable} si une paire n'est pas dans ce brouillon ;
+     *         {@code 409 importation.paire_validee} si l'une est déjà validée (toute la requête est refusée) ;
      *         {@code 400 requete.invalide} pour une Section, un type ou une licence inconnus, une licence qui ne se
      *         choisit pas, plus de {@value #NOMBRE_MAX_THEMES} Thèmes ajoutés ou retirés, un Thème {@code null}, une
      *         commande sans aucune valeur ou une même valeur donnée et retirée ; {@code 400 importation.source_invalide}
@@ -136,6 +137,7 @@ public class LotImport {
 
     /**
      * Écarte les paires {@code paireIds} ({@code ecartee} vrai) ou les rétablit, sans effet sur celles qui le sont déjà.
+     * Un écart qui laisse le brouillon sans paire à valider, d'autres ayant été validées, le passe à {@code valide}.
      *
      * @throws ErreurMetier comme {@link #completer}, pour le brouillon et les paires ; {@code 400 requete.invalide} si
      *         {@code ecartee} est {@code null}
@@ -147,6 +149,9 @@ public class LotImport {
             throw invalide("Dites s'il faut écarter ou rétablir les paires");
         }
         paires.ecarter(ids, ecartee);
+        if (ecartee) {
+            verification.validerSiTermine(brouillonId);
+        }
     }
 
     /**
@@ -165,6 +170,9 @@ public class LotImport {
         }
         if (paires.nombreDuBrouillon(brouillonId, ids) != ids.size()) {
             throw Imports.introuvable();
+        }
+        if (paires.contientValidee(ids)) {
+            throw VerificationImport.paireValidee();
         }
         brouillons.toucher(brouillonId);
         return ids;

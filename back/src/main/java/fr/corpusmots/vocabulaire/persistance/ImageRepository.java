@@ -23,6 +23,11 @@ public class ImageRepository implements PanacheRepositoryBase<Image, UUID> {
         return find("id", id).withLock(LockModeType.PESSIMISTIC_WRITE).firstResultOptional();
     }
 
+    /** Image créée par la validation de la paire d'Import {@code importPaireId} (story 5.4), vide s'il n'y en a pas. */
+    public Optional<Image> deLaPaireImport(UUID importPaireId) {
+        return find("importPaireId", importPaireId).firstResultOptional();
+    }
+
     /**
      * Images {@code ids} qui existent, verrouillées ({@code SELECT … FOR UPDATE}) jusqu'à la fin de la transaction en
      * une seule requête, dans l'ordre des identifiants de PostgreSQL : deux lots qui se recouvrent prennent leurs

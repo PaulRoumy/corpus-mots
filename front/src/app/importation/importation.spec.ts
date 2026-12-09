@@ -51,6 +51,7 @@ function extrait(nom: string, mots: string[], ordre = 1, imagesIgnorees = 0): Im
       themes: [],
       sections: [],
       albumRequis: false,
+      imageId: null,
     })),
   };
 }

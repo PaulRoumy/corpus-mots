@@ -78,6 +78,13 @@ public class Image {
     @Column(name = "arasaac_id", updatable = false)
     private Long arasaacId;
 
+    /**
+     * Paire d'Import dont la validation a créé l'Image, UUID de {@code importation} (AD-1) ; {@code null} pour toute
+     * autre Image (story 5.4). Posé à la création et jamais modifié ensuite ; unique en base (idempotence).
+     */
+    @Column(name = "import_paire_id", updatable = false)
+    private UUID importPaireId;
+
     @ElementCollection
     @CollectionTable(name = "image_section", joinColumns = @JoinColumn(name = "image_id"))
     @Column(name = "section", nullable = false)
@@ -123,6 +130,14 @@ public class Image {
         image.etat = etat;
         image.arasaacId = arasaacId;
         return image;
+    }
+
+    /**
+     * Marque une Image nouvelle, avant son enregistrement, comme créée par la validation de la paire d'Import
+     * {@code importPaireId} (story 5.4).
+     */
+    public void provenirDeLaPaire(UUID importPaireId) {
+        this.importPaireId = importPaireId;
     }
 
     /**
@@ -230,6 +245,11 @@ public class Image {
     /** Identifiant du pictogramme ARASAAC dont l'Image a été créée, {@code null} pour une autre Image. */
     public Long arasaacId() {
         return arasaacId;
+    }
+
+    /** Paire d'Import dont la validation a créé l'Image, {@code null} pour une autre Image. */
+    public UUID importPaireId() {
+        return importPaireId;
     }
 
     /** Module, {@code null} s'il n'y en a pas. */

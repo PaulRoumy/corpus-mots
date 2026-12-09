@@ -166,6 +166,17 @@ public class Lexique {
     }
 
     /**
+     * Vrai si le Mot de forme {@code normaliser(saisie)} existe déjà (même {@code forme_cle}, accents comptés, AD-10) :
+     * celui qu'obtiendrait {@link #obtenirOuCreerMot}, quel que soit l'enseignant qui l'a créé. Lecture seule ; faux pour
+     * une saisie vide ou trop longue.
+     */
+    @Transactional
+    public boolean motExiste(String saisie) {
+        String forme = normaliser(saisie);
+        return !forme.isEmpty() && forme.length() <= LONGUEUR_MAX_FORME && mots.parCle(cle(forme)).isPresent();
+    }
+
+    /**
      * Mot {@code motId}, dont l'article nul est complété par celui de {@code saisie} quand cette saisie désigne bien ce
      * Mot (même clé une fois normalisée) et porte un article : cas d'un Mot détecté, choisi par son identifiant, dont
      * l'enseignant a tapé la saisie (« le four » pour le Mot « four »). Sinon le Mot est rendu tel quel ; un article

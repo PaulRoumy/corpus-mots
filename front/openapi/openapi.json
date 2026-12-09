@@ -1355,6 +1355,57 @@
           "albumRequis" : {
             "type" : "boolean",
             "description" : "Vrai pour une paire non écartée de type image d'album sans Album (Album d'origine requis) : la validation refusera la paire dans cet état"
+          },
+          "imageId" : {
+            "description" : "Image créée par la validation de la paire, dans Mes mots ; null tant que la paire n'est pas validée",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        }
+      },
+      "ImportResultatValidationDto" : {
+        "type" : "object",
+        "required" : [ "imageId", "motExistant", "preparation", "brouillonValide" ],
+        "properties" : {
+          "imageId" : {
+            "description" : "Image créée (privee, dans Mes mots), la même au rejeu",
+            "type" : "string",
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "motId" : {
+            "description" : "Mot de l'Image ; null au rejeu si l'Image a été supprimée depuis",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "sensId" : {
+            "description" : "Sens de l'Image ; null au rejeu si l'Image a été supprimée depuis",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "motExistant" : {
+            "type" : "boolean",
+            "description" : "Vrai si le Mot existait déjà au moment de la validation (créé par un collègue depuis l'extraction compris) ; toujours vrai au rejeu"
+          },
+          "preparation" : {
+            "type" : "string",
+            "description" : "Sort de l'Image dans la Préparation : liee, non_liee (Mot déjà illustré ou autre Sens retenu : Image dans Mes mots seulement) ou aucune (sans Préparation)",
+            "enum" : [ "liee", "non_liee", "aucune" ]
+          },
+          "brouillonValide" : {
+            "type" : "boolean",
+            "description" : "Vrai si le brouillon est valide : plus aucune paire à valider"
           }
         }
       },
@@ -1408,6 +1459,20 @@
           },
           "nom" : {
             "type" : "string"
+          }
+        }
+      },
+      "ImportValidationPaireDto" : {
+        "type" : "object",
+        "properties" : {
+          "preparationId" : {
+            "description" : "Préparation de l'enseignant où lier l'Image créée ; absente : aucune",
+            "type" : [ "string", "null" ],
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/UUID"
+            }, {
+              "type" : "null"
+            } ]
           }
         }
       },
@@ -3809,6 +3874,53 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ImportPaireDto"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Bad Request"
+          }
+        },
+        "tags" : [ "Imports Resource" ]
+      }
+    },
+    "/api/imports/{id}/paires/{paireId}/validation" : {
+      "post" : {
+        "summary" : "Valider une paire d'un brouillon d'Import de l'enseignant connecté : son Image est créée dans Mes mots, privee, jamais versée, et liée à la Préparation facultative. Rejouée, la même Image est rendue sans rien créer. La paire qui termine le brouillon le passe à valide. 409 importation.brouillon_clos si le brouillon est abandonné, ou validé pour une paire sans Image ; 409 importation.paire_bloquante, avec la raison (ecartee, mot_manquant, mot_invalide, sens_a_choisir, album_requis)",
+        "operationId" : "validerPaireImport",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "paireId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "required" : false,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ImportValidationPaireDto"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Paire validée",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImportResultatValidationDto"
                 }
               }
             }

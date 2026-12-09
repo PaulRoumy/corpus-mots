@@ -27,7 +27,7 @@ public class ErreursMappers {
 
     @ServerExceptionMapper
     public Response erreurMetier(ErreurMetier erreur) {
-        return ProblemeDto.de(erreur.status(), erreur.code(), erreur.getMessage()).enReponse();
+        return ProblemeDto.de(erreur.status(), erreur.code(), erreur.getMessage(), erreur.raison()).enReponse();
     }
 
     @ServerExceptionMapper

@@ -18,6 +18,9 @@ import java.util.UUID;
  * <p>Classement (story 5.3) : Album, Module (UUID de {@code referentiels}), source et licence ; les Sections et les
  * Thèmes sont dans {@code import_paire_section} et {@code import_paire_theme}.
  *
+ * <p>Validation (story 5.4) : l'Image créée ({@code imageId}, UUID de {@code vocabulaire}) et si son Mot existait déjà
+ * ({@code motExistant}), {@code null} avant.
+ *
  * <p>Ces champs et le Mot proposé ne s'écrivent que par les mises à jour de {@link ImportPaireRepository}, qui ne
  * chargent pas les octets.
  */
@@ -84,6 +87,12 @@ public class ImportPaire {
 
     @Column
     private String licence;
+
+    @Column(name = "image_id")
+    private UUID imageId;
+
+    @Column(name = "mot_existant")
+    private Boolean motExistant;
 
     protected ImportPaire() {
     }

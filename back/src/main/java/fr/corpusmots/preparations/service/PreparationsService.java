@@ -647,6 +647,58 @@ public class PreparationsService {
     }
 
     /**
+     * Lie à la Préparation {@code id} de l'enseignant courant l'Image {@code imageId} qu'il vient de créer en validant
+     * une paire d'Import (FR-25, story 5.4), Image du Sens {@code sensId} du Mot {@code motId}. Le Mot est ajouté à la
+     * fin de la Préparation s'il n'y figure pas, avec ce Sens retenu ({@link Usages#retenirSens}) et le Thème par défaut
+     * de la Préparation ; l'Image lui est alors liée avec l'origine {@code nouvelle} ({@link Usages#lierImage}). Si le Mot
+     * y figure déjà avec ce Sens retenu et sans Image, l'Image lui est liée de même. S'il y est déjà illustré, ou y
+     * retient un autre Sens, rien n'est écrit et l'Image reste seulement dans Mes mots : {@code non_liee}, sans refus,
+     * le lien existant inchangé. Idempotente : un Mot déjà illustré par cette même Image rend {@code liee}. Préparation verrouillée ; rejoint la transaction de l'appelant (AD-17).
+     *
+     * @throws ErreurMetier {@code 404 ressource.introuvable} si la Préparation n'existe pas ou appartient à un collègue
+     * @throws IllegalArgumentException si {@code sensId} n'est pas un Sens de {@code motId} : l'appelant le garantit
+     */
+    @Transactional
+    public LienImageImportee lierImageImportee(UUID id, UUID motId, UUID sensId, UUID imageId) {
+        Preparation preparation = verrouillee(id);
+        Optional<PreparationMot> present = preparationMots.duMot(preparation.id(), motId);
+        PreparationMot ligne;
+        if (present.isPresent()) {
+            ligne = present.get();
+            ImageVue liee = usages.imagesLiees(List.of(ligne.id())).get(ligne.id());
+            if (liee != null) {
+                // Validation rejouée : l'Image est déjà liée à ce Mot.
+                return liee.id().equals(imageId) ? LienImageImportee.LIEE : LienImageImportee.NON_LIEE;
+            }
+            SensVue retenu = lexique.sensRetenus(List.of(ligne.id())).get(ligne.id());
+            if (retenu == null || !retenu.id().equals(sensId)) {
+                return LienImageImportee.NON_LIEE;
+            }
+        } else {
+            ligne = PreparationMot.nouveau(preparationMots.nouvelIdentifiant(), preparation.id(), motId,
+                    preparationMots.dernierOrdre(preparation.id()) + 1, preparation.themeDefautId());
+            preparationMots.persistAndFlush(ligne);
+            usages.retenirSens(new RetenirSensCommande(preparation.id(), ligne.id(), motId, preparation.albumId(),
+                    preparation.section(), sensId));
+        }
+        usages.lierImage(new LierImageCommande(preparation.id(), ligne.id(), imageId, preparation.albumId(),
+                preparation.section(), OrigineLien.NOUVELLE));
+        return LienImageImportee.LIEE;
+    }
+
+    /**
+     * Vérifie, sans verrou ni écriture, que la Préparation {@code id} est celle de l'enseignant courant : appelé avant
+     * la validation d'une paire d'Import (story 5.4), pour refuser tôt une Préparation de collègue, avant toute création.
+     * {@link #lierImageImportee} revérifie sous verrou.
+     *
+     * @throws ErreurMetier {@code 404 ressource.introuvable} si la Préparation n'existe pas ou appartient à un collègue
+     */
+    @Transactional
+    public void verifierPreparation(UUID id) {
+        mienne(id);
+    }
+
+    /**
      * Vérifie, sans verrou ni écriture, que le Mot de Préparation {@code motPreparationId} appartient à la Préparation
      * {@code id} de l'enseignant courant : appelé avant un appel sortant (pictogramme ARASAAC, story 2.4), pour qu'une
      * Préparation de collègue ou un Mot déjà illustré n'appelle jamais ARASAAC. L'écriture qui suit revérifie sous

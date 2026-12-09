@@ -57,8 +57,9 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
           <li>
             les brouillons de vos Imports : le nom des fichiers .docx et .pptx déposés, les images
             qui en sont extraites, réduites et sans métadonnées, et les mots proposés à côté ; le
-            fichier déposé lui-même n'est pas gardé. Un brouillon est conservé tant que l'Import
-            n'est pas terminé ;
+            fichier déposé lui-même n'est pas gardé. Un Import non terminé est conservé tant que vous
+            ne l'avez ni validé ni abandonné ; son brouillon est effacé 30 jours après la validation
+            ou l'abandon, et les Images créées en validant restent dans Mes mots ;
           </li>
           <li>
             les notifications reçues quand une Image que vous utilisez est retirée de la banque ou

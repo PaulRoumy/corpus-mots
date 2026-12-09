@@ -11,7 +11,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Schema;
  * Paire image + mot extraite d'un fichier d'Import, sans ses octets (l'image se lit par
  * {@code GET /imports/{id}/paires/{paireId}/fichier}), avec sa vérification (écart, type d'Image, Mot manquant,
  * détection du Mot et Sens choisi) et son classement, complété en lot (Album, Module, Thèmes, Sections, source,
- * licence, Album d'origine requis).
+ * licence, Album d'origine requis), et l'Image créée par sa validation.
  */
 public record ImportPaireDto(
         @Schema(required = true) UUID id,
@@ -46,7 +46,9 @@ public record ImportPaireDto(
                         "pixabay", "autre_inconnue" })
         String licence,
         @Schema(required = true, description = "Vrai pour une paire non écartée de type image d'album sans Album"
-                + " (Album d'origine requis) : la validation refusera la paire dans cet état") boolean albumRequis) {
+                + " (Album d'origine requis) : la validation refusera la paire dans cet état") boolean albumRequis,
+        @Schema(nullable = true, description = "Image créée par la validation de la paire, dans Mes mots ; null tant"
+                + " que la paire n'est pas validée") UUID imageId) {
 
     static ImportPaireDto de(ImportPaireVue vue) {
         return new ImportPaireDto(vue.id(), vue.motPropose(), vue.ordre(), vue.largeur(), vue.hauteur(), vue.ecartee(),
@@ -57,6 +59,6 @@ public record ImportPaireDto(
                 vue.module() == null ? null : new ImportModuleDto(vue.module().id(), vue.module().nom()),
                 vue.themes().stream().map(theme -> new ImportThemeDto(theme.id(), theme.nom())).toList(),
                 vue.sections().stream().map(Section::valeur).toList(), vue.source(), vue.licence(),
-                vue.albumRequis());
+                vue.albumRequis(), vue.imageId());
     }
 }

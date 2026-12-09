@@ -11,8 +11,18 @@ public class ErreurMetier extends RuntimeException {
 
     private final int status;
     private final String code;
+    private final String raison;
 
     public ErreurMetier(int status, String code, String detail) {
+        this(status, code, detail, null);
+    }
+
+    /**
+     * Erreur métier précisée par une {@code raison} stable (par exemple {@code mot_manquant} pour
+     * {@code importation.paire_bloquante}), renvoyée dans le membre d'extension {@code raison} de la réponse RFC 9457 ;
+     * {@code null} : aucune.
+     */
+    public ErreurMetier(int status, String code, String detail, String raison) {
         super(detail);
         if (status < 400 || status > 599) {
             throw new IllegalArgumentException("Statut HTTP d'erreur attendu (4xx ou 5xx) : " + status);
@@ -22,6 +32,7 @@ public class ErreurMetier extends RuntimeException {
         }
         this.status = status;
         this.code = code;
+        this.raison = raison;
     }
 
     public int status() {
@@ -30,5 +41,10 @@ public class ErreurMetier extends RuntimeException {
 
     public String code() {
         return code;
+    }
+
+    /** Raison stable qui précise le {@code code}, {@code null} s'il n'y en a pas. */
+    public String raison() {
+        return raison;
     }
 }

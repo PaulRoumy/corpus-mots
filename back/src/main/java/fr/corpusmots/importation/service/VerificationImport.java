@@ -37,7 +37,8 @@ import java.util.stream.Collectors;
  * Mot existant à plusieurs Sens visibles, sans Sens choisi, est « Sens à choisir », sauf si la paire est écartée. Un
  * Mot nouveau n'a aucun Sens à choisir : sans nouveau Sens, la validation créera le Sens « à compléter ».
  *
- * <p>Toute écriture verrouille le brouillon, qui doit être {@code en_cours} et appartenir à l'enseignant connecté.
+ * <p>Toute écriture verrouille le brouillon, qui doit être {@code en_cours} et appartenir à l'enseignant connecté ; une
+ * paire déjà validée (story 5.4) ne se modifie plus : elle contredirait l'Image créée.
  */
 @ApplicationScoped
 public class VerificationImport {
@@ -45,6 +46,7 @@ public class VerificationImport {
     public static final String CODE_MOT_INVALIDE = "importation.mot_invalide";
     public static final String CODE_MOT_MANQUANT = "importation.mot_manquant";
     public static final String CODE_SENS_INVALIDE = "importation.sens_invalide";
+    public static final String CODE_PAIRE_VALIDEE = "importation.paire_validee";
 
     /** Ordre des noms de Thèmes : alphabétique en français, sans tenir compte de la casse ni des accents. */
     private static final Collator ORDRE_NOMS = ordreNoms();
@@ -70,6 +72,7 @@ public class VerificationImport {
      *
      * @throws ErreurMetier {@code 404 ressource.introuvable} pour le brouillon d'un collègue ou inconnu, ou une paire
      *         d'un autre brouillon ; {@code 409 importation.brouillon_clos} s'il n'est plus {@code en_cours} ;
+     *         {@code 409 importation.paire_validee} si la paire est déjà validée ;
      *         {@code 400 importation.mot_invalide} si le Mot normalisé dépasse {@value Lexique#LONGUEUR_MAX_FORME}
      *         caractères
      */
@@ -121,13 +124,15 @@ public class VerificationImport {
     }
 
     /**
-     * Écarte la paire {@code paireId}, sans effet si elle l'est déjà.
+     * Écarte la paire {@code paireId}, sans effet si elle l'est déjà. Si c'était la dernière paire à valider et que
+     * d'autres ont été validées, le brouillon passe à {@code valide} ({@link #validerSiTermine}).
      *
      * @throws ErreurMetier comme {@link #corriger}
      */
     @Transactional
     public void ecarter(UUID brouillonId, UUID paireId) {
         paires.ecarter(paireOuverte(brouillonId, paireId).id(), true);
+        validerSiTermine(brouillonId);
     }
 
     /**
@@ -216,7 +221,7 @@ public class VerificationImport {
                 paire.ecartee(), paire.typeImage(), motManquant, detectee, choisi, sensAChoisir,
                 album == null ? null : new ImportAlbumVue(album.id(), album.titre()),
                 module == null ? null : new ImportModuleVue(module.id(), module.nom()),
-                themes, sections, paire.source(), paire.licence(), albumRequis);
+                themes, sections, paire.source(), paire.licence(), albumRequis, paire.imageId());
     }
 
     private static Collator ordreNoms() {
@@ -225,11 +230,36 @@ public class VerificationImport {
         return collator;
     }
 
-    /** Paire {@code paireId} du brouillon {@code brouillonId} de l'enseignant connecté, brouillon verrouillé et ouvert. */
+    /**
+     * Passe le brouillon {@code brouillonId}, verrouillé par l'appelant, à {@code valide} (clos maintenant) quand plus
+     * aucune paire non écartée n'est sans Image et qu'au moins une Image a été créée (FR-25, story 5.4). Un brouillon
+     * dont toutes les paires sont écartées, sans aucune Image, reste {@code en_cours} : il relève de l'abandon.
+     *
+     * @return vrai si le brouillon vient de passer à {@code valide}
+     */
+    boolean validerSiTermine(UUID brouillonId) {
+        if (paires.nombreAValider(brouillonId) > 0 || paires.nombreValidees(brouillonId) == 0) {
+            return false;
+        }
+        brouillons.valider(brouillonId);
+        return true;
+    }
+
+    static ErreurMetier paireValidee() {
+        return new ErreurMetier(409, CODE_PAIRE_VALIDEE, "Cette paire est déjà validée : elle ne se modifie plus");
+    }
+
+    /**
+     * Paire {@code paireId} du brouillon {@code brouillonId} de l'enseignant connecté, brouillon verrouillé et ouvert,
+     * paire non validée.
+     */
     private PaireResume paireOuverte(UUID brouillonId, UUID paireId) {
         DepotsImport.ouvert(brouillons.verrouille(brouillonId, enseignantCourant.id())
                 .orElseThrow(Imports::introuvable));
         PaireResume paire = paires.resumeDuBrouillon(brouillonId, paireId).orElseThrow(Imports::introuvable);
+        if (paire.imageId() != null) {
+            throw paireValidee();
+        }
         brouillons.toucher(brouillonId);
         return paire;
     }

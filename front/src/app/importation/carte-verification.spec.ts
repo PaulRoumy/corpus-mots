@@ -37,6 +37,7 @@ const PAIRE: ImportPaireDto = {
   themes: [],
   sections: [],
   albumRequis: false,
+  imageId: null,
   detection: { forme: 'citrouille', sens: [] },
 };
 const URL_PAIRE = `/api/imports/${BROUILLON}/paires/${PAIRE.id}`;
