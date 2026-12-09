@@ -290,8 +290,8 @@ class LotImportResourceTest {
 
     @Test
     void unePaireDUnAutreBrouillonOuDUneCollegueEstIntrouvable() {
-        List<Paire> paires = paires(CLAIRE, "loup", "chèvre");
         Paire autre = paire(CLAIRE, "lapin");
+        List<Paire> paires = paires(CLAIRE, "loup", "chèvre");
         Paire deZoe = paire(ZOE, "lapin");
         List<Paire> melangees = List.of(paires.get(0), new Paire(paires.get(0).brouillon(), autre.paire()));
 
@@ -429,14 +429,15 @@ class LotImportResourceTest {
         Map<String, Object> lot = Map.of("albumId", loupAlbum, "moduleId", moduleCouleurs,
                 "themeIds", List.of(loup, automne), "sections", List.of("ps", "ms"), "retirerSections", List.of("gs"),
                 "typeImage", "image_libre", "source", "ARASAAC", "licence", "arasaac_cc_by_nc_sa");
+        // Un seul brouillon en cours par enseignant : celui d'une paire est complété avant que celui de cinquante ne
+        // le remplace (il reste lisible une fois abandonné).
         List<Paire> une = paires(CLAIRE, "loup");
-        String[] cinquanteMots = Collections.nCopies(50, "loup").toArray(String[]::new);
-        List<Paire> cinquante = paires(CLAIRE, cinquanteMots);
-
         Statistics statistiques = sessionFactory.getStatistics();
         statistiques.clear();
         completer(une, lot).statusCode(200).body("$", hasSize(1));
         long pourUne = statistiques.getPrepareStatementCount();
+        String[] cinquanteMots = Collections.nCopies(50, "loup").toArray(String[]::new);
+        List<Paire> cinquante = paires(CLAIRE, cinquanteMots);
         statistiques.clear();
         completer(cinquante, lot).statusCode(200).body("$", hasSize(50))
                 .body("themes.nom[49]", contains("Automne", "loup"));
@@ -479,6 +480,10 @@ class LotImportResourceTest {
     /** Brouillon en cours de {@code proprietaire} avec un fichier et une paire par Mot proposé, dans cet ordre. */
     private List<Paire> paires(String proprietaire, String... motsProposes) {
         return QuarkusTransaction.requiringNew().call(() -> {
+            // Un seul brouillon en cours par enseignant (story 5.5) : le précédent est abandonné.
+            entityManager.createNativeQuery("update import_brouillon set etat = 'abandonne', clos_le = now()"
+                    + " where proprietaire_id = :proprietaire and etat = 'en_cours'")
+                    .setParameter("proprietaire", UUID.fromString(proprietaire)).executeUpdate();
             UUID brouillon = (UUID) entityManager.createNativeQuery("insert into import_brouillon (proprietaire_id)"
                     + " values (:proprietaire) returning id")
                     .setParameter("proprietaire", UUID.fromString(proprietaire)).getSingleResult();

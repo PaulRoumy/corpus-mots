@@ -10,8 +10,9 @@ import java.util.UUID;
  * Brouillon d'Import d'un enseignant (FR-23, AD-11) : ses fichiers déposés ({@link ImportFichier}) et leurs paires
  * ({@link ImportPaire}), écrits uniquement par {@code importation.service}. L'enseignant appartient à {@code comptes}
  * et est référencé par UUID (AD-1). États : {@code en_cours}, {@code valide}, {@code abandonne} ; un brouillon clos
- * porte la date de sa clôture ({@code clos_le}, écrite par {@link ImportBrouillonRepository#valider}), d'où part le
- * délai de purge (story 5.4).
+ * porte la date de sa clôture ({@code clos_le}, écrite par {@link ImportBrouillonRepository#valider} ou
+ * {@link ImportBrouillonRepository#abandonner}), d'où part le délai de purge (stories 5.4, 5.5). Un enseignant a au plus
+ * un brouillon {@code en_cours} (index unique partiel, story 5.5).
  */
 @Entity
 @Table(name = "import_brouillon")
@@ -31,15 +32,6 @@ public class ImportBrouillon {
     private String etat;
 
     protected ImportBrouillon() {
-    }
-
-    /** Nouveau brouillon {@code en_cours} d'identifiant {@code id}, tiré par la base. */
-    public static ImportBrouillon nouveau(UUID id, UUID proprietaireId) {
-        ImportBrouillon brouillon = new ImportBrouillon();
-        brouillon.id = id;
-        brouillon.proprietaireId = proprietaireId;
-        brouillon.etat = EN_COURS;
-        return brouillon;
     }
 
     public UUID id() {

@@ -394,6 +394,7 @@
 - source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
   summary: Un brouillon d'Import `en_cours` vide ou délaissé n'est jamais purgé, et rien n'impose un seul brouillon ouvert par enseignant ; décider en 5.5 (reprise du brouillon ouvert, ou index unique partiel) et l'inclure dans la purge.
   evidence: Revue de la story 5.1 partie 1 (Blind Hunter BH-2, Edge Case Hunter ECH-15), 2026-12-08 ; chaque POST /imports crée un brouillon ; la purge d'AD-11 ne vise que `valide` et `abandonne`.
+  status: fait (`docs/realisation/spec-5-5-reprendre-un-import-interrompu.md` : index unique partiel `import_brouillon_un_en_cours`, doublons existants passés à `abandonne` par la migration, `POST /imports` rend le brouillon ouvert ; un brouillon `en_cours` n'est pas purgé, par décision de la spec, mais l'enseignant le voit à l'accueil et peut l'abandonner).
 - source_spec: `docs/realisation/spec-5-1-1-depot-et-extraction-cote-back.md`
   summary: Borner un dépôt d'Import : nombre de paires par fichier, mémoire des réductions (avec le sémaphore de `ReductionImages` déjà reporté) et taille décompressée des .docx et .pptx (`ZipSecureFile`), pour éviter un `OutOfMemoryError`.
   evidence: Revue de la story 5.1 partie 1 (BH-4, ECH-4, ECH-5), 2026-12-08 ; toutes les images réduites d'un fichier restent en mémoire jusqu'à l'écriture.
@@ -455,3 +456,7 @@
 - source_spec: `docs/realisation/spec-5-4-1-valider-l-import-cote-back.md`
   summary: Abandon (5.5) : poser `clos_le = now()` en même temps que `etat = 'abandonne'` (sinon la purge ne l'efface jamais), et envisager la contrainte `(etat = 'en_cours') = (clos_le is null)` ; traiter aussi le brouillon dont toutes les paires sont écartées sans aucune Image.
   evidence: Revue de la story 5.4 partie 1 (BH-7, ECH-5), 2026-12-09.
+  status: fait (`docs/realisation/spec-5-5-reprendre-un-import-interrompu.md` : `POST /imports/{id}/abandon` pose `etat = 'abandonne'` et `clos_le = now()` dans la même requête SQL ; « Toutes les paires sont écartées. » propose « Abandonner l'import » ; la contrainte `(etat = 'en_cours') = (clos_le is null)` n'est pas ajoutée).
+- source_spec: `docs/realisation/spec-5-5-reprendre-un-import-interrompu.md`
+  summary: Vérification manuelle de la story 5.5 : dans l'application lancée, interrompre un Import, revenir à l'accueil (Carte « Import en cours »), « Reprendre », puis « Abandonner l'import » et lire l'annonce ; avec un compte sans Image, Encart Import à l'accueil et lien « Importer des fichiers » de la Banque.
+  evidence: Implémentation du 2026-12-09 : `./mvnw verify`, tests Vitest et build verts, mais aucun parcours connecté (Keycloak) n'a été mené par l'agent. Renvoyé à la démo de fin de l'Epic 5.

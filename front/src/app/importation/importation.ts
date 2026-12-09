@@ -18,12 +18,14 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Api } from '../api/api';
+import { abandonnerImport } from '../api/fn/imports-resource/abandonner-import';
 import { completerPairesImport } from '../api/fn/imports-resource/completer-paires-import';
 import { creerImport } from '../api/fn/imports-resource/creer-import';
 import { deposerFichierImport } from '../api/fn/imports-resource/deposer-fichier-import';
 import { ecarterPaireImport } from '../api/fn/imports-resource/ecarter-paire-import';
 import { ecarterPairesImport } from '../api/fn/imports-resource/ecarter-paires-import';
 import { lireImport } from '../api/fn/imports-resource/lire-import';
+import { lireImportEnCours } from '../api/fn/imports-resource/lire-import-en-cours';
 import { retablirPaireImport } from '../api/fn/imports-resource/retablir-paire-import';
 import { validerPaireImport } from '../api/fn/imports-resource/valider-paire-import';
 import { CartePreparationDto } from '../api/models/carte-preparation-dto';
@@ -34,6 +36,7 @@ import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
 import { BandeauErreur } from '../commun/bandeau-erreur/bandeau-erreur';
 import { BarreActionsLot } from '../commun/barre-actions-lot/barre-actions-lot';
 import { DialogueChoixPreparation } from '../commun/carte-identite/dialogue-choix-preparation';
+import { DialogueConfirmation } from '../commun/dialogue-confirmation/dialogue-confirmation';
 import {
   codeErreur,
   erreurPassagere,
@@ -41,6 +44,7 @@ import {
   messageErreur,
   raisonErreur,
 } from '../commun/erreurs/message-erreur';
+import { ETAT_IMPORT_ABANDONNE } from '../commun/import-abandonne';
 import { BasculeSelection } from '../commun/selection/case-selection';
 import { echapDeSaisieOuMenu } from '../commun/selection/echap';
 import { Selection } from '../commun/selection/selection';
@@ -114,6 +118,13 @@ export const problemes = {
   aucuneImage: (nom: string) => `Aucune image trouvée dans « ${nom} ».`,
   tropLourd: (nom: string) => `« ${nom} » dépasse 20 Mo.`,
   plafond: (nom: string) => `« ${nom} » ferait dépasser 100 Mo pour cet import.`,
+} as const;
+
+/** Dialogue de confirmation de « Abandonner l'import ». */
+export const CONFIRMATION_ABANDON = {
+  titre: "Abandonner l'import ?",
+  phrase: 'Les paires non validées seront perdues. Les images déjà créées restent dans Mes mots.',
+  libelleConfirmer: 'Abandonner',
 } as const;
 
 /** « 1 fichier sur 2 », « 2 fichiers sur 5 ». */
@@ -287,6 +298,15 @@ let numeroLigne = 0;
  * mots », sans redirection. Un 409 `importation.brouillon_clos` (dépôt, carte, lot, validation) ou un brouillon relu
  * `abandonne` arrête la file d'envoi, passe la page en lecture seule et propose « Nouvel import » ; un 409
  * `importation.paire_validee` relit la paire, qui passe en lecture seule.
+ *
+ * Reprise (story 5.5, FR-25) : l'enseignant n'a qu'un brouillon en cours. Arrivée sans brouillon dans l'adresse, la
+ * page le cherche (`lireImportEnCours`) et, s'il existe, l'ouvre comme « Reprendre » (`?brouillon=<id>`, relu) ; de
+ * même si `creerImport` rend au premier dépôt un brouillon déjà ouvert (200). « Abandonner l'import » (zone de
+ * validation, et message d'une vérification sans paire à afficher), pour un brouillon en cours, indisponible pendant la
+ * validation, un lot, un envoi de fichiers ou une requête de carte : après le Dialogue de confirmation, `abandonnerImport`, puis retour à l'accueil, qui annonce « Import
+ * abandonné. ». « Annuler » n'envoie rien ; un échec s'affiche dans un Bandeau d'erreur dont « Réessayer » renvoie
+ * l'abandon, page inchangée ; la page quittée pendant la requête ne navigue plus. Un 409 `importation.brouillon_clos`
+ * (validé ailleurs) passe la page en lecture seule.
  */
 @Component({
   selector: 'app-importation',
@@ -337,6 +357,15 @@ let numeroLigne = 0;
           [reessayable]="affichee.reessayable"
           (reessayer)="reessayerLot()"
           (fermer)="erreurLot.set(null)"
+        />
+      }
+      @if (erreurAbandon(); as affichee) {
+        <app-bandeau-erreur
+          class="importation__erreur-abandon"
+          [message]="affichee.message"
+          [reessayable]="affichee.reessayable"
+          (reessayer)="reessayerAbandon()"
+          (fermer)="erreurAbandon.set(null)"
         />
       }
       @if (brouillonClos()) {
@@ -541,6 +570,20 @@ let numeroLigne = 0;
           } @else {
             <p class="verification__vide">Aucune paire image + mot extraite.</p>
           }
+          @if (paires().length === 0 && abandonDisponible()) {
+            <p class="verification__abandon">
+              <button
+                matButton
+                class="importation__abandonner"
+                type="button"
+                disabledInteractive
+                [disabled]="abandonIndisponible()"
+                (click)="abandonner()"
+              >
+                Abandonner l'import
+              </button>
+            </p>
+          }
           @if (zoneValidation()) {
             <section class="validation" aria-labelledby="importation-validation-titre">
               @if (recapitulatifFin(); as recap) {
@@ -653,6 +696,20 @@ let numeroLigne = 0;
                     }
                   </div>
                 }
+                @if (abandonDisponible()) {
+                  <p class="validation__abandon">
+                    <button
+                      matButton
+                      class="importation__abandonner"
+                      type="button"
+                      disabledInteractive
+                      [disabled]="abandonIndisponible()"
+                      (click)="abandonner()"
+                    >
+                      Abandonner l'import
+                    </button>
+                  </p>
+                }
               }
             </section>
           }
@@ -672,6 +729,7 @@ export class Importation {
   private readonly destruction = inject(DestroyRef);
   private readonly bandeauAnnuler = inject(BandeauAnnuler);
   private readonly choixPreparation = inject(DialogueChoixPreparation);
+  private readonly confirmation = inject(DialogueConfirmation);
   private readonly titre = viewChild.required<ElementRef<HTMLElement>>('titre');
   private readonly titreVerification = viewChild<ElementRef<HTMLElement>>('titreVerification');
   private readonly grille = viewChild<ElementRef<HTMLElement>>('grille');
@@ -763,6 +821,13 @@ export class Importation {
   private creationEnCours = false;
   /** Vrai pendant la file d'envoi : une seule à la fois. */
   private fileEnCours = false;
+  /** Faux jusqu'au premier passage de l'adresse : l'arrivée sans brouillon cherche le brouillon en cours. */
+  private adresseSuivie = false;
+  /**
+   * Vrai pendant un envoi de fichiers, une requête de carte ou un écart ou rétablissement unitaire : « Abandonner
+   * l'import » attend la fin (voir `noterActivite`).
+   */
+  protected readonly activiteEnVol = signal(false);
   /** Octets déjà acceptés pour l'Import (envoyés ou en attente), pour le plafond de 100 Mo. */
   private octetsAcceptes = 0;
   /** Paires dont l'écart ou le rétablissement est en cours : un double clic n'envoie qu'une requête. */
@@ -885,6 +950,24 @@ export class Importation {
       nonLiees: complets && nonLiees > 0 ? recapitulatif.nonLiees(nonLiees) : null,
     };
   });
+  // Abandon (story 5.5).
+  /** « Abandonner l'import » : brouillon de la page en cours, ni clos ni validé. */
+  protected readonly abandonDisponible = computed(
+    () =>
+      this.brouillonId() !== null && !this.brouillonClos() && this.etatBrouillon() === 'en_cours',
+  );
+  /** Vrai du clic sur « Abandonner l'import » à la fin de la requête : un seul abandon à la fois. */
+  protected readonly abandonEnCours = signal(false);
+  /** « Abandonner l'import » indisponible : validation, lot, envoi de fichiers ou requête de carte en vol, abandon. */
+  protected readonly abandonIndisponible = computed(
+    () =>
+      this.validationEnCours() ||
+      this.lotEnCours() ||
+      this.activiteEnVol() ||
+      this.abandonEnCours(),
+  );
+  /** Échec de l'abandon : « Réessayer » le renvoie, sans nouvelle confirmation. */
+  protected readonly erreurAbandon = signal<ErreurPage | null>(null);
   /** Vrai pendant l'ouverture du Dialogue de choix : un double clic ne l'ouvre qu'une fois. */
   private choixEnCours = false;
   /** Paires dont la carte a une requête en cours : la suite de validation attend qu'il n'y en ait plus. */
@@ -1026,8 +1109,14 @@ export class Importation {
       this.creationEnCours = true;
       this.erreur.set(null);
       try {
-        const brouillon = await this.api.invoke(creerImport);
+        const reponse = await this.api.invoke$Response(creerImport);
         if (generation !== this.generation) {
+          return;
+        }
+        const brouillon = reponse.body;
+        if (reponse.status === 200) {
+          // Brouillon déjà ouvert (autre onglet) : relu comme par « Reprendre », les fichiers choisis ne partent pas.
+          this.ouvrirBrouillonEnCours(brouillon.id);
           return;
         }
         this.brouillonId.set(brouillon.id);
@@ -1048,6 +1137,117 @@ export class Importation {
     await this.envoyerFile();
   }
 
+  /** Brouillon en cours de l'enseignant : l'adresse devient `?brouillon=<id>`, sans entrée d'historique, et il est relu. */
+  private ouvrirBrouillonEnCours(id: string): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { brouillon: id },
+      replaceUrl: true,
+    });
+  }
+
+  /**
+   * Arrivée sans brouillon dans l'adresse (« + », Encart Import, Banque) : le brouillon en cours de l'enseignant, s'il en
+   * a un, est rouvert ; sinon (204, ou lecture en échec), la Zone de dépôt.
+   */
+  private async chercherEnCours(): Promise<void> {
+    const generation = this.generation;
+    this.chargement.set(true);
+    try {
+      const reponse = await this.api.invoke$Response(lireImportEnCours);
+      if (generation === this.generation && reponse.status !== 204 && reponse.body) {
+        this.ouvrirBrouillonEnCours(reponse.body.id);
+      }
+    } catch {
+      // Zone de dépôt, comme sans brouillon en cours.
+    } finally {
+      if (generation === this.generation) {
+        this.chargement.set(false);
+      }
+    }
+  }
+
+  /**
+   * « Abandonner l'import », après confirmation : le brouillon passe à `abandonne`, puis l'accueil. Indisponible pendant
+   * la validation ou un autre abandon ; « Annuler » n'envoie rien.
+   */
+  protected async abandonner(): Promise<void> {
+    const id = this.brouillonId();
+    if (id === null || !this.abandonDisponible() || this.abandonIndisponible()) {
+      return;
+    }
+    const generation = this.generation;
+    this.abandonEnCours.set(true);
+    try {
+      const confirme = await this.confirmation.confirmer(CONFIRMATION_ABANDON);
+      // Le brouillon a pu se clore, ou une requête partir, pendant le dialogue.
+      if (!confirme || generation !== this.generation || !this.abandonPossible()) {
+        return;
+      }
+      await this.envoyerAbandon(id, generation);
+    } finally {
+      if (generation === this.generation) {
+        this.abandonEnCours.set(false);
+      }
+    }
+  }
+
+  /** Brouillon encore en cours, sans validation, lot ni requête en vol (l'abandon en cours lui-même mis à part). */
+  private abandonPossible(): boolean {
+    return (
+      this.abandonDisponible() &&
+      !this.validationEnCours() &&
+      !this.lotEnCours() &&
+      !this.activiteEnVol()
+    );
+  }
+
+  /** « Réessayer » du Bandeau d'abandon : renvoie l'abandon déjà confirmé, une fois. */
+  protected async reessayerAbandon(): Promise<void> {
+    const id = this.brouillonId();
+    if (id === null || this.abandonEnCours() || !this.abandonPossible()) {
+      return;
+    }
+    const generation = this.generation;
+    this.abandonEnCours.set(true);
+    try {
+      await this.envoyerAbandon(id, generation);
+    } finally {
+      if (generation === this.generation) {
+        this.abandonEnCours.set(false);
+      }
+    }
+  }
+
+  /**
+   * Envoie l'abandon : réussi, l'accueil, qui l'annonce ; en échec, Bandeau d'erreur et page inchangée. La page quittée
+   * ou passée à un autre brouillon pendant la requête ne fait plus rien.
+   */
+  private async envoyerAbandon(id: string, generation: number): Promise<void> {
+    this.erreurAbandon.set(null);
+    try {
+      await this.api.invoke(abandonnerImport, { id });
+    } catch (erreur) {
+      if (generation !== this.generation) {
+        return;
+      }
+      if (codeErreur(erreur) === 'importation.brouillon_clos') {
+        // Validé entre-temps (autre onglet) : rien à abandonner, la page passe en lecture seule.
+        this.marquerClos();
+        return;
+      }
+      this.erreurAbandon.set({
+        message: messageErreur(erreur),
+        reessayable: erreurPassagere(erreur),
+      });
+      return;
+    }
+    if (generation !== this.generation) {
+      return;
+    }
+    void this.router.navigate(['/preparations'], { state: { [ETAT_IMPORT_ABANDONNE]: true } });
+  }
+
   /** Envoie les fichiers en attente un par un, dans l'ordre ; s'arrête si la page est quittée ou change de brouillon. */
   private async envoyerFile(): Promise<void> {
     const id = this.brouillonId();
@@ -1056,6 +1256,7 @@ export class Importation {
     }
     const generation = this.generation;
     this.fileEnCours = true;
+    this.noterActivite();
     try {
       for (;;) {
         const suivante = this.lignes().find((ligne) => ligne.etat === 'attente');
@@ -1104,6 +1305,7 @@ export class Importation {
     } finally {
       if (generation === this.generation) {
         this.fileEnCours = false;
+        this.noterActivite();
       }
     }
   }
@@ -1149,9 +1351,10 @@ export class Importation {
   }
 
   private suivreAdresse(id: string | null): void {
-    if (id === this.brouillonId()) {
+    if (this.adresseSuivie && id === this.brouillonId()) {
       return;
     }
+    this.adresseSuivie = true;
     this.generation++;
     this.creationEnCours = false;
     this.fileEnCours = false;
@@ -1178,12 +1381,17 @@ export class Importation {
     this.signauxValidation.set(new Map());
     this.refus.set(new Map());
     this.paireReperee.set(null);
+    this.abandonEnCours.set(false);
+    this.erreurAbandon.set(null);
     this.cartesOccupees.clear();
     this.libererAttentesCartes();
     this.signalerFinValidation?.();
     this.signalerFinValidation = null;
+    this.noterActivite();
     if (id !== null) {
       void this.lire(id);
+    } else {
+      void this.chercherEnCours();
     }
   }
 
@@ -1574,6 +1782,7 @@ export class Importation {
     }
     const generation = this.generation;
     this.gestesEnCours.add(paireId);
+    this.noterActivite();
     this.effacerErreurPaire(paireId);
     try {
       await this.api.invoke(ecarterPaireImport, { id, paireId });
@@ -1622,6 +1831,7 @@ export class Importation {
       return;
     }
     this.gestesEnCours.add(paireId);
+    this.noterActivite();
     this.effacerErreurPaire(paireId);
     try {
       await this.api.invoke(retablirPaireImport, { id, paireId });
@@ -1950,6 +2160,7 @@ export class Importation {
   protected noterOccupation(paireId: string, occupee: boolean): void {
     if (occupee) {
       this.cartesOccupees.add(paireId);
+      this.noterActivite();
       return;
     }
     this.cartesOccupees.delete(paireId);
@@ -1966,7 +2177,15 @@ export class Importation {
     }
   }
 
+  /** Met à jour `activiteEnVol` après un changement de la file, des gestes unitaires ou des cartes occupées. */
+  private noterActivite(): void {
+    this.activiteEnVol.set(
+      this.fileEnCours || this.gestesEnCours.size > 0 || this.cartesOccupees.size > 0,
+    );
+  }
+
   private libererSiLibre(): void {
+    this.noterActivite();
     if (this.cartesOccupees.size === 0 && this.gestesEnCours.size === 0) {
       this.libererAttentesCartes();
     }

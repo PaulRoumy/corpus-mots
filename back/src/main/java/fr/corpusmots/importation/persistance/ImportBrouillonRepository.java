@@ -9,14 +9,29 @@ import java.util.UUID;
 @ApplicationScoped
 public class ImportBrouillonRepository implements PanacheRepositoryBase<ImportBrouillon, UUID> {
 
-    /** Identifiant tiré par la base ({@code uuidv7()}), comme toute clé de l'application (conventions). */
-    public UUID nouvelIdentifiant() {
-        return (UUID) getEntityManager().createNativeQuery("select uuidv7()").getSingleResult();
-    }
-
     /** Brouillon {@code id} de l'enseignant {@code proprietaireId} ; vide pour celui d'un collègue. */
     public Optional<ImportBrouillon> duProprietaire(UUID id, UUID proprietaireId) {
         return find("id = ?1 and proprietaireId = ?2", id, proprietaireId).firstResultOptional();
+    }
+
+    /** Brouillon {@code en_cours} de l'enseignant {@code proprietaireId}, s'il en a un (un seul au plus, story 5.5). */
+    public Optional<ImportBrouillon> ouvertDe(UUID proprietaireId) {
+        return find("proprietaireId = ?1 and etat = ?2", proprietaireId, ImportBrouillon.EN_COURS)
+                .firstResultOptional();
+    }
+
+    /**
+     * Insère un brouillon {@code en_cours}, vide, pour l'enseignant {@code proprietaireId}, sauf s'il en a déjà un
+     * (index unique partiel {@code import_brouillon_un_en_cours}) : une insertion concurrente attend l'autre, puis ne
+     * fait rien. Le brouillon ouvert se relit ensuite par {@link #ouvertDe}.
+     *
+     * @return vrai si le brouillon a été créé par cet appel
+     */
+    public boolean creerSiAucunOuvert(UUID proprietaireId) {
+        return getEntityManager().createNativeQuery("insert into import_brouillon (proprietaire_id)"
+                + " values (:proprietaire) on conflict (proprietaire_id) where etat = 'en_cours' do nothing")
+                .setParameter("proprietaire", proprietaireId)
+                .executeUpdate() == 1;
     }
 
     /**
@@ -47,6 +62,17 @@ public class ImportBrouillonRepository implements PanacheRepositoryBase<ImportBr
      */
     public void valider(UUID id) {
         getEntityManager().createNativeQuery("update import_brouillon set etat = 'valide', clos_le = now()"
+                + " where id = :id and etat = 'en_cours'")
+                .setParameter("id", id)
+                .executeUpdate();
+    }
+
+    /**
+     * Passe le brouillon en cours {@code id} à {@code abandonne}, clos à {@code now()} de PostgreSQL, comme
+     * {@link #valider} ; aucune paire ni Image n'est touchée.
+     */
+    public void abandonner(UUID id) {
+        getEntityManager().createNativeQuery("update import_brouillon set etat = 'abandonne', clos_le = now()"
                 + " where id = :id and etat = 'en_cours'")
                 .setParameter("id", id)
                 .executeUpdate();

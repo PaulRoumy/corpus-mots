@@ -1191,6 +1191,27 @@
           }
         }
       },
+      "ImportEnCoursDto" : {
+        "type" : "object",
+        "required" : [ "id", "fichiers", "pairesAVerifier" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "fichiers" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            },
+            "description" : "Noms des fichiers déposés, dans l'ordre de dépôt"
+          },
+          "pairesAVerifier" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Paires à vérifier : ni écartées ni déjà validées"
+          }
+        }
+      },
       "ImportFichierDto" : {
         "type" : "object",
         "required" : [ "id", "nom", "ordre", "statut", "imagesIgnorees", "paires" ],
@@ -3545,9 +3566,19 @@
     },
     "/api/imports" : {
       "post" : {
-        "summary" : "Créer un brouillon d'Import vide, en cours, pour l'enseignant connecté",
+        "summary" : "Ouvrir le brouillon d'Import en cours de l'enseignant connecté : celui qui est déjà ouvert (200), relu comme par lireImport, ou un nouveau, vide (201). Un enseignant a au plus un brouillon en cours",
         "operationId" : "creerImport",
         "responses" : {
+          "200" : {
+            "description" : "Brouillon déjà en cours, avec ses fichiers et ses paires",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImportBrouillonDto"
+                }
+              }
+            }
+          },
           "201" : {
             "description" : "Brouillon créé, sans fichier",
             "content" : {
@@ -3557,6 +3588,28 @@
                 }
               }
             }
+          }
+        },
+        "tags" : [ "Imports Resource" ]
+      }
+    },
+    "/api/imports/en-cours" : {
+      "get" : {
+        "summary" : "Brouillon d'Import en cours de l'enseignant connecté, résumé : noms des fichiers dans l'ordre de dépôt et nombre de paires à vérifier ; 204 s'il n'en a pas",
+        "operationId" : "lireImportEnCours",
+        "responses" : {
+          "200" : {
+            "description" : "Brouillon en cours",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImportEnCoursDto"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "Aucun brouillon en cours"
           }
         },
         "tags" : [ "Imports Resource" ]
@@ -3584,6 +3637,26 @@
                 }
               }
             }
+          }
+        },
+        "tags" : [ "Imports Resource" ]
+      }
+    },
+    "/api/imports/{id}/abandon" : {
+      "post" : {
+        "summary" : "Abandonner un brouillon d'Import en cours de l'enseignant connecté : il passe à abandonne et sera purgé dans 30 jours ; aucune Image n'est créée ni supprimée. Sans effet s'il est déjà abandonné ; 409 importation.brouillon_clos s'il est validé",
+        "operationId" : "abandonnerImport",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Brouillon abandonné"
           }
         },
         "tags" : [ "Imports Resource" ]

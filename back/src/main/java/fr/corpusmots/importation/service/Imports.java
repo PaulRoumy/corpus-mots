@@ -27,14 +27,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.poi.poifs.filesystem.FileMagic;
 import org.jboss.logging.Logger;
 
 /**
- * Brouillons d'Import de l'enseignant connecté (FR-23, AD-11, story 5.1) : création, dépôt d'un fichier .docx ou .pptx,
- * lecture et octets d'une paire. Rien n'est créé dans {@code vocabulaire} : ni Image, ni Mot, ni Sens (AD-11, AD-19).
+ * Brouillons d'Import de l'enseignant connecté (FR-23, FR-25, AD-11, stories 5.1 et 5.5) : ouverture du brouillon en
+ * cours (un seul par enseignant), dépôt d'un fichier .docx ou .pptx, lecture, octets d'une paire, résumé du brouillon en
+ * cours et abandon. Rien n'est créé dans {@code vocabulaire} : ni Image, ni Mot, ni Sens (AD-11, AD-19).
  *
  * <p>Un dépôt lit et extrait le fichier (Apache POI), puis réduit chaque image par {@link ReductionImages} en type
  * {@code inconnu}, hors de toute transaction ; seule l'écriture du fichier et de ses paires en ouvre une, courte
@@ -76,12 +78,58 @@ public class Imports {
     @Inject
     VerificationImport verification;
 
-    /** Crée un brouillon {@code en_cours}, vide, pour l'enseignant connecté. */
+    /**
+     * Brouillon en cours de l'enseignant connecté : celui qui est déjà ouvert, relu comme par {@link #lire}, ou un
+     * nouveau, vide, s'il n'en a pas (un seul brouillon en cours par enseignant, story 5.5). Deux appels simultanés ne
+     * créent qu'un brouillon : l'insertion perdante relit celui de l'autre.
+     */
     @Transactional
-    public ImportBrouillonVue creer() {
-        ImportBrouillon brouillon = ImportBrouillon.nouveau(brouillons.nouvelIdentifiant(), enseignantCourant.id());
-        brouillons.persist(brouillon);
-        return new ImportBrouillonVue(brouillon.id(), brouillon.etat(), List.of());
+    public OuvertureImportVue ouvrir() {
+        UUID enseignantId = enseignantCourant.id();
+        Optional<ImportBrouillon> ouvert = brouillons.ouvertDe(enseignantId);
+        if (ouvert.isPresent()) {
+            return new OuvertureImportVue(lire(ouvert.get().id()), false);
+        }
+        boolean cree = brouillons.creerSiAucunOuvert(enseignantId);
+        Optional<ImportBrouillon> relu = brouillons.ouvertDe(enseignantId);
+        if (relu.isEmpty()) {
+            // Insertion perdue contre un brouillon déjà abandonné avant la relecture : un second essai.
+            cree = brouillons.creerSiAucunOuvert(enseignantId);
+            relu = brouillons.ouvertDe(enseignantId);
+        }
+        ImportBrouillon brouillon = relu
+                .orElseThrow(() -> new IllegalStateException("Brouillon en cours introuvable après sa création"));
+        return new OuvertureImportVue(cree ? new ImportBrouillonVue(brouillon.id(), brouillon.etat(), List.of())
+                : lire(brouillon.id()), cree);
+    }
+
+    /** Brouillon en cours de l'enseignant connecté, résumé pour l'accueil ; vide s'il n'en a pas. */
+    @Transactional
+    public Optional<ImportEnCoursVue> lireEnCours() {
+        return brouillons.ouvertDe(enseignantCourant.id())
+                .map(brouillon -> new ImportEnCoursVue(brouillon.id(),
+                        fichiers.duBrouillon(brouillon.id()).stream().map(ImportFichier::nom).toList(),
+                        paires.nombreAValider(brouillon.id())));
+    }
+
+    /**
+     * Abandonne le brouillon {@code brouillonId} de l'enseignant connecté : il passe à {@code abandonne}, clos
+     * maintenant, et sera purgé dans 30 jours. Aucune Image n'est créée ni supprimée ; les Images déjà validées restent
+     * dans Mes mots. Rejoué sur un brouillon déjà abandonné, sans effet.
+     *
+     * @throws ErreurMetier {@code 404 ressource.introuvable} pour le brouillon d'un collègue ou inconnu ;
+     *         {@code 409 importation.brouillon_clos} s'il est déjà {@code valide}
+     */
+    @Transactional
+    public void abandonner(UUID brouillonId) {
+        // Sous le verrou du brouillon : une validation de paire simultanée passe avant ou après, jamais entre les deux.
+        ImportBrouillon brouillon = brouillons.verrouille(brouillonId, enseignantCourant.id())
+                .orElseThrow(Imports::introuvable);
+        if (brouillon.abandonne()) {
+            return;
+        }
+        DepotsImport.ouvert(brouillon);
+        brouillons.abandonner(brouillonId);
     }
 
     /**

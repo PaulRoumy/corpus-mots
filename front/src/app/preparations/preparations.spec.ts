@@ -1,13 +1,23 @@
-import { provideHttpClient } from '@angular/common/http';
+import { Location } from '@angular/common';
+import { HttpRequest, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { CartePreparationDto } from '../api/models/carte-preparation-dto';
+import { ImportEnCoursDto } from '../api/models/import-en-cours-dto';
+import { PageImagesBanqueDto } from '../api/models/page-images-banque-dto';
 import { provideIcones } from '../commun/icones';
 import { sectionSuivante } from './gerer-preparation-dialogues';
 import { NouvellePreparation } from './nouvelle-preparation';
-import { libelleActionsPreparation, libelleMots, Preparations } from './preparations';
+import {
+  libelleActionsPreparation,
+  libelleFichiersImport,
+  libelleMots,
+  libellePairesAVerifier,
+  Preparations,
+} from './preparations';
 
 const ROULE_GALETTE: CartePreparationDto = {
   id: '0190f0a0-0000-7000-8000-00000000d001',
@@ -45,6 +55,16 @@ const COPIE: CartePreparationDto = {
   creeLe: '2026-11-20T10:00:00Z',
 };
 const LISTE = '/api/preparations?page=0&taille=100';
+const URL_IMPORT_EN_COURS = '/api/imports/en-cours';
+const estMesMots = (requete: HttpRequest<unknown>) =>
+  requete.url === '/api/images' &&
+  requete.params.get('provenance') === 'mes-mots' &&
+  requete.params.get('taille') === '1';
+const IMPORT: ImportEnCoursDto = {
+  id: '0190f0a0-0000-7000-8000-00000000e001',
+  fichiers: ['Imagier automne.docx', 'Loup.pptx'],
+  pairesAVerifier: 7,
+};
 
 describe('Preparations (accueil)', () => {
   let fixture: ComponentFixture<Preparations>;
@@ -79,7 +99,19 @@ describe('Preparations (accueil)', () => {
     await stabiliser();
   });
 
-  afterEach(() => serveur.verify());
+  /** Lectures de l'Import (story 5.5) restées sans réponse : aucun Import en cours, Mes mots non vide. */
+  afterEach(async () => {
+    serveur
+      .match(URL_IMPORT_EN_COURS)
+      .forEach((requete) => requete.flush(null, { status: 204, statusText: 'No Content' }));
+    await stabiliser();
+    serveur
+      .match(estMesMots)
+      .forEach((requete) =>
+        requete.flush({ elements: [], total: 3 } satisfies PageImagesBanqueDto),
+      );
+    serveur.verify();
+  });
 
   const cartes = () => [...racine.querySelectorAll<HTMLAnchorElement>('a.carte__lien')];
   const texte = (element: Element | null | undefined) =>
@@ -738,6 +770,190 @@ describe('Preparations (accueil)', () => {
 
       expect(titres()).toEqual(['La Roule Galette', 'La Moufle']);
       expect(document.activeElement).toBe(lien(ROULE_GALETTE));
+    });
+  });
+
+  describe('Import en cours et Encart Import (story 5.5)', () => {
+    const carteImport = () => racine.querySelector<HTMLElement>('section.import-en-cours');
+    const encart = () => racine.querySelector<HTMLElement>('section.encart-import');
+    const nomRegion = (region: HTMLElement | null) =>
+      texte(racine.querySelector(`#${region?.getAttribute('aria-labelledby')}`));
+
+    async function servirImport(enCours: ImportEnCoursDto | null | 'echec') {
+      const requete = serveur.expectOne(URL_IMPORT_EN_COURS);
+      if (enCours === 'echec') {
+        requete.flush(null, { status: 500, statusText: 'Erreur' });
+      } else if (enCours === null) {
+        requete.flush(null, { status: 204, statusText: 'No Content' });
+      } else {
+        requete.flush(enCours);
+      }
+      await stabiliser();
+    }
+
+    async function servirMesMots(total: number | 'echec') {
+      const requete = serveur.expectOne(estMesMots);
+      if (total === 'echec') {
+        requete.flush(null, { status: 500, statusText: 'Erreur' });
+      } else {
+        requete.flush({ elements: [], total } satisfies PageImagesBanqueDto);
+      }
+      await stabiliser();
+    }
+
+    it('libellés : fichiers (trois, puis « et n autres ») et paires à vérifier', async () => {
+      await charger();
+      expect(libelleFichiersImport(['a.docx'])).toBe('a.docx');
+      expect(libelleFichiersImport(['a', 'b', 'c'])).toBe('a, b, c');
+      expect(libelleFichiersImport(['a', 'b', 'c', 'd'])).toBe('a, b, c et 1 autre');
+      expect(libelleFichiersImport(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c et 2 autres');
+      expect(libelleFichiersImport([])).toBe('Aucun fichier déposé');
+      expect(libellePairesAVerifier(0)).toBe('Aucune paire à vérifier');
+      expect(libellePairesAVerifier(1)).toBe('1 paire à vérifier');
+      expect(libellePairesAVerifier(7)).toBe('7 paires à vérifier');
+    });
+
+    it('Import en cours : Carte nommée en tête des Cartes, fichiers, « 7 paires à vérifier », « Reprendre » vers le brouillon', async () => {
+      await charger();
+      await servirImport(IMPORT);
+
+      const carte = carteImport()!;
+      expect(carte).not.toBeNull();
+      expect(nomRegion(carte)).toBe('Import en cours');
+      expect(texte(carte.querySelector('.import-en-cours__fichiers'))).toBe(
+        'Imagier automne.docx, Loup.pptx',
+      );
+      expect(texte(carte.querySelector('.import-en-cours__compteur'))).toBe('7 paires à vérifier');
+      // En tête : avant la liste des Cartes de Préparation.
+      const liste = racine.querySelector('ul.preparations')!;
+      expect(carte.compareDocumentPosition(liste) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const reprendre = carte.querySelector<HTMLAnchorElement>('a.import-en-cours__reprendre')!;
+      expect(texte(reprendre)).toBe('Reprendre');
+      expect(reprendre.getAttribute('aria-label')).toBe(
+        "Reprendre l'import de Imagier automne.docx, Loup.pptx",
+      );
+      expect(reprendre.getAttribute('href')).toBe(`/importation?brouillon=${IMPORT.id}`);
+      // La Carte prime : Mes mots n'est pas lu, pas d'Encart.
+      serveur.expectNone(estMesMots);
+      expect(encart()).toBeNull();
+    });
+
+    it('« Reprendre » nomme le seul fichier : « Reprendre l’import de Imagier automne.docx »', async () => {
+      await charger();
+      await servirImport({ ...IMPORT, fichiers: ['Imagier automne.docx'], pairesAVerifier: 1 });
+
+      expect(
+        carteImport()!.querySelector('a.import-en-cours__reprendre')!.getAttribute('aria-label'),
+      ).toBe("Reprendre l'import de Imagier automne.docx");
+      expect(texte(carteImport()!.querySelector('.import-en-cours__compteur'))).toBe(
+        '1 paire à vérifier',
+      );
+    });
+
+    it('Aucun Import en cours, Mes mots non vide : ni Carte ni Encart', async () => {
+      await charger();
+      await servirImport(null);
+      await servirMesMots(5);
+
+      expect(carteImport()).toBeNull();
+      expect(encart()).toBeNull();
+    });
+
+    it('Mes mots vide, aucun Import en cours : Encart nommé, son bouton ouvre l’Import ; avec l’État vide aussi', async () => {
+      await charger([]);
+      await servirImport(null);
+      await servirMesMots(0);
+
+      const region = encart()!;
+      expect(region).not.toBeNull();
+      expect(nomRegion(region)).toBe('Importer vos anciens imagiers');
+      const lien = region.querySelector<HTMLAnchorElement>('a.encart-import__ouvrir')!;
+      expect(texte(lien)).toBe('Importer des fichiers');
+      expect(lien.getAttribute('href')).toBe('/importation');
+      expect(racine.querySelector('app-etat-vide')).not.toBeNull();
+      expect(carteImport()).toBeNull();
+    });
+
+    it('Échec de la lecture de l’Import : ni Carte, ni Encart, ni Bandeau ; Cartes de Préparation affichées', async () => {
+      await charger();
+      await servirImport('echec');
+
+      serveur.expectNone(estMesMots);
+      expect(carteImport()).toBeNull();
+      expect(encart()).toBeNull();
+      expect(bandeau()).toBeUndefined();
+      expect(titres()).toEqual(['La Roule Galette', 'Le loup qui voulait changer de couleur']);
+    });
+
+    it('Échec de la lecture de Mes mots : pas d’Encart, pas de Bandeau', async () => {
+      await charger();
+      await servirImport(null);
+      await servirMesMots('echec');
+
+      expect(encart()).toBeNull();
+      expect(bandeau()).toBeUndefined();
+    });
+
+    it('Clavier : « Reprendre » et le bouton de l’Encart sont des liens atteignables, nommés', async () => {
+      await charger();
+      await servirImport(IMPORT);
+      const reprendre = carteImport()!.querySelector<HTMLAnchorElement>('a')!;
+      reprendre.focus();
+      expect(document.activeElement).toBe(reprendre);
+      expect(reprendre.tabIndex).toBe(0);
+    });
+
+    it('Clavier : le bouton de l’Encart reçoit le focus et est nommé', async () => {
+      await charger();
+      await servirImport(null);
+      await servirMesMots(0);
+      const bouton = encart()!.querySelector<HTMLAnchorElement>('a.encart-import__ouvrir')!;
+      bouton.focus();
+      expect(document.activeElement).toBe(bouton);
+      expect(bouton.tabIndex).toBe(0);
+      expect(texte(bouton)).toBe('Importer des fichiers');
+    });
+  });
+
+  describe('Arrivée après un abandon d’Import (story 5.5)', () => {
+    it('annonce « Import abandonné. »', async () => {
+      // Composant du beforeEach créé hors navigation : on en crée un autre pendant une navigation à l'état posé.
+      await charger();
+      serveur
+        .match(URL_IMPORT_EN_COURS)
+        .forEach((requete) => requete.flush(null, { status: 204, statusText: 'No Content' }));
+      await stabiliser();
+      serveur
+        .match(estMesMots)
+        .forEach((requete) =>
+          requete.flush({ elements: [], total: 3 } satisfies PageImagesBanqueDto),
+        );
+      fixture.destroy();
+      const routeur = TestBed.inject(Router);
+      routeur.resetConfig([{ path: 'preparations', component: Preparations }]);
+      const harnais = await RouterTestingHarness.create();
+      await routeur.navigate(['/preparations'], { state: { importAbandonne: true } });
+      await harnais.fixture.whenStable();
+      serveur.expectOne(LISTE).flush({ elements: [], total: 0 });
+      serveur.expectOne(URL_IMPORT_EN_COURS).flush(null, { status: 204, statusText: 'No Content' });
+      await tour();
+      await harnais.fixture.whenStable();
+      await tour();
+      serveur.expectOne(estMesMots).flush({ elements: [], total: 0 } satisfies PageImagesBanqueDto);
+      await tour();
+      await harnais.fixture.whenStable();
+      await tour();
+
+      const page = harnais.fixture.nativeElement as HTMLElement;
+      expect(texte(page.querySelector('[aria-live="polite"]'))).toBe('Import abandonné.');
+      expect(page.querySelector('section.import-en-cours')).toBeNull();
+      expect(page.querySelector('section.encart-import')).not.toBeNull();
+      // Drapeau retiré de l'historique, adresse et reste de l'état gardés : rechargement ou Précédent/Suivant muets.
+      const location = TestBed.inject(Location);
+      expect(location.path()).toBe('/preparations');
+      const etat = location.getState() as Record<string, unknown>;
+      expect(etat['importAbandonne']).toBeUndefined();
+      expect(etat['navigationId']).toBeDefined();
     });
   });
 });

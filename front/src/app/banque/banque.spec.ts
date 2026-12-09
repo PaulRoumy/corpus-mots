@@ -632,6 +632,21 @@ describe('Banque', () => {
     expect(vignettes()).toHaveLength(1);
   });
 
+  it('Mes mots vide : le lien « Importer des fichiers » ouvre l’Import ; absent des autres provenances', async () => {
+    await ouvrirPage();
+    await servir(requeteImages('mes-mots'), []);
+
+    const lien = [...racine.querySelectorAll<HTMLAnchorElement>('app-etat-vide a')].find(
+      (element) => texte(element) === 'Importer des fichiers',
+    );
+    expect(lien?.getAttribute('href')).toBe('/importation');
+
+    await choisir('Tout');
+    await servir(requeteImages('tout'), []);
+    expect(texte(racine.querySelector('app-etat-vide .etat-vide__phrase'))).toBe('Aucune image.');
+    expect(racine.querySelector('app-etat-vide a')).toBeNull();
+  });
+
   it('Image enregistrée sur Tout : la liste repart de la première page', async () => {
     await ouvrirPage('/banque?provenance=tout');
     await servir(requeteImages('tout'), [image()]);

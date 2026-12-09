@@ -7,6 +7,7 @@ import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ImportBrouillonDto } from '../api/models/import-brouillon-dto';
+import { ImportEnCoursDto } from '../api/models/import-en-cours-dto';
 import { ImportFichierDto } from '../api/models/import-fichier-dto';
 import { ImportPaireDto } from '../api/models/import-paire-dto';
 import { ImportResultatValidationDto } from '../api/models/import-resultat-validation-dto';
@@ -15,17 +16,19 @@ import { DialogueChoixPreparation } from '../commun/carte-identite/dialogue-choi
 import { AlbumDto } from '../api/models/album-dto';
 import { ThemeDto } from '../api/models/theme-dto';
 import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
+import { DialogueConfirmation } from '../commun/dialogue-confirmation/dialogue-confirmation';
 import { bandeauLotInterceptor } from '../commun/bandeau-annuler/bandeau-lot-interceptor';
 import { MESSAGES_PAR_CODE } from '../commun/erreurs/message-erreur';
 import { provideIcones } from '../commun/icones';
 import { DELAI_RECHERCHE_ALBUMS_MS } from '../preparations/recherche-albums';
 import { ALBUM_REQUIS } from './carte-verification';
-import { Importation, problemes } from './importation';
+import { CONFIRMATION_ABANDON, Importation, problemes } from './importation';
 
 const BROUILLON = '0190f0a0-0000-7000-8000-0000000b0001';
 const URL_CREATION = '/api/imports';
 const URL_DEPOT = `/api/imports/${BROUILLON}/fichiers`;
 const URL_LECTURE = `/api/imports/${BROUILLON}`;
+const URL_EN_COURS = '/api/imports/en-cours';
 const MO = 1024 * 1024;
 
 @Component({ template: '<p>Ailleurs</p>' })
@@ -105,6 +108,7 @@ describe('Page d’Import', () => {
             { path: 'importation', component: Importation },
             { path: 'ailleurs', component: Ailleurs },
             { path: 'banque', component: Ailleurs },
+            { path: 'preparations', component: Ailleurs },
           ],
           withComponentInputBinding(),
         ),
@@ -126,9 +130,20 @@ describe('Page d’Import', () => {
     URL.revokeObjectURL = original.revoquer;
   });
 
+  /** Ouvre la page ; sans brouillon dans l'adresse, répond « aucun Import en cours » (204) à la lecture d'arrivée. */
   async function ouvrir(url = '/importation') {
     harnais = await RouterTestingHarness.create();
     await harnais.navigateByUrl(url);
+    await stabiliser();
+    if (!/brouillon=[^&]/.test(url)) {
+      await sansImportEnCours();
+    }
+  }
+
+  async function sansImportEnCours() {
+    serveur
+      .expectOne({ method: 'GET', url: URL_EN_COURS })
+      .flush(null, { status: 204, statusText: 'No Content' });
     await stabiliser();
   }
 
@@ -199,7 +214,7 @@ describe('Page d’Import', () => {
     return nom;
   }
 
-  it('Ouverture : titre focalisé, Zone de dépôt nommée avec « Choisir des fichiers », aucun appel', async () => {
+  it('Ouverture : titre focalisé, Zone de dépôt nommée avec « Choisir des fichiers », aucun appel après la lecture de l’Import en cours', async () => {
     await ouvrir();
 
     const titre = racine().querySelector('h1')!;
@@ -450,6 +465,7 @@ describe('Page d’Import', () => {
 
     lien.click();
     await stabiliser();
+    await sansImportEnCours();
     expect(TestBed.inject(Router).url).toBe('/importation');
     expect(bandeau()).toBeNull();
     expect(zone()).not.toBeNull();
@@ -2885,6 +2901,318 @@ describe('Page d’Import', () => {
       // Brouillon resté en cours (paire écartée) : récapitulatif, sans « dont » (« loup » validée avant la visite).
       expect(recapitulatif()).toEqual(['2 images créées dans Mes mots']);
       expect(lienMesMots()).toBeDefined();
+    });
+  });
+
+  describe('Reprendre ou abandonner l’Import (story 5.5)', () => {
+    const URL_ABANDON = `/api/imports/${BROUILLON}/abandon`;
+    let confirmer: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
+
+    beforeEach(() => {
+      confirmer = vi.fn<() => Promise<boolean>>(() => Promise.resolve(true));
+      vi.spyOn(TestBed.inject(DialogueConfirmation), 'confirmer').mockImplementation(confirmer);
+    });
+
+    const abandonner = () => [
+      ...racine().querySelectorAll<HTMLButtonElement>('button.importation__abandonner'),
+    ];
+    const routeur = () => TestBed.inject(Router);
+
+    async function ouvrirBrouillon(
+      mots: string[] = ['loup', 'lune'],
+      ajout: (fichier: ImportFichierDto) => void = () => undefined,
+      etat: ImportBrouillonDto['etat'] = 'en_cours',
+    ) {
+      const lu = extrait('Imagier.docx', mots);
+      ajout(lu);
+      await ouvrir(`/importation?brouillon=${BROUILLON}`);
+      serveur
+        .expectOne({ method: 'GET', url: URL_LECTURE })
+        .flush({ id: BROUILLON, etat, fichiers: [lu] } satisfies ImportBrouillonDto);
+      await stabiliser();
+      return lu;
+    }
+
+    async function cliquer(element: HTMLElement | null | undefined) {
+      element!.click();
+      await stabiliser();
+    }
+
+    it('Abandonner : confirmation, `abandonnerImport`, puis l’accueil, qui annoncera « Import abandonné. »', async () => {
+      await ouvrirBrouillon();
+      expect(abandonner()).toHaveLength(1);
+      expect(texte(abandonner()[0])).toBe("Abandonner l'import");
+
+      await cliquer(abandonner()[0]);
+
+      expect(confirmer).toHaveBeenCalledExactlyOnceWith(CONFIRMATION_ABANDON);
+      expect(CONFIRMATION_ABANDON).toEqual({
+        titre: "Abandonner l'import ?",
+        phrase:
+          'Les paires non validées seront perdues. Les images déjà créées restent dans Mes mots.',
+        libelleConfirmer: 'Abandonner',
+      });
+      serveur
+        .expectOne({ method: 'POST', url: URL_ABANDON })
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(routeur().url).toBe('/preparations');
+      expect(routeur().lastSuccessfulNavigation()?.extras.state).toEqual({
+        importAbandonne: true,
+      });
+    });
+
+    it('Abandon annulé : aucune requête, la page reste', async () => {
+      confirmer.mockResolvedValue(false);
+      await ouvrirBrouillon();
+
+      await cliquer(abandonner()[0]);
+
+      serveur.expectNone({ method: 'POST', url: URL_ABANDON });
+      expect(routeur().url).toBe(`/importation?brouillon=${BROUILLON}`);
+      expect(abandonner()[0].disabled).toBe(false);
+    });
+
+    it('Échec de l’abandon : Bandeau d’erreur, « Réessayer » renvoie l’abandon une fois, page inchangée', async () => {
+      await ouvrirBrouillon();
+      await cliquer(abandonner()[0]);
+      serveur
+        .expectOne({ method: 'POST', url: URL_ABANDON })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+
+      expect(routeur().url).toBe(`/importation?brouillon=${BROUILLON}`);
+      expect(texte(bandeau()?.querySelector('[role="alert"]'))).toBeTruthy();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+
+      const reessayer = [...bandeau()!.querySelectorAll<HTMLButtonElement>('button')].find(
+        (element) => texte(element) === 'Réessayer',
+      )!;
+      reessayer.click();
+      reessayer.click();
+      await stabiliser();
+
+      expect(confirmer).toHaveBeenCalledTimes(1);
+      serveur
+        .expectOne({ method: 'POST', url: URL_ABANDON })
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+      expect(routeur().url).toBe('/preparations');
+    });
+
+    it('Page quittée pendant l’abandon : ni annonce ni navigation ensuite', async () => {
+      await ouvrirBrouillon();
+      await cliquer(abandonner()[0]);
+      const abandon = serveur.expectOne({ method: 'POST', url: URL_ABANDON });
+
+      await harnais.navigateByUrl('/ailleurs');
+      await stabiliser();
+      abandon.flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+
+      expect(routeur().url).toBe('/ailleurs');
+    });
+
+    it('Double clic sur « Abandonner l’import » : une seule confirmation, une seule requête', async () => {
+      let confirmerAbandon!: (confirme: boolean) => void;
+      confirmer.mockImplementation(() => new Promise<boolean>((fin) => (confirmerAbandon = fin)));
+      await ouvrirBrouillon();
+
+      abandonner()[0].click();
+      abandonner()[0].click();
+      await stabiliser();
+      confirmerAbandon(true);
+      await stabiliser();
+
+      expect(confirmer).toHaveBeenCalledTimes(1);
+      serveur
+        .expectOne({ method: 'POST', url: URL_ABANDON })
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await stabiliser();
+    });
+
+    it('Pendant la validation : « Abandonner l’import » indisponible, aucun dialogue', async () => {
+      const lu = await ouvrirBrouillon();
+      await cliquer(racine().querySelector<HTMLButtonElement>('.validation__valider'));
+      const enVol = serveur.expectOne({
+        method: 'POST',
+        url: `/api/imports/${BROUILLON}/paires/${lu.paires[0].id}/validation`,
+      });
+
+      expect(abandonner()[0].getAttribute('aria-disabled')).toBe('true');
+      await cliquer(abandonner()[0]);
+      expect(confirmer).not.toHaveBeenCalled();
+
+      enVol.flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(abandonner()[0].getAttribute('aria-disabled')).not.toBe('true');
+    });
+
+    it('Toutes les paires écartées, sans Image : le message propose « Abandonner l’import »', async () => {
+      await ouvrirBrouillon(['loup', 'lune'], (lu) => {
+        lu.paires = lu.paires.map((paire) => ({ ...paire, ecartee: true }));
+      });
+
+      expect(texte(racine().querySelector('.verification__vide'))).toBe(
+        'Toutes les paires sont écartées.',
+      );
+      expect(racine().querySelector('.validation')).toBeNull();
+      expect(abandonner()).toHaveLength(1);
+      expect(abandonner()[0].closest('.verification__abandon')).not.toBeNull();
+    });
+
+    it('Brouillon validé ou abandonné : pas de « Abandonner l’import »', async () => {
+      await ouvrirBrouillon(['loup'], () => undefined, 'abandonne');
+      expect(abandonner()).toHaveLength(0);
+    });
+
+    it('Arrivée sans brouillon avec un Import en cours : rouvert comme « Reprendre » (adresse remplacée, brouillon relu)', async () => {
+      harnais = await RouterTestingHarness.create();
+      await harnais.navigateByUrl('/importation');
+      await stabiliser();
+      expect(zone()).toBeNull();
+      serveur.expectOne({ method: 'GET', url: URL_EN_COURS }).flush({
+        id: BROUILLON,
+        fichiers: ['Imagier.docx'],
+        pairesAVerifier: 2,
+      } satisfies ImportEnCoursDto);
+      await stabiliser();
+
+      expect(routeur().url).toBe(`/importation?brouillon=${BROUILLON}`);
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [extrait('Imagier.docx', ['loup', 'lune'])],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+      expect(zone()).toBeNull();
+    });
+
+    it('Lecture de l’Import en cours en échec : Zone de dépôt, sans Bandeau', async () => {
+      harnais = await RouterTestingHarness.create();
+      await harnais.navigateByUrl('/importation');
+      await stabiliser();
+      serveur
+        .expectOne({ method: 'GET', url: URL_EN_COURS })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+
+      expect(zone()).not.toBeNull();
+      expect(bandeau()).toBeNull();
+      expect(routeur().url).toBe('/importation');
+    });
+
+    it('Premier dépôt, `creerImport` rend un brouillon déjà ouvert (200) : relu comme « Reprendre »', async () => {
+      await ouvrir();
+      await deposer(fichier('Loup.pptx'));
+      serveur.expectOne({ method: 'POST', url: URL_CREATION }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [extrait('Imagier automne.docx', ['citrouille'])],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+
+      expect(routeur().url).toBe(`/importation?brouillon=${BROUILLON}`);
+      serveur.expectNone({ method: 'POST', url: URL_DEPOT });
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [extrait('Imagier automne.docx', ['citrouille'])],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['citrouille']);
+    });
+
+    it('Brouillon relu `valide` : pas de « Abandonner l’import »', async () => {
+      await ouvrirBrouillon(
+        ['loup'],
+        (lu) => {
+          lu.paires[0] = { ...lu.paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0001' };
+        },
+        'valide',
+      );
+      expect(abandonner()).toHaveLength(0);
+    });
+
+    it('Validation de la dernière paire : « Abandonner l’import » disparaît', async () => {
+      const lu = await ouvrirBrouillon(['loup']);
+      await cliquer(racine().querySelector<HTMLButtonElement>('.validation__valider'));
+      serveur
+        .expectOne({
+          method: 'POST',
+          url: `/api/imports/${BROUILLON}/paires/${lu.paires[0].id}/validation`,
+        })
+        .flush({
+          imageId: '0190f0a0-0000-7000-8000-0000000d0001',
+          motId: '0190f0a0-0000-7000-8000-0000000e0001',
+          sensId: '0190f0a0-0000-7000-8000-0000000e0002',
+          motExistant: false,
+          preparation: 'aucune',
+          brouillonValide: true,
+        } satisfies ImportResultatValidationDto);
+      await stabiliser();
+
+      expect(texte(racine().querySelector('.validation__titre'))).toBe('Import terminé');
+      expect(abandonner()).toHaveLength(0);
+    });
+
+    it('Abandon refusé, brouillon validé ailleurs (409) : page en lecture seule, sans Bandeau ni navigation', async () => {
+      await ouvrirBrouillon();
+      await cliquer(abandonner()[0]);
+      serveur
+        .expectOne({ method: 'POST', url: URL_ABANDON })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+
+      expect(routeur().url).toBe(`/importation?brouillon=${BROUILLON}`);
+      expect(bandeau()).toBeNull();
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(abandonner()).toHaveLength(0);
+      expect(
+        racine().querySelector<HTMLInputElement>('input.carte-verification__mot')!.readOnly,
+      ).toBe(true);
+    });
+
+    it('Écart d’une paire en vol : « Abandonner l’import » indisponible jusqu’à la réponse', async () => {
+      const lu = await ouvrirBrouillon();
+      await cliquer(bouton('Écarter la paire « loup »'));
+      const ecart = serveur.expectOne({
+        method: 'PUT',
+        url: `/api/imports/${BROUILLON}/paires/${lu.paires[0].id}/ecart`,
+      });
+
+      expect(abandonner()[0].getAttribute('aria-disabled')).toBe('true');
+      await cliquer(abandonner()[0]);
+      expect(confirmer).not.toHaveBeenCalled();
+
+      ecart.flush(null);
+      await stabiliser();
+      expect(abandonner()[0].getAttribute('aria-disabled')).not.toBe('true');
+    });
+
+    it('Brouillon clos pendant le dialogue : rien n’est envoyé', async () => {
+      let confirmerAbandon!: (confirme: boolean) => void;
+      confirmer.mockImplementation(() => new Promise<boolean>((fin) => (confirmerAbandon = fin)));
+      const lu = await ouvrirBrouillon();
+      await cliquer(abandonner()[0]);
+      // Une correction de carte refusée 409 brouillon_clos pendant que le dialogue est ouvert.
+      const champ = racine().querySelector<HTMLInputElement>('input.carte-verification__mot')!;
+      champ.value = 'loups';
+      champ.dispatchEvent(new Event('input'));
+      champ.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      serveur
+        .expectOne({ method: 'PATCH', url: `/api/imports/${BROUILLON}/paires/${lu.paires[0].id}` })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+
+      confirmerAbandon(true);
+      await stabiliser();
+      serveur.expectNone({ method: 'POST', url: URL_ABANDON });
     });
   });
 });

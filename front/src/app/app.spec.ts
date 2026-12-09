@@ -1,5 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { Title } from '@angular/platform-browser';
@@ -176,6 +177,12 @@ describe('App', () => {
 
   it('/importation : Zone de dépôt sous le titre « Importer des fichiers »', async () => {
     const page = await ouvrir('/importation');
+    TestBed.inject(HttpTestingController)
+      .expectOne({ method: 'GET', url: '/api/imports/en-cours' })
+      .flush(null, { status: 204, statusText: 'No Content' });
+    await tour();
+    TestBed.inject(ApplicationRef).tick();
+    await tour();
 
     expect(page.querySelector('h1')?.textContent?.trim()).toBe('Importer des fichiers');
     expect(TestBed.inject(Title).getTitle()).toBe('Importer des fichiers · corpus-mots');

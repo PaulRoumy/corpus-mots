@@ -243,3 +243,9 @@
   outline: var(--cm-anneau-focus-epaisseur) solid var(--mat-sys-error);
   outline-offset: var(--cm-anneau-focus-decalage);
 }
+
+// « Abandonner l'import » (story 5.5) : sous la validation, ou sous le message d'une vérification sans paire affichée.
+.verification__abandon,
+.validation__abandon {
+  margin: 0;
+}

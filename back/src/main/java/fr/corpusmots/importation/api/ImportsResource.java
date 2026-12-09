@@ -6,6 +6,7 @@ import fr.corpusmots.importation.service.FichierPaireImportVue;
 import fr.corpusmots.importation.service.Imports;
 import fr.corpusmots.importation.service.LotImport;
 import fr.corpusmots.importation.service.NouveauSensImportCommande;
+import fr.corpusmots.importation.service.OuvertureImportVue;
 import fr.corpusmots.importation.service.ValidationImport;
 import fr.corpusmots.importation.service.VerificationImport;
 import fr.corpusmots.vocabulaire.service.CategorieGrammaticale;
@@ -33,11 +34,13 @@ import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.jboss.resteasy.reactive.ResponseStatus;
+import org.jboss.resteasy.reactive.RestResponse;
 
 /**
- * Brouillons d'Import de l'enseignant connecté (FR-23 à FR-25, stories 5.1 à 5.4) : création, dépôt d'un fichier à
- * la fois, lecture, octets d'une paire, vérification des paires (correction du Mot, choix du Sens, écart), lot
- * (classement complété, écart en une fois) et validation, paire par paire. Toute écriture sur une paire exige un
+ * Brouillons d'Import de l'enseignant connecté (FR-23 à FR-25, stories 5.1 à 5.5) : ouverture du brouillon en cours
+ * (un seul par enseignant), résumé pour l'accueil, abandon, dépôt d'un fichier à la fois, lecture, octets d'une
+ * paire, vérification des paires (correction du Mot, choix du Sens, écart), lot (classement complété, écart en une
+ * fois) et validation, paire par paire. Toute écriture sur une paire exige un
  * brouillon en cours ({@code 409 importation.brouillon_clos}). Le brouillon d'un collègue répond
  * {@code 404 ressource.introuvable}, comme un identifiant inexistant. Aucune Image, aucun Mot, aucun Sens n'est créé
  * avant la validation (AD-11).
@@ -64,14 +67,44 @@ public class ImportsResource {
     ValidationImport validation;
 
     @POST
-    @ResponseStatus(201)
-    @Operation(operationId = "creerImport", summary = "Créer un brouillon d'Import vide, en cours, pour l'enseignant"
-            + " connecté")
+    @Operation(operationId = "creerImport", summary = "Ouvrir le brouillon d'Import en cours de l'enseignant connecté :"
+            + " celui qui est déjà ouvert (200), relu comme par lireImport, ou un nouveau, vide (201). Un enseignant a"
+            + " au plus un brouillon en cours")
+    @APIResponse(responseCode = "200", description = "Brouillon déjà en cours, avec ses fichiers et ses paires",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = ImportBrouillonDto.class)))
     @APIResponse(responseCode = "201", description = "Brouillon créé, sans fichier",
             content = @Content(mediaType = MediaType.APPLICATION_JSON,
                     schema = @Schema(implementation = ImportBrouillonDto.class)))
-    public ImportBrouillonDto creer() {
-        return ImportBrouillonDto.de(imports.creer());
+    public RestResponse<ImportBrouillonDto> creer() {
+        OuvertureImportVue ouverture = imports.ouvrir();
+        return RestResponse.status(ouverture.cree() ? RestResponse.Status.CREATED : RestResponse.Status.OK,
+                ImportBrouillonDto.de(ouverture.brouillon()));
+    }
+
+    @GET
+    @Path("/en-cours")
+    @Operation(operationId = "lireImportEnCours", summary = "Brouillon d'Import en cours de l'enseignant connecté,"
+            + " résumé : noms des fichiers dans l'ordre de dépôt et nombre de paires à vérifier ; 204 s'il n'en a pas")
+    @APIResponse(responseCode = "200", description = "Brouillon en cours",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON,
+                    schema = @Schema(implementation = ImportEnCoursDto.class)))
+    @APIResponse(responseCode = "204", description = "Aucun brouillon en cours")
+    public RestResponse<ImportEnCoursDto> lireEnCours() {
+        return imports.lireEnCours().map(ImportEnCoursDto::de).map(RestResponse::ok)
+                .orElseGet(RestResponse::noContent);
+    }
+
+    @POST
+    @Path("/{id}/abandon")
+    @ResponseStatus(204)
+    @Operation(operationId = "abandonnerImport",
+            summary = "Abandonner un brouillon d'Import en cours de l'enseignant connecté : il passe à abandonne et"
+                    + " sera purgé dans 30 jours ; aucune Image n'est créée ni supprimée. Sans effet s'il est déjà"
+                    + " abandonné ; 409 importation.brouillon_clos s'il est validé")
+    @APIResponse(responseCode = "204", description = "Brouillon abandonné")
+    public void abandonner(@PathParam("id") UUID id) {
+        imports.abandonner(id);
     }
 
     @GET

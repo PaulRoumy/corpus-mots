@@ -80,3 +80,52 @@
   font: var(--cm-typo-body-sm);
   color: var(--mat-sys-on-surface-variant);
 }
+
+// Carte « Import en cours » et Encart Import (story 5.5, DESIGN.md › Accueil) : `primary-container`, en tête des
+// Cartes de Préparation ; pictogramme, texte, puis le bouton, renvoyé sous le texte sur un écran étroit.
+.import-en-cours,
+.encart-import {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-3) var(--cm-espace-4);
+  margin-bottom: var(--cm-espace-4);
+  padding: var(--cm-espace-4);
+  border-radius: var(--cm-arrondi-lg);
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+}
+
+.import-en-cours__pictogramme,
+.encart-import__pictogramme {
+  display: grid;
+  place-items: center;
+
+  mat-icon {
+    width: var(--cm-taille-icone-grande);
+    height: var(--cm-taille-icone-grande);
+  }
+}
+
+.import-en-cours__corps,
+.encart-import__corps {
+  display: flex;
+  flex: 1 1 var(--cm-largeur-carte-preparation-min);
+  flex-direction: column;
+  gap: var(--cm-espace-1);
+  min-width: 0;
+}
+
+.import-en-cours__titre,
+.encart-import__titre {
+  margin: 0;
+  font: var(--cm-typo-title);
+}
+
+.import-en-cours__fichiers,
+.import-en-cours__compteur,
+.encart-import__phrase {
+  margin: 0;
+  font: var(--cm-typo-body-sm);
+  overflow-wrap: anywhere;
+}

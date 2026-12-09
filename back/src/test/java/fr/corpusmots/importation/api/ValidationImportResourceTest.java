@@ -603,8 +603,8 @@ class ValidationImportResourceTest {
         String imageId = valider(ancien).statusCode(200).extract().path("imageId");
         Paire recent = paire(CLAIRE, "chèvre");
         valider(recent).statusCode(200);
-        Paire enCours = paire(CLAIRE, "chat");
         Paire abandonne = paire(CLAIRE, "chien");
+        Paire enCours = paire(CLAIRE, "chat");
         QuarkusTransaction.requiringNew().run(() -> {
             closDepuis(ancien.brouillon(), 31);
             closDepuis(recent.brouillon(), 29);
@@ -649,6 +649,10 @@ class ValidationImportResourceTest {
     private List<Paire> paires(String proprietaire, String... motsProposes) {
         byte[] octets = FichiersDeTest.png(10, 10);
         return QuarkusTransaction.requiringNew().call(() -> {
+            // Un seul brouillon en cours par enseignant (story 5.5) : le précédent est abandonné.
+            entityManager.createNativeQuery("update import_brouillon set etat = 'abandonne', clos_le = now()"
+                    + " where proprietaire_id = :proprietaire and etat = 'en_cours'")
+                    .setParameter("proprietaire", UUID.fromString(proprietaire)).executeUpdate();
             UUID brouillon = (UUID) entityManager.createNativeQuery("insert into import_brouillon (proprietaire_id)"
                     + " values (:proprietaire) returning id")
                     .setParameter("proprietaire", UUID.fromString(proprietaire)).getSingleResult();

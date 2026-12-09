@@ -8,18 +8,23 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
+import { Location } from '@angular/common';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { Api } from '../api/api';
+import { listerImagesBanque } from '../api/fn/images-resource/lister-images-banque';
+import { lireImportEnCours } from '../api/fn/imports-resource/lire-import-en-cours';
 import { listerMesPreparations } from '../api/fn/preparations-resource/lister-mes-preparations';
 import { supprimerPreparation } from '../api/fn/preparations-resource/supprimer-preparation';
 import { CartePreparationDto } from '../api/models/carte-preparation-dto';
+import { ImportEnCoursDto } from '../api/models/import-en-cours-dto';
 import { BandeauErreur } from '../commun/bandeau-erreur/bandeau-erreur';
 import { DialogueConfirmation } from '../commun/dialogue-confirmation/dialogue-confirmation';
 import { erreurPassagere, messageErreur } from '../commun/erreurs/message-erreur';
 import { EtatVide } from '../commun/etat-vide/etat-vide';
+import { ETAT_IMPORT_ABANDONNE, MESSAGE_IMPORT_ABANDONNE } from '../commun/import-abandonne';
 import { LIBELLES_SECTION, RepereSection } from '../commun/repere-section/repere-section';
 import { Squelette } from '../commun/squelette/squelette';
 import {
@@ -38,6 +43,40 @@ const TAILLE_ACCUEIL = 100;
 /** « 0 mots », « 1 mot », « 14 mots ». */
 export function libelleMots(nombre: number): string {
   return `${nombre} mot${nombre === 1 ? '' : 's'}`;
+}
+
+/** Fichiers nommés sur la Carte « Import en cours » ; au-delà, « et n autres ». */
+const FICHIERS_NOMMES = 3;
+
+/**
+ * Fichiers d'un Import en cours : « Imagier automne.docx, Loup.pptx » ; au-delà de trois, « A, B, C et 2 autres » ;
+ * « Aucun fichier déposé » pour un brouillon vide.
+ */
+export function libelleFichiersImport(fichiers: readonly string[]): string {
+  if (fichiers.length === 0) {
+    return 'Aucun fichier déposé';
+  }
+  const nommes = fichiers.slice(0, FICHIERS_NOMMES).join(', ');
+  const autres = fichiers.length - FICHIERS_NOMMES;
+  if (autres <= 0) {
+    return nommes;
+  }
+  return `${nommes} et ${autres} ${autres === 1 ? 'autre' : 'autres'}`;
+}
+
+/** « Aucune paire à vérifier », « 1 paire à vérifier », « 7 paires à vérifier ». */
+export function libellePairesAVerifier(nombre: number): string {
+  if (nombre === 0) {
+    return 'Aucune paire à vérifier';
+  }
+  return `${nombre} paire${nombre === 1 ? '' : 's'} à vérifier`;
+}
+
+/** Nom accessible de « Reprendre » : « Reprendre l'import de Imagier automne.docx ». */
+export function libelleReprendreImport(fichiers: readonly string[]): string {
+  return fichiers.length === 0
+    ? "Reprendre l'import"
+    : `Reprendre l'import de ${libelleFichiersImport(fichiers)}`;
 }
 
 /** Nom accessible du menu d'une Carte : « Actions de la préparation « Roule galette » GS ». */
@@ -62,6 +101,13 @@ interface EchecAction {
  * focus est placé (bouton du menu, Carte créée, Carte suivante, précédente ou « Nouvelle préparation ») et une annonce
  * polie dit ce qui a changé. Un échec de suppression s'affiche dans un Bandeau d'erreur, avec « Réessayer » s'il est
  * passager ; rien n'est changé.
+ *
+ * Import (story 5.5, FR-25, UX-DR-23) : un brouillon d'Import en cours (`lireImportEnCours`) donne, en tête des Cartes,
+ * la Carte « Import en cours » (fichiers, « n paires à vérifier », « Reprendre » vers `/importation?brouillon=<id>`).
+ * Sans Import en cours et avec Mes mots vide (`listerImagesBanque`, une seule Image demandée), l'Encart Import ouvre
+ * l'Import. Un échec de ces lectures n'affiche ni Carte, ni Encart, ni Bandeau. Arrivé d'un abandon d'Import (état de
+ * navigation {@link ETAT_IMPORT_ABANDONNE}), l'accueil annonce « Import abandonné. ». Rien du morceau `importation`
+ * n'est chargé ici.
  */
 @Component({
   selector: 'app-preparations',
@@ -96,6 +142,49 @@ interface EchecAction {
           (reessayer)="echec.reessayer?.()"
           (fermer)="echecAction.set(null)"
         />
+      }
+
+      @if (importEnCours(); as enCours) {
+        <section class="import-en-cours" aria-labelledby="accueil-import-en-cours-titre">
+          <span class="import-en-cours__pictogramme" aria-hidden="true">
+            <mat-icon svgIcon="importer" />
+          </span>
+          <div class="import-en-cours__corps">
+            <h2 id="accueil-import-en-cours-titre" class="import-en-cours__titre">
+              Import en cours
+            </h2>
+            <p class="import-en-cours__fichiers">{{ libelleFichiers(enCours.fichiers) }}</p>
+            <p class="import-en-cours__compteur">
+              {{ libellePairesAVerifier(enCours.pairesAVerifier) }}
+            </p>
+          </div>
+          <a
+            matButton="tonal"
+            class="import-en-cours__reprendre"
+            routerLink="/importation"
+            [queryParams]="{ brouillon: enCours.id }"
+            [attr.aria-label]="libelleReprendre(enCours.fichiers)"
+            >Reprendre</a
+          >
+        </section>
+      } @else if (encartImport()) {
+        <section class="encart-import" aria-labelledby="accueil-encart-import-titre">
+          <span class="encart-import__pictogramme" aria-hidden="true">
+            <mat-icon svgIcon="importer" />
+          </span>
+          <div class="encart-import__corps">
+            <h2 id="accueil-encart-import-titre" class="encart-import__titre">
+              Importer vos anciens imagiers
+            </h2>
+            <p class="encart-import__phrase">
+              Déposez vos fichiers Word ou PowerPoint : leurs images et leurs mots arrivent dans Mes
+              mots.
+            </p>
+          </div>
+          <a matButton="filled" class="encart-import__ouvrir" routerLink="/importation"
+            >Importer des fichiers</a
+          >
+        </section>
       }
 
       @if (preparations(); as cartes) {
@@ -177,6 +266,9 @@ export class Preparations implements OnInit {
   private readonly nouvellePreparation = inject(NouvellePreparation);
 
   protected readonly libelleMots = libelleMots;
+  protected readonly libelleFichiers = libelleFichiersImport;
+  protected readonly libellePairesAVerifier = libellePairesAVerifier;
+  protected readonly libelleReprendre = libelleReprendreImport;
   protected readonly libelleActions = libelleActionsPreparation;
   protected readonly nomPreparation = nomPreparation;
 
@@ -186,12 +278,57 @@ export class Preparations implements OnInit {
   protected readonly erreur = signal<string | null>(null);
   protected readonly echecAction = signal<EchecAction | null>(null);
   protected readonly annonce = signal('');
+  /** Brouillon d'Import en cours de l'enseignant ; `null` sans brouillon, avant la réponse ou en échec. */
+  protected readonly importEnCours = signal<ImportEnCoursDto | null>(null);
+  /** Vrai si Mes mots est vide et qu'aucun Import n'est en cours : l'Encart Import s'affiche. */
+  protected readonly encartImport = signal(false);
+
+  /** Arrivée depuis l'abandon d'un Import : annoncé une fois la page rendue. */
+  private readonly location = inject(Location);
+  private readonly importAbandonne =
+    inject(Router).currentNavigation()?.extras.state?.[ETAT_IMPORT_ABANDONNE] === true;
 
   /** Vrai pendant une action de Carte (dialogue ouvert ou requête) : une seule à la fois. */
   private actionEnCours = false;
 
   ngOnInit(): void {
     void this.charger();
+    void this.chargerImport();
+    if (this.importAbandonne) {
+      this.annoncer(MESSAGE_IMPORT_ABANDONNE);
+      afterNextRender(() => this.oublierImportAbandonne(), { injector: this.injecteur });
+    }
+  }
+
+  /**
+   * Retire le drapeau d'abandon de l'entrée d'historique (même adresse, reste de l'état gardé) : un rechargement ou
+   * Précédent puis Suivant n'annonce plus « Import abandonné. ».
+   */
+  private oublierImportAbandonne(): void {
+    const etat = { ...((this.location.getState() as Record<string, unknown> | null) ?? {}) };
+    delete etat[ETAT_IMPORT_ABANDONNE];
+    this.location.replaceState(this.location.path(), '', etat);
+  }
+
+  /**
+   * Carte « Import en cours », sinon Encart Import si Mes mots est vide. Une lecture en échec n'affiche rien : l'accueil
+   * reste utilisable, sans Bandeau.
+   */
+  private async chargerImport(): Promise<void> {
+    try {
+      const reponse = await this.api.invoke$Response(lireImportEnCours);
+      if (reponse.status !== 204 && reponse.body) {
+        this.importEnCours.set(reponse.body);
+        return;
+      }
+      const mesMots = await this.api.invoke(listerImagesBanque, {
+        provenance: 'mes-mots',
+        taille: 1,
+      });
+      this.encartImport.set(mesMots.total === 0);
+    } catch {
+      // Ni Carte ni Encart.
+    }
   }
 
   protected ouvrirNouvelle(evenement: Event): void {

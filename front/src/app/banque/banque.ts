@@ -19,7 +19,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatChipListboxChange, MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
-import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { Api } from '../api/api';
 import { listerImagesBanque } from '../api/fn/images-resource/lister-images-banque';
@@ -119,8 +119,9 @@ function imageVersee(image: ImageBanqueDto): ImageBanqueDto {
  * Images par Mot et par Sens, dans l'ordre du back ; chaque groupe dit « forme (Sens) catégorie · n images », n comptant
  * les Images chargées. Les 100 premières Images d'abord, puis « Afficher plus » tant qu'il en reste. Squelettes pendant
  * le chargement, Bandeau d'erreur avec « Réessayer » en échec (les Images déjà chargées restent). Une réponse arrivée
- * pour une provenance quittée depuis n'écrit rien. Mes mots vide propose « Ajouter une image » ; la Banque se recharge
- * dès qu'une Image est enregistrée (sauf sur la Banque de l'école, où elle ne paraît pas).
+ * pour une provenance quittée depuis n'écrit rien. Mes mots vide propose « Ajouter une image » et le lien « Importer
+ * des fichiers » vers l'Import (story 5.5) ; la Banque se recharge dès qu'une Image est enregistrée (sauf sur la Banque
+ * de l'école, où elle ne paraît pas).
  *
  * Carte d'identité (story 3.1, partie 2) : une vignette (bouton) ouvre à droite, sur 400 px, le Panneau Carte d'identité
  * de son Image (`commun/carte-identite`), sans masquer la grille ; il est modifiable par le propriétaire, en lecture
@@ -176,6 +177,7 @@ function imageVersee(image: ImageBanqueDto): ImageBanqueDto {
     MatChipsModule,
     MatIconModule,
     RecapitulatifVersementLot,
+    RouterLink,
     Squelette,
     VignetteBanque,
   ],
@@ -300,6 +302,9 @@ function imageVersee(image: ImageBanqueDto): ImageBanqueDto {
                 >
                   Ajouter une image
                 </button>
+                <a matButton class="banque__importer" routerLink="/importation"
+                  >Importer des fichiers</a
+                >
               </app-etat-vide>
             } @else {
               <app-etat-vide icone="banque" phrase="Aucune image." />

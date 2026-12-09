@@ -474,6 +474,10 @@ class VerificationImportResourceTest {
     /** Brouillon en cours de {@code proprietaire} avec un fichier et une paire par Mot proposé, dans cet ordre. */
     private List<Paire> paires(String proprietaire, String... motsProposes) {
         return QuarkusTransaction.requiringNew().call(() -> {
+            // Un seul brouillon en cours par enseignant (story 5.5) : le précédent est abandonné.
+            entityManager.createNativeQuery("update import_brouillon set etat = 'abandonne', clos_le = now()"
+                    + " where proprietaire_id = :proprietaire and etat = 'en_cours'")
+                    .setParameter("proprietaire", UUID.fromString(proprietaire)).executeUpdate();
             UUID brouillon = (UUID) entityManager.createNativeQuery("insert into import_brouillon (proprietaire_id)"
                     + " values (:proprietaire) returning id")
                     .setParameter("proprietaire", UUID.fromString(proprietaire)).getSingleResult();

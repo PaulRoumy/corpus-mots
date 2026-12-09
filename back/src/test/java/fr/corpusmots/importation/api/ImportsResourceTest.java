@@ -364,7 +364,11 @@ class ImportsResourceTest {
         assertEquals(ReductionImages.COTE_MAX, FichiersDeTest.lire(image).getWidth());
         refus(given().when().get(adresse + "?taille=enorme").then(), 400, "requete.invalide");
         // La paire existe, mais pas dans ce brouillon.
-        refus(given().when().get("/api/imports/" + creer() + "/paires/" + paire + "/fichier").then(), 404,
+        String autre = QuarkusTransaction.requiringNew().call(() -> entityManager
+                .createNativeQuery("insert into import_brouillon (proprietaire_id, etat, clos_le)"
+                        + " values (cast(:claire as uuid), 'valide', now()) returning cast(id as text)")
+                .setParameter("claire", CLAIRE).getSingleResult().toString());
+        refus(given().when().get("/api/imports/" + autre + "/paires/" + paire + "/fichier").then(), 404,
                 "ressource.introuvable");
     }
 
