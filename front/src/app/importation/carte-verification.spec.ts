@@ -16,7 +16,10 @@ import {
   ALBUM_REQUIS,
   AUCUN_MOT_PROPOSE,
   CarteVerification,
+  ConflitCarte,
   libelleSensImport,
+  MOT_TROP_LONG,
+  SignauxValidation,
 } from './carte-verification';
 
 const BROUILLON = '0190f0a0-0000-7000-8000-0000000b0001';
@@ -73,6 +76,11 @@ const LOUP: ImportPaireDto = {
         [cochee]="cochee()"
         [figee]="figee()"
         (basculer)="bascules.push($event)"
+        [lectureSeule]="lectureSeule()"
+        [signaux]="signaux()"
+        [refus]="refus()"
+        (occupee)="occupations.push($event)"
+        (conflit)="conflits.push($event)"
       />
     }
   `,
@@ -85,6 +93,11 @@ class Hote {
   readonly cochee = signal(false);
   readonly figee = signal(false);
   readonly bascules: BasculeSelection[] = [];
+  readonly lectureSeule = signal(false);
+  readonly signaux = signal<SignauxValidation | null>(null);
+  readonly refus = signal<string | null>(null);
+  readonly occupations: boolean[] = [];
+  readonly conflits: ConflitCarte[] = [];
   ecarts = 0;
 }
 
@@ -748,6 +761,168 @@ describe('Carte de vérification d’Import', () => {
       expect(racine().querySelector('.carte-verification--probleme')).toBeNull();
       expect(racine().querySelector('.carte-verification__album-requis')).toBeNull();
       expect(racine().querySelector('article')!.hasAttribute('aria-describedby')).toBe(false);
+    });
+  });
+
+  describe('Validation (story 5.4)', () => {
+    const IMAGE = '0190f0a0-0000-7000-8000-0000000d0001';
+
+    it('Paire validée : lecture seule, « Image créée », ni case, ni « Écarter », ni puces, ni Création de Sens', async () => {
+      await monter({
+        ...LOUP,
+        sensAChoisir: false,
+        sensChoisi: { sensId: SENS_ANIMAL },
+        imageId: IMAGE,
+      });
+
+      expect(texte('.carte-verification__creee')).toBe('Image créée');
+      expect(
+        racine().querySelector('.carte-verification__creee mat-icon[svgIcon="coche"]'),
+      ).not.toBeNull();
+      expect(racine().querySelector('app-case-selection')).toBeNull();
+      expect(bouton('Écarter la paire « loup »')).toBeUndefined();
+      expect(puces()).toEqual([]);
+      expect(racine().querySelector('app-creation-sens')).toBeNull();
+      expect(champ().readOnly).toBe(true);
+      expect(texte('.carte-verification__sens')).toBe('Sens : animal (nom)');
+      const article = racine().querySelector('article')!;
+      expect(texte('#' + article.getAttribute('aria-describedby'))).toBe('Image créée');
+
+      await taper('loups');
+      await quitter();
+      serveur.expectNone({ method: 'PATCH', url: URL_PAIRE });
+    });
+
+    it('Signaux : « Mot existant » et « Déjà illustré dans la préparation » en toutes lettres ; aucun pour une paire liée', async () => {
+      await monter({ ...PAIRE, imageId: IMAGE });
+      hote().signaux.set({ motExistant: true, preparation: 'non_liee' });
+      await stabiliser();
+      expect(texte('.carte-verification__mot-existant')).toBe('Mot existant');
+      expect(texte('.carte-verification__deja-illustre')).toBe('Déjà illustré dans la préparation');
+      expect(texte('#' + racine().querySelector('article')!.getAttribute('aria-describedby'))).toBe(
+        'Image créée Mot existant Déjà illustré dans la préparation',
+      );
+
+      hote().signaux.set({ motExistant: false, preparation: 'liee' });
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification__signal')).toBeNull();
+    });
+
+    it('Refus de la validation : raison écrite sur la carte, carte à problème décrite par la raison', async () => {
+      await monter();
+      hote().refus.set('album_requis');
+      await stabiliser();
+      expect(texte('.carte-verification__refus')).toBe(
+        "Album d'origine requis : choisissez l'album de cette image.",
+      );
+      const article = racine().querySelector('article')!;
+      expect(article.classList).toContain('carte-verification--probleme');
+      expect(texte('#' + article.getAttribute('aria-describedby'))).toBe(
+        "Album d'origine requis : choisissez l'album de cette image.",
+      );
+
+      hote().refus.set(null);
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification__refus')).toBeNull();
+      expect(article.classList).not.toContain('carte-verification--probleme');
+    });
+
+    it('Mot de plus de 100 caractères une fois normalisé : carte à problème ; l’article retiré ne compte pas', async () => {
+      const long = 'x'.repeat(101);
+      await monter({ ...PAIRE, motPropose: long, detection: { forme: long, sens: [] } });
+      expect(texte('.carte-verification__trop-long')).toBe(MOT_TROP_LONG);
+      expect(racine().querySelector('.carte-verification--probleme')).not.toBeNull();
+
+      const cent = 'x'.repeat(100);
+      hote().paire.set({
+        ...PAIRE,
+        motPropose: `le ${cent}`,
+        detection: { forme: cent, sens: [] },
+      });
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification__trop-long')).toBeNull();
+    });
+
+    it('Lecture seule (validation en cours) : champ, puces, Création de Sens et « Écarter » indisponibles', async () => {
+      await monter(LOUP);
+      hote().lectureSeule.set(true);
+      await stabiliser();
+
+      expect(champ().readOnly).toBe(true);
+      await taper('loups');
+      await quitter();
+      serveur.expectNone({ method: 'PATCH', url: URL_PAIRE });
+      expect(puces()[0].getAttribute('aria-disabled')).toBe('true');
+      await cliquer(puces()[0]);
+      serveur.expectNone({ method: 'PUT', url: URL_SENS });
+      expect(bouton('Nouveau sens')!.disabled).toBe(true);
+      const ecarter = bouton('Écarter la paire « loup »')!;
+      expect(ecarter.getAttribute('aria-disabled')).toBe('true');
+      await cliquer(ecarter);
+      expect(hote().ecarts).toBe(0);
+    });
+
+    it('Occupée : vrai au début d’une requête, faux seulement quand la correction en attente est aussi partie', async () => {
+      await monter();
+      await taper('potiron');
+      await quitter();
+      const premiere = serveur.expectOne({ method: 'PATCH', url: URL_PAIRE });
+      expect(hote().occupations).toEqual([true]);
+      await taper('courge');
+      await quitter();
+      await repondre(premiere, { ...PAIRE, motPropose: 'potiron' });
+      const seconde = serveur.expectOne({ method: 'PATCH', url: URL_PAIRE });
+      expect(hote().occupations).toEqual([true, true]);
+      await repondre(seconde, { ...PAIRE, motPropose: 'courge' });
+      expect(hote().occupations).toEqual([true, true, false]);
+    });
+
+    it('Conflit : brouillon clos et paire validée signalés à la page, pas un autre refus', async () => {
+      await monter();
+      for (const [statut, code] of [
+        [400, 'importation.mot_invalide'],
+        [409, 'importation.brouillon_clos'],
+        [409, 'importation.paire_validee'],
+      ] as const) {
+        await taper(`mot ${code}`);
+        await quitter();
+        serveur
+          .expectOne({ method: 'PATCH', url: URL_PAIRE })
+          .flush({ code }, { status: statut, statusText: 'Refus' });
+        await stabiliser();
+      }
+      expect(hote().conflits).toEqual(['importation.brouillon_clos', 'importation.paire_validee']);
+      expect(texte('.carte-verification__erreur')).toBe(
+        MESSAGES_PAR_CODE['importation.paire_validee'],
+      );
+    });
+
+    it('Erreur de carte effacée quand la carte passe en lecture seule ou est validée : plus de « Réessayer »', async () => {
+      await monter();
+      await taper('potiron');
+      await quitter();
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_PAIRE })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(bouton('Réessayer pour la paire « citrouille »')).toBeDefined();
+
+      hote().lectureSeule.set(true);
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification__erreur')).toBeNull();
+      hote().lectureSeule.set(false);
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification__erreur')).toBeNull();
+
+      await taper('courge');
+      await quitter();
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_PAIRE })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      hote().paire.set({ ...PAIRE, imageId: IMAGE });
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification__erreur')).toBeNull();
     });
   });
 });

@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { codeErreur, MESSAGE_COMPTE_INACTIF } from './erreurs-demarrage';
+import { codeErreur, MESSAGE_COMPTE_INACTIF, membreProbleme } from './erreurs-demarrage';
 
 export { codeErreur, MESSAGE_COMPTE_INACTIF, MESSAGE_COMPTE_NON_CHARGE } from './erreurs-demarrage';
 
@@ -84,6 +84,9 @@ export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'importation.album_introuvable': ALBUM_DISPARU,
   'importation.module_introuvable': "Ce module n'existe plus. Choisissez-en un autre.",
   'importation.theme_introuvable': "Un de ces thèmes n'existe plus. Retirez-le, puis réessayez.",
+  'importation.paire_bloquante': "Cette paire est à compléter avant d'être validée.",
+  'importation.paire_validee': 'Cette paire est déjà validée : elle ne se modifie plus.',
+  'importation.paire_modifiee': 'Cette paire a changé pendant sa validation. Réessayez.',
   'ressource.introuvable': "Cet élément n'existe plus. Rechargez la page.",
   'ressource.modifiee_entre_temps':
     "Cet élément vient d'être modifié par ailleurs. Rechargez la page, puis réessayez.",
@@ -95,6 +98,30 @@ export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'format.non_acceptable': SERVICE_INDISPONIBLE,
   'methode.non_autorisee': SERVICE_INDISPONIBLE,
 };
+
+/**
+ * Phrase de chaque `raison` d'un refus `importation.paire_bloquante` (membre `raison` du problème RFC 9457), affichée
+ * sur la carte de la paire refusée.
+ */
+export const RAISONS_PAIRE_BLOQUANTE: Readonly<Record<string, string>> = {
+  mot_manquant: 'Mot manquant : saisissez le mot de la paire.',
+  mot_invalide: 'Mot trop long : 100 caractères au plus.',
+  sens_a_choisir: 'Sens à choisir : ce mot a plusieurs sens.',
+  album_requis: "Album d'origine requis : choisissez l'album de cette image.",
+  ecartee: 'Cette paire est écartée : elle ne sera pas importée.',
+};
+
+/** Phrase d'une raison de paire bloquante ; raison absente ou inconnue : le message du code. */
+export function phraseRaisonPaireBloquante(raison: string | null): string {
+  return raison !== null && Object.hasOwn(RAISONS_PAIRE_BLOQUANTE, raison)
+    ? RAISONS_PAIRE_BLOQUANTE[raison]
+    : MESSAGES_PAR_CODE['importation.paire_bloquante'];
+}
+
+/** `raison` du corps RFC 9457 d'une réponse HTTP en erreur (elle précise le `code`), ou `null` s'il n'y en a pas. */
+export function raisonErreur(erreur: unknown): string | null {
+  return membreProbleme(erreur, 'raison');
+}
 
 /** Code absent ou inconnu : le statut HTTP choisit le code dont on reprend le message. */
 const CODE_PAR_STATUT: Readonly<Record<number, string>> = {

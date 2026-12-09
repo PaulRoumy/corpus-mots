@@ -25,17 +25,34 @@ import { ecarterPaireImport } from '../api/fn/imports-resource/ecarter-paire-imp
 import { ecarterPairesImport } from '../api/fn/imports-resource/ecarter-paires-import';
 import { lireImport } from '../api/fn/imports-resource/lire-import';
 import { retablirPaireImport } from '../api/fn/imports-resource/retablir-paire-import';
+import { validerPaireImport } from '../api/fn/imports-resource/valider-paire-import';
+import { CartePreparationDto } from '../api/models/carte-preparation-dto';
+import { ImportBrouillonDto } from '../api/models/import-brouillon-dto';
 import { ImportFichierDto } from '../api/models/import-fichier-dto';
 import { ImportPaireDto } from '../api/models/import-paire-dto';
 import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
 import { BandeauErreur } from '../commun/bandeau-erreur/bandeau-erreur';
 import { BarreActionsLot } from '../commun/barre-actions-lot/barre-actions-lot';
-import { erreurPassagere, messageErreur } from '../commun/erreurs/message-erreur';
+import { DialogueChoixPreparation } from '../commun/carte-identite/dialogue-choix-preparation';
+import {
+  codeErreur,
+  erreurPassagere,
+  MESSAGES_PAR_CODE,
+  messageErreur,
+  raisonErreur,
+} from '../commun/erreurs/message-erreur';
 import { BasculeSelection } from '../commun/selection/case-selection';
 import { echapDeSaisieOuMenu } from '../commun/selection/echap';
 import { Selection } from '../commun/selection/selection';
 import { Squelette } from '../commun/squelette/squelette';
-import { CarteVerification, nomPaire } from './carte-verification';
+import { nomPreparation } from '../preparations/nom-preparation';
+import {
+  CarteVerification,
+  ConflitCarte,
+  nomPaire,
+  paireBloquante,
+  SignauxValidation,
+} from './carte-verification';
 import { ACTIONS_LOT, ActionLot, EnvoiLot, PanneauLot } from './panneau-lot';
 
 /** Champs de classement d'une paire, écrits seulement par un lot (story 5.3). */
@@ -112,6 +129,42 @@ function libellePaires(nombre: number): string {
   return nombre === 1 ? '1 paire' : `${nombre} paires`;
 }
 
+/** « 0 paire sur 2 », « 12 paires sur 80 » : paires traitées par la validation. */
+export function compteurPaires(faites: number, total: number): string {
+  return `${faites} ${faites > 1 ? 'paires' : 'paire'} sur ${total}`;
+}
+
+/** « Valider 1 paire », « Valider 3 paires ». */
+export function libelleValider(nombre: number): string {
+  return nombre === 1 ? 'Valider 1 paire' : `Valider ${nombre} paires`;
+}
+
+/** « 1 carte à compléter avant de valider », « 3 cartes à compléter avant de valider ». */
+export function motifCartesACompleter(nombre: number): string {
+  return nombre === 1
+    ? '1 carte à compléter avant de valider'
+    : `${nombre} cartes à compléter avant de valider`;
+}
+
+/** Lignes du récapitulatif de fin de validation. */
+export const recapitulatif = {
+  images: (nombre: number) =>
+    nombre === 1 ? '1 image créée dans Mes mots' : `${nombre} images créées dans Mes mots`,
+  motsExistants: (nombre: number) =>
+    nombre === 1
+      ? 'dont 1 rattachée à un Mot existant'
+      : `dont ${nombre} rattachées à un Mot existant`,
+  nonLiees: (nombre: number) =>
+    nombre === 1 ? '1 non liée à la préparation' : `${nombre} non liées à la préparation`,
+} as const;
+
+/** « 1 paire à compléter », annoncé à la fin d'une validation qui a eu des refus. */
+function annonceRefus(nombre: number): string {
+  return nombre === 1
+    ? '1 paire refusée : à compléter.'
+    : `${nombre} paires refusées : à compléter.`;
+}
+
 /** « 3 paires à vérifier », annoncé à l'arrivée de la vérification. */
 function annonceVerification(nombre: number): string {
   if (nombre === 0) {
@@ -156,6 +209,9 @@ interface ErreurPage {
   readonly message: string;
   readonly reessayable: boolean;
 }
+
+/** Issue d'une suite de validation. */
+type IssueValidation = 'fin' | 'arret' | 'clos';
 
 /** Échec d'un écart ou d'un rétablissement en lot : « Réessayer » renvoie la même requête. */
 interface ErreurLot extends ErreurPage {
@@ -216,6 +272,21 @@ let numeroLigne = 0;
  * le panneau se replie, la sélection reste et le résultat est annoncé. « Écarter » envoie `ecarterPairesImport`, sans
  * confirmation : les cartes partent, la sélection se vide et le Bandeau « Annuler », sans minuterie, rétablit les mêmes
  * paires en une requête. Une paire écartée sort de la sélection.
+ *
+ * Validation (story 5.4, FR-25) : sous la grille, la zone de validation. « Lier à une préparation » ouvre le Dialogue de
+ * choix ; la Préparation choisie s'affiche avec « Retirer » et part avec chaque paire. « Valider N paires » est
+ * indisponible tant qu'une carte bloque (mot manquant ou trop long, Sens à choisir, Album d'origine requis), avec le
+ * motif à côté et « Voir la première », qui porte le focus sur cette carte. La suite attend la fin des requêtes de
+ * carte en cours, puis envoie `validerPaireImport` pour chaque paire non écartée et sans Image, une à la fois, dans
+ * l'ordre de la grille ; la Préparation est fixée au début. Pendant la suite : barre de progression (« 12 paires sur
+ * 80 »), annonce polie au début, toutes les 10 paires et à la fin ; sélection, Barre, corrections et Écarter
+ * indisponibles. Chaque paire validée passe en lecture seule (« Image créée », « Mot existant », « Déjà illustré dans la
+ * préparation ») et sort de la sélection. Un refus `importation.paire_bloquante` s'écrit sur la carte, la suite
+ * continue, puis ces paires sont relues ; une autre erreur arrête la suite (Bandeau, « Réessayer » reprend aux paires
+ * restantes). Le brouillon `valide` (dernière réponse, ou relu) remplace la zone par un récapitulatif et « Ouvrir Mes
+ * mots », sans redirection. Un 409 `importation.brouillon_clos` (dépôt, carte, lot, validation) ou un brouillon relu
+ * `abandonne` arrête la file d'envoi, passe la page en lecture seule et propose « Nouvel import » ; un 409
+ * `importation.paire_validee` relit la paire, qui passe en lecture seule.
  */
 @Component({
   selector: 'app-importation',
@@ -268,7 +339,10 @@ let numeroLigne = 0;
           (fermer)="erreurLot.set(null)"
         />
       }
-      @if (lectureEchouee()) {
+      @if (brouillonClos()) {
+        <p class="importation__clos" role="alert">{{ messageClos }}</p>
+      }
+      @if (lectureEchouee() || brouillonClos()) {
         <p class="importation__nouvel">
           <a matButton="tonal" routerLink="/importation">Nouvel import</a>
         </p>
@@ -383,60 +457,65 @@ let numeroLigne = 0;
               }
             </ul>
           }
-          <app-barre-actions-lot
-            class="verification__barre-lot"
-            [nombre]="selection.nombre()"
-            [libelleNombre]="libelleSelectionPaires"
-            [figee]="selection.figee()"
-            [annoncer]="annonceBarre() && !lotEnCours()"
-            (toutSelectionner)="toutSelectionner()"
-            (deselectionner)="deselectionner()"
-          >
-            @if (selection.nombre() > 0) {
-              @for (action of actions; track action.cle) {
+          @if (barreDisponible()) {
+            <app-barre-actions-lot
+              class="verification__barre-lot"
+              [nombre]="selection.nombre()"
+              [libelleNombre]="libelleSelectionPaires"
+              [figee]="selection.figee()"
+              [annoncer]="annonceBarre() && !lotEnCours() && !validationEnCours()"
+              (toutSelectionner)="toutSelectionner()"
+              (deselectionner)="deselectionner()"
+            >
+              @if (selection.nombre() > 0) {
+                @for (action of actions; track action.cle) {
+                  <button
+                    matButton="tonal"
+                    class="verification__action"
+                    type="button"
+                    disabledInteractive
+                    [attr.data-action]="action.cle"
+                    [attr.aria-expanded]="panneau() === action.cle"
+                    [attr.aria-controls]="panneau() === action.cle ? idPanneau : null"
+                    [disabled]="lotEnCours() || validationEnCours()"
+                    (click)="basculerPanneau(action.cle)"
+                  >
+                    {{ action.libelle }}
+                  </button>
+                }
                 <button
-                  matButton="tonal"
-                  class="verification__action"
+                  matButton
+                  class="verification__ecarter-lot"
                   type="button"
                   disabledInteractive
-                  [attr.data-action]="action.cle"
-                  [attr.aria-expanded]="panneau() === action.cle"
-                  [attr.aria-controls]="panneau() === action.cle ? idPanneau : null"
-                  [disabled]="lotEnCours()"
-                  (click)="basculerPanneau(action.cle)"
+                  [disabled]="lotEnCours() || validationEnCours()"
+                  (click)="ecarterSelection()"
                 >
-                  {{ action.libelle }}
+                  Écarter
                 </button>
               }
-              <button
-                matButton
-                class="verification__ecarter-lot"
-                type="button"
-                disabledInteractive
-                [disabled]="lotEnCours()"
-                (click)="ecarterSelection()"
-              >
-                Écarter
-              </button>
-            }
-            <div barreActionsLotSuite>
-              @for (action of panneauOuvert(); track action) {
-                <app-panneau-lot
-                  [attr.id]="idPanneau"
-                  [action]="action"
-                  [nombre]="selection.nombre()"
-                  [envoyer]="appliquer"
-                  [enCours]="lotEnCours()"
-                  [selectionCle]="selectionCle()"
-                  (fermer)="fermerPanneau()"
-                />
-              }
-            </div>
-          </app-barre-actions-lot>
+              <div barreActionsLotSuite>
+                @for (action of panneauOuvert(); track action) {
+                  <app-panneau-lot
+                    [attr.id]="idPanneau"
+                    [action]="action"
+                    [nombre]="selection.nombre()"
+                    [envoyer]="appliquer"
+                    [enCours]="lotEnCours()"
+                    [selectionCle]="selectionCle()"
+                    (fermer)="fermerPanneau()"
+                  />
+                }
+              </div>
+            </app-barre-actions-lot>
+          }
           @if (paires().length > 0 && brouillonId(); as id) {
             <ul #grille class="verification__grille" aria-label="Paires extraites">
               @for (element of paires(); track element.paire.id) {
-                <li [attr.data-paire]="element.paire.id">
+                <li
+                  [attr.data-paire]="element.paire.id"
+                  [class.verification__carte--reperee]="paireRepereeActive() === element.paire.id"
+                >
                   <app-carte-verification
                     [brouillonId]="id"
                     [paire]="element.paire"
@@ -445,9 +524,14 @@ let numeroLigne = 0;
                     [figee]="selection.figee()"
                     [selectionActive]="selection.active()"
                     [ecartIndisponible]="lotEnCours()"
+                    [lectureSeule]="lectureSeule()"
+                    [signaux]="signauxValidation().get(element.paire.id) ?? null"
+                    [refus]="refus().get(element.paire.id) ?? null"
                     (basculer)="basculerSelection(element.paire.id, $event)"
                     (modifiee)="remplacerPaire($event)"
                     (ecarter)="ecarter(element.paire.id)"
+                    (occupee)="noterOccupation(element.paire.id, $event)"
+                    (conflit)="traiterConflit($event, [element.paire.id])"
                   />
                 </li>
               }
@@ -456,6 +540,121 @@ let numeroLigne = 0;
             <p class="verification__vide">Toutes les paires sont écartées.</p>
           } @else {
             <p class="verification__vide">Aucune paire image + mot extraite.</p>
+          }
+          @if (zoneValidation()) {
+            <section class="validation" aria-labelledby="importation-validation-titre">
+              @if (recapitulatifFin(); as recap) {
+                <h3 id="importation-validation-titre" class="validation__titre" tabindex="-1">
+                  Import terminé
+                </h3>
+                <ul class="validation__recapitulatif">
+                  <li>{{ recap.images }}</li>
+                  @if (recap.motsExistants; as ligne) {
+                    <li>{{ ligne }}</li>
+                  }
+                  @if (recap.nonLiees; as ligne) {
+                    <li>{{ ligne }}</li>
+                  }
+                </ul>
+                <p class="validation__actions">
+                  <a matButton="filled" class="validation__mes-mots" routerLink="/banque"
+                    >Ouvrir Mes mots</a
+                  >
+                </p>
+              } @else {
+                <h3 id="importation-validation-titre" class="validation__titre" tabindex="-1">
+                  Validation
+                </h3>
+                @if (erreurValidation(); as affichee) {
+                  <app-bandeau-erreur
+                    class="validation__erreur"
+                    [message]="affichee.message"
+                    [reessayable]="affichee.reessayable"
+                    (reessayer)="reessayerValidation()"
+                    (fermer)="erreurValidation.set(null)"
+                  />
+                }
+                <div class="validation__preparation">
+                  @if (preparation(); as choisie) {
+                    <p class="validation__preparation-choisie">
+                      Préparation : <strong>{{ nomPreparationChoisie() }}</strong>
+                    </p>
+                    <button
+                      matButton
+                      class="validation__retirer"
+                      type="button"
+                      disabledInteractive
+                      [attr.aria-label]="
+                        'Retirer la préparation « ' + nomPreparationChoisie() + ' »'
+                      "
+                      [disabled]="validationEnCours()"
+                      (click)="retirerPreparation()"
+                    >
+                      Retirer
+                    </button>
+                  } @else {
+                    <button
+                      matButton="tonal"
+                      class="validation__lier"
+                      type="button"
+                      disabledInteractive
+                      aria-describedby="importation-validation-aide-preparation"
+                      [disabled]="validationEnCours()"
+                      (click)="lierPreparation()"
+                    >
+                      Lier à une préparation
+                    </button>
+                    <p id="importation-validation-aide-preparation" class="validation__aide">
+                      Facultatif : les images créées sont aussi ajoutées à la préparation.
+                    </p>
+                  }
+                </div>
+                @if (progression(); as etape) {
+                  <div class="validation__progression">
+                    <p class="validation__compteur">
+                      {{ compteurPaires(etape.faites, etape.total) }}
+                    </p>
+                    <mat-progress-bar
+                      mode="determinate"
+                      aria-label="Validation des paires"
+                      [value]="(etape.faites / etape.total) * 100"
+                    />
+                  </div>
+                } @else {
+                  <div class="validation__actions">
+                    <button
+                      matButton="filled"
+                      class="validation__valider"
+                      type="button"
+                      disabledInteractive
+                      [disabled]="
+                        motifIndisponible() !== null || lotEnCours() || validationEnCours()
+                      "
+                      [attr.aria-describedby]="
+                        motifIndisponible() !== null ? 'importation-validation-motif' : null
+                      "
+                      (click)="valider()"
+                    >
+                      {{ libelleValider(aValider().length) }}
+                    </button>
+                    @if (motifIndisponible(); as motif) {
+                      <p id="importation-validation-motif" class="validation__motif">
+                        <mat-icon class="validation__alerte" svgIcon="alerte" aria-hidden="true" />
+                        {{ motif }}
+                      </p>
+                      <button
+                        matButton
+                        class="validation__voir"
+                        type="button"
+                        (click)="voirPremiere()"
+                      >
+                        Voir la première
+                      </button>
+                    }
+                  </div>
+                }
+              }
+            </section>
           }
         </section>
       }
@@ -472,6 +671,7 @@ export class Importation {
   private readonly injecteur = inject(Injector);
   private readonly destruction = inject(DestroyRef);
   private readonly bandeauAnnuler = inject(BandeauAnnuler);
+  private readonly choixPreparation = inject(DialogueChoixPreparation);
   private readonly titre = viewChild.required<ElementRef<HTMLElement>>('titre');
   private readonly titreVerification = viewChild<ElementRef<HTMLElement>>('titreVerification');
   private readonly grille = viewChild<ElementRef<HTMLElement>>('grille');
@@ -493,11 +693,19 @@ export class Importation {
   /** Texte de la région `aria-live` de la page. */
   protected readonly annonce = signal('');
 
+  /** État du brouillon, lu à la relecture ; `valide` aussi après la dernière paire validée. */
+  protected readonly etatBrouillon = signal<ImportBrouillonDto['etat']>('en_cours');
+  /** Vrai après un 409 `importation.brouillon_clos` ou un brouillon relu `abandonne` : « Nouvel import ». */
+  protected readonly brouillonClos = signal(false);
+  protected readonly messageClos = MESSAGES_PAR_CODE['importation.brouillon_clos'];
+
   /** Zone de dépôt affichée tant qu'aucun fichier n'est parti et qu'aucun brouillon relu n'a de fichier. */
   protected readonly enDepot = computed(
     () =>
       !this.chargement() &&
       !this.lectureEchouee() &&
+      !this.brouillonClos() &&
+      this.etatBrouillon() === 'en_cours' &&
       !this.verification() &&
       this.lignes().every((ligne) => ligne.etat === 'refuse'),
   );
@@ -564,9 +772,9 @@ export class Importation {
   protected readonly actions = ACTIONS_LOT;
   protected readonly libelleSelectionPaires = libelleSelectionPaires;
   protected readonly idPanneau = 'importation-panneau-lot';
-  /** Sélection des paires affichées, dans l'ordre de la grille. */
+  /** Sélection des paires affichées et non validées, dans l'ordre de la grille. */
   protected readonly selection = new Selection(() =>
-    this.paires().map((element) => element.paire.id),
+    this.aValider().map((element) => element.paire.id),
   );
   /** Panneau déplié sous la Barre, un seul à la fois. */
   protected readonly panneau = signal<ActionLot | null>(null);
@@ -587,12 +795,125 @@ export class Importation {
     return action === null ? [] : [action];
   });
 
+  // Validation (story 5.4).
+  protected readonly compteurPaires = compteurPaires;
+  protected readonly libelleValider = libelleValider;
+  /** Préparation où lier les Images, facultative. */
+  protected readonly preparation = signal<CartePreparationDto | null>(null);
+  protected readonly nomPreparationChoisie = computed(() => {
+    const choisie = this.preparation();
+    return choisie === null ? '' : nomPreparation(choisie);
+  });
+  /** Vrai pendant une suite de validation : une seule à la fois. */
+  protected readonly validationEnCours = signal(false);
+  /** Paires traitées (validées ou refusées) sur le nombre de paires de la suite. */
+  protected readonly progression = signal<{
+    readonly faites: number;
+    readonly total: number;
+  } | null>(null);
+  /** Arrêt de la suite sur une erreur autre qu'un refus de paire. */
+  protected readonly erreurValidation = signal<ErreurPage | null>(null);
+  /** Sort des paires validées pendant la visite : signaux des cartes et récapitulatif. */
+  protected readonly signauxValidation = signal<ReadonlyMap<string, SignauxValidation>>(new Map());
+  /** Raison du refus de chaque paire refusée par la validation, jusqu'à sa prochaine modification. */
+  protected readonly refus = signal<ReadonlyMap<string, string>>(new Map());
+  /** Corrections, lot, écart et validation impossibles : suite en cours, brouillon clos ou validé. */
+  protected readonly lectureSeule = computed(
+    () => this.validationEnCours() || this.brouillonClos() || this.etatBrouillon() !== 'en_cours',
+  );
+  /** Paires affichées sans Image, dans l'ordre de la grille : à valider, et seules sélectionnables. */
+  protected readonly aValider = computed(() =>
+    this.paires().filter((element) => !element.paire.imageId),
+  );
+  /** Paires à valider qui bloquent la validation. */
+  private readonly bloquantes = computed(() => {
+    const refus = this.refus();
+    // Le front ne recalcule pas la normalisation du back : un refus `mot_invalide` bloque jusqu'à la correction.
+    return this.aValider().filter(
+      (element) => paireBloquante(element.paire) || refus.get(element.paire.id) === 'mot_invalide',
+    );
+  });
+  /** Carte portée au focus par « Voir la première », repérée tant qu'elle bloque. */
+  private readonly paireReperee = signal<string | null>(null);
+  protected readonly paireRepereeActive = computed(() => {
+    const id = this.paireReperee();
+    return id !== null && this.bloquantes().some((element) => element.paire.id === id) ? id : null;
+  });
+  protected readonly motifIndisponible = computed(() => {
+    const nombre = this.bloquantes().length;
+    return nombre === 0 ? null : motifCartesACompleter(nombre);
+  });
+  /** Barre d'actions en lot : tant qu'il reste des paires à valider dans un brouillon en cours. */
+  protected readonly barreDisponible = computed(
+    () =>
+      !this.brouillonClos() &&
+      this.etatBrouillon() === 'en_cours' &&
+      (this.aValider().length > 0 || this.validationEnCours()),
+  );
+  protected readonly zoneValidation = computed(
+    () =>
+      !this.brouillonClos() &&
+      (this.recapitulatifFin() !== null ||
+        (this.etatBrouillon() === 'en_cours' &&
+          (this.aValider().length > 0 || this.validationEnCours()))),
+  );
+  /**
+   * Récapitulatif d'un brouillon validé, ou en cours sans paire à valider mais avec des Images. « dont … » et « non
+   * liées » ne s'affichent que si toutes les Images ont été créées pendant la visite (sinon elles sous-compteraient).
+   */
+  protected readonly recapitulatifFin = computed(() => {
+    const avecImage = this.paires().filter((element) => !!element.paire.imageId);
+    const etat = this.etatBrouillon();
+    const termine =
+      etat === 'valide' ||
+      (etat === 'en_cours' &&
+        !this.validationEnCours() &&
+        this.aValider().length === 0 &&
+        avecImage.length > 0);
+    if (!termine) {
+      return null;
+    }
+    const signauxConnus = this.signauxValidation();
+    const complets = avecImage.every((element) => signauxConnus.has(element.paire.id));
+    const signaux = [...signauxConnus.values()];
+    const motsExistants = signaux.filter((signal) => signal.motExistant).length;
+    const nonLiees = signaux.filter((signal) => signal.preparation === 'non_liee').length;
+    return {
+      images: recapitulatif.images(avecImage.length),
+      motsExistants:
+        complets && motsExistants > 0 ? recapitulatif.motsExistants(motsExistants) : null,
+      nonLiees: complets && nonLiees > 0 ? recapitulatif.nonLiees(nonLiees) : null,
+    };
+  });
+  /** Vrai pendant l'ouverture du Dialogue de choix : un double clic ne l'ouvre qu'une fois. */
+  private choixEnCours = false;
+  /** Paires dont la carte a une requête en cours : la suite de validation attend qu'il n'y en ait plus. */
+  private readonly cartesOccupees = new Set<string>();
+  /** Message d'une Préparation choisie qui n'existe plus (404 pendant la validation). */
+  private static readonly PREPARATION_DISPARUE = "La préparation choisie n'existe plus.";
+  private attentesCartes: (() => void)[] = [];
+  /** Résolue à la fin de la suite en cours : un « Annuler » cliqué pendant la suite l'attend. */
+  private finValidation: Promise<void> = Promise.resolve();
+  private signalerFinValidation: (() => void) | null = null;
+
   constructor() {
     inject(DestroyRef).onDestroy(() => this.generation++);
-    // Une paire qui quitte la grille (écartée, brouillon changé) sort de la sélection.
+    // Une paire qui quitte la grille (écartée, validée, brouillon changé) sort de la sélection.
     effect(() => {
-      const affichees = this.paires().map((element) => element.paire.id);
+      const affichees = this.aValider().map((element) => element.paire.id);
       untracked(() => this.selection.garderSeulement(affichees));
+    });
+    // Une carte sortie de la grille pendant une requête (écart en lot, relecture) n'est plus attendue.
+    effect(() => {
+      const affichees = new Set(this.paires().map((element) => element.paire.id));
+      untracked(() => {
+        for (const paireId of [...this.cartesOccupees]) {
+          if (!affichees.has(paireId)) {
+            this.cartesOccupees.delete(paireId);
+          }
+        }
+        this.libererSiLibre();
+      });
     });
     // Sans sélection, la Barre disparaît et son panneau avec.
     effect(() => {
@@ -756,11 +1077,22 @@ export class Importation {
           if (generation !== this.generation) {
             return;
           }
-          this.modifierLigne(suivante.cle, {
-            etat: 'echec',
-            erreur: { message: messageErreur(erreur), reessayable: erreurPassagere(erreur) },
-          });
+          const erreurLigne = {
+            message: messageErreur(erreur),
+            reessayable: erreurPassagere(erreur),
+          };
+          this.modifierLigne(suivante.cle, { etat: 'echec', erreur: erreurLigne });
           this.annoncerFichier(suivante.cle);
+          if (codeErreur(erreur) === 'importation.brouillon_clos') {
+            // Le brouillon est clos ailleurs : les fichiers en attente ne partiront pas.
+            this.lignes.update((lignes) =>
+              lignes.map((ligne) =>
+                ligne.etat === 'attente' ? { ...ligne, etat: 'echec', erreur: erreurLigne } : ligne,
+              ),
+            );
+            this.marquerClos();
+            break;
+          }
         }
       }
       if (generation === this.generation && !this.verification()) {
@@ -779,7 +1111,7 @@ export class Importation {
   /** « Réessayer » d'un fichier dont l'envoi a échoué : il repart seul, une fois. */
   protected reessayerFichier(cle: number): void {
     const ligne = this.lignes().find((autre) => autre.cle === cle);
-    if (ligne?.etat !== 'echec') {
+    if (ligne?.etat !== 'echec' || this.brouillonClos()) {
       return;
     }
     this.modifierLigne(cle, { etat: 'attente', erreur: undefined });
@@ -837,6 +1169,19 @@ export class Importation {
     this.lectureEchouee.set(false);
     this.survol.set(false);
     this.annonce.set('');
+    this.etatBrouillon.set('en_cours');
+    this.brouillonClos.set(false);
+    this.preparation.set(null);
+    this.validationEnCours.set(false);
+    this.progression.set(null);
+    this.erreurValidation.set(null);
+    this.signauxValidation.set(new Map());
+    this.refus.set(new Map());
+    this.paireReperee.set(null);
+    this.cartesOccupees.clear();
+    this.libererAttentesCartes();
+    this.signalerFinValidation?.();
+    this.signalerFinValidation = null;
     if (id !== null) {
       void this.lire(id);
     }
@@ -863,9 +1208,16 @@ export class Importation {
           resultat,
         })),
       );
+      this.etatBrouillon.set(brouillon.etat);
+      if (brouillon.etat === 'abandonne') {
+        this.brouillonClos.set(true);
+      }
       // Un brouillon encore vide garde la Zone de dépôt ; ses fichiers y seront déposés.
       this.verification.set(fichiers.length > 0);
-      if (fichiers.length > 0) {
+      const recap = this.recapitulatifFin();
+      if (recap !== null) {
+        this.annonce.set(`Import terminé : ${recap.images}.`);
+      } else if (fichiers.length > 0 && brouillon.etat === 'en_cours') {
         this.annonce.set(annonceVerification(this.paires().length));
       }
     } catch (erreur) {
@@ -885,6 +1237,7 @@ export class Importation {
    * classement, que seul un lot écrit (un lot arrivé avant cette réponse n'est pas défait).
    */
   protected remplacerPaire(paire: ImportPaireDto): void {
+    this.retirerRefus(paire.id);
     this.modifierPaire(paire.id, (actuelle) => ({ ...paire, ...classement(actuelle) }));
   }
 
@@ -946,7 +1299,7 @@ export class Importation {
 
   /** Bouton d'action de la Barre : déplie son panneau (en repliant l'autre), ou le replie s'il est déplié. */
   protected basculerPanneau(action: ActionLot): void {
-    if (this.lotEnCours()) {
+    if (this.lotEnCours() || this.validationEnCours()) {
       return;
     }
     if (this.panneau() === action) {
@@ -975,7 +1328,7 @@ export class Importation {
   protected readonly appliquer = async (envoi: EnvoiLot): Promise<void> => {
     const id = this.brouillonId();
     const paireIds = this.selection.identifiants();
-    if (id === null || this.lotEnCours() || paireIds.length === 0) {
+    if (id === null || this.lotEnCours() || this.lectureSeule() || paireIds.length === 0) {
       return;
     }
     const generation = this.generation;
@@ -994,6 +1347,7 @@ export class Importation {
           .map((element) => element.paire.id),
       );
       for (const renvoyee of renvoyees) {
+        this.retirerRefus(renvoyee.id);
         this.modifierPaire(renvoyee.id, (actuelle) => ({ ...actuelle, ...classement(renvoyee) }));
       }
       const requises = renvoyees.filter(
@@ -1007,6 +1361,11 @@ export class Importation {
           .join(' '),
         generation,
       );
+    } catch (erreur) {
+      if (generation === this.generation) {
+        this.conflitDe(erreur, paireIds);
+      }
+      throw erreur;
     } finally {
       if (generation === this.generation) {
         this.terminerLot();
@@ -1022,7 +1381,7 @@ export class Importation {
   protected async ecarterSelection(captures?: readonly string[]): Promise<void> {
     const id = this.brouillonId();
     const paireIds = captures ?? this.selection.identifiants();
-    if (id === null || this.lotEnCours() || paireIds.length === 0) {
+    if (id === null || this.lotEnCours() || this.lectureSeule() || paireIds.length === 0) {
       return;
     }
     const generation = this.generation;
@@ -1054,6 +1413,7 @@ export class Importation {
       );
     } catch (erreur) {
       if (generation === this.generation) {
+        this.conflitDe(erreur, paireIds);
         this.erreurLot.set({
           message: messageErreur(erreur),
           reessayable: erreurPassagere(erreur),
@@ -1073,11 +1433,12 @@ export class Importation {
    * (une correction de carte arrivée après l'écart y est), sans message si la lecture échoue.
    */
   private async retablirLot(paireIds: readonly string[], generation: number): Promise<void> {
-    while (this.lotEnCours() && generation === this.generation) {
-      await this.finLot;
+    while ((this.lotEnCours() || this.validationEnCours()) && generation === this.generation) {
+      await (this.validationEnCours() ? this.finValidation : this.finLot);
     }
     const id = this.brouillonId();
-    if (id === null || generation !== this.generation) {
+    // Brouillon validé ou clos pendant l'attente : plus rien à rétablir.
+    if (id === null || generation !== this.generation || this.lectureSeule()) {
       return;
     }
     this.commencerLot();
@@ -1108,6 +1469,7 @@ export class Importation {
       void this.relirePaires(id, paireIds, generation);
     } catch (erreur) {
       if (generation === this.generation) {
+        this.conflitDe(erreur, paireIds);
         this.erreurLot.set({
           message: messageErreur(erreur),
           reessayable: erreurPassagere(erreur),
@@ -1137,7 +1499,21 @@ export class Importation {
         for (const lue of fichier.paires) {
           if (voulues.has(lue.id)) {
             this.modifierPaire(lue.id, () => lue);
+            const raison = this.refus().get(lue.id);
+            // Le refus reste tant que le back bloque la paire ; `mot_invalide` reste jusqu'à la correction du Mot.
+            if (
+              raison !== undefined &&
+              (!!lue.imageId || lue.ecartee || (raison !== 'mot_invalide' && !paireBloquante(lue)))
+            ) {
+              this.retirerRefus(lue.id);
+            }
           }
+        }
+      }
+      if (brouillon.etat !== 'en_cours' && this.etatBrouillon() === 'en_cours') {
+        this.etatBrouillon.set(brouillon.etat);
+        if (brouillon.etat === 'abandonne') {
+          this.marquerClos();
         }
       }
     } catch {
@@ -1188,7 +1564,12 @@ export class Importation {
   protected async ecarter(paireId: string): Promise<void> {
     const id = this.brouillonId();
     // Pendant un lot, l'écart unitaire ne croise pas l'écart ou la complétion en lot.
-    if (id === null || this.lotEnCours() || this.gestesEnCours.has(paireId)) {
+    if (
+      id === null ||
+      this.lotEnCours() ||
+      this.lectureSeule() ||
+      this.gestesEnCours.has(paireId)
+    ) {
       return;
     }
     const generation = this.generation;
@@ -1210,6 +1591,7 @@ export class Importation {
       );
     } catch (erreur) {
       if (generation === this.generation) {
+        this.conflitDe(erreur, [paireId]);
         this.erreurPaire.set({
           paireId,
           message: messageErreur(erreur),
@@ -1220,14 +1602,23 @@ export class Importation {
     } finally {
       if (generation === this.generation) {
         this.gestesEnCours.delete(paireId);
+        this.libererSiLibre();
       }
     }
   }
 
   /** « Annuler » du Bandeau : rétablit la paire ; sa carte ne revient à sa place qu'après succès. */
   private async retablir(paireId: string, generation: number): Promise<void> {
+    while (this.validationEnCours() && generation === this.generation) {
+      await this.finValidation;
+    }
     const id = this.brouillonId();
-    if (id === null || generation !== this.generation || this.gestesEnCours.has(paireId)) {
+    if (
+      id === null ||
+      generation !== this.generation ||
+      this.lectureSeule() ||
+      this.gestesEnCours.has(paireId)
+    ) {
       return;
     }
     this.gestesEnCours.add(paireId);
@@ -1249,6 +1640,7 @@ export class Importation {
       );
     } catch (erreur) {
       if (generation === this.generation) {
+        this.conflitDe(erreur, [paireId]);
         this.erreurPaire.set({
           paireId,
           message: messageErreur(erreur),
@@ -1259,6 +1651,7 @@ export class Importation {
     } finally {
       if (generation === this.generation) {
         this.gestesEnCours.delete(paireId);
+        this.libererSiLibre();
       }
     }
   }
@@ -1347,6 +1740,296 @@ export class Importation {
       this.grille()?.nativeElement.querySelector<HTMLElement>(
         `[data-paire="${paireId}"] .carte-verification__ecarter`,
       ) ?? null
+    );
+  }
+
+  /** « Lier à une préparation » : le Dialogue de choix ; la Préparation choisie s'affiche, « Retirer » reçoit le focus. */
+  protected async lierPreparation(): Promise<void> {
+    if (this.validationEnCours() || this.choixEnCours) {
+      return;
+    }
+    const generation = this.generation;
+    this.choixEnCours = true;
+    try {
+      const choisie = await this.choixPreparation.choisir();
+      if (choisie === undefined || generation !== this.generation || this.validationEnCours()) {
+        return;
+      }
+      this.preparation.set(choisie);
+      this.focaliserDansZone('.validation__retirer');
+    } finally {
+      this.choixEnCours = false;
+    }
+  }
+
+  /** « Retirer » : plus de Préparation ; « Lier à une préparation » reçoit le focus. Indisponible pendant la suite. */
+  protected retirerPreparation(): void {
+    if (this.validationEnCours()) {
+      return;
+    }
+    this.preparation.set(null);
+    this.focaliserDansZone('.validation__lier');
+  }
+
+  /** « Voir la première » : le focus va à la première carte qui bloque la validation. */
+  protected voirPremiere(): void {
+    const premiere = this.bloquantes()[0];
+    if (premiere === undefined) {
+      return;
+    }
+    this.paireReperee.set(premiere.paire.id);
+    const article = this.carte(premiere.paire.id)?.querySelector<HTMLElement>('article');
+    article?.focus({ preventScroll: true });
+    // Absent de jsdom.
+    article?.scrollIntoView?.({ block: 'center' });
+  }
+
+  /** « Réessayer » du Bandeau de la validation : la suite reprend aux paires restantes. */
+  protected reessayerValidation(): void {
+    this.erreurValidation.set(null);
+    void this.valider();
+  }
+
+  /**
+   * « Valider N paires » : attend la fin des requêtes de carte en cours, puis valide une à une, dans l'ordre de la
+   * grille, les paires non écartées et sans Image, avec la Préparation fixée au début. Un refus de paire s'écrit sur sa
+   * carte et la suite continue ; un brouillon clos l'arrête et passe la page en lecture seule ; toute autre erreur
+   * l'arrête avec un Bandeau. Rien n'est écrit ni annoncé une fois la page quittée ou le brouillon changé.
+   */
+  protected async valider(): Promise<void> {
+    const id = this.brouillonId();
+    if (
+      id === null ||
+      this.lectureSeule() ||
+      this.lotEnCours() ||
+      this.bloquantes().length > 0 ||
+      this.aValider().length === 0
+    ) {
+      return;
+    }
+    const generation = this.generation;
+    const preparationId = this.preparation()?.id ?? null;
+    this.validationEnCours.set(true);
+    this.selection.figer(true);
+    this.panneau.set(null);
+    this.erreurValidation.set(null);
+    this.finValidation = new Promise((fin) => (this.signalerFinValidation = fin));
+    this.focaliserDansZone('.validation__titre');
+    let issue: IssueValidation | null = null;
+    let validees = 0;
+    const refusees: string[] = [];
+    /** Paires à relire à la fin : refusées, ou validées ailleurs (`paire_validee`). */
+    const aRelire: string[] = [];
+    try {
+      await this.attendreRequetesLibres(generation);
+      if (generation !== this.generation) {
+        return;
+      }
+      // Une réponse arrivée pendant l'attente a pu rendre une paire bloquante : le motif revient, annoncé.
+      if (this.bloquantes().length > 0) {
+        this.annoncer(`${this.motifIndisponible() ?? ''}.`, generation);
+        this.focaliserDansZone('.validation__voir');
+        return;
+      }
+      const paireIds = this.aValider().map((element) => element.paire.id);
+      const total = paireIds.length;
+      this.progression.set({ faites: 0, total });
+      this.annoncer(
+        `Validation de ${total === 1 ? '1 paire' : `${total} paires`} commencée.`,
+        generation,
+      );
+      issue = 'fin';
+      for (const [index, paireId] of paireIds.entries()) {
+        this.retirerRefus(paireId);
+        try {
+          const resultat = await this.api.invoke(validerPaireImport, {
+            id,
+            paireId,
+            body: preparationId === null ? {} : { preparationId },
+          });
+          if (generation !== this.generation) {
+            return;
+          }
+          this.modifierPaire(paireId, (actuelle) => ({ ...actuelle, imageId: resultat.imageId }));
+          this.signauxValidation.update((signaux) =>
+            new Map(signaux).set(paireId, {
+              motExistant: resultat.motExistant,
+              preparation: resultat.preparation,
+            }),
+          );
+          validees++;
+          if (resultat.brouillonValide) {
+            // Plus aucune paire à valider pour le back : la suite s'arrête là.
+            this.etatBrouillon.set('valide');
+            break;
+          }
+        } catch (erreur) {
+          if (generation !== this.generation) {
+            return;
+          }
+          const code = codeErreur(erreur);
+          if (code === 'importation.paire_bloquante') {
+            this.refus.update((refus) => new Map(refus).set(paireId, raisonErreur(erreur) ?? ''));
+            refusees.push(paireId);
+            aRelire.push(paireId);
+          } else if (code === 'importation.paire_validee') {
+            // Validée ailleurs : relue à la fin, la suite continue.
+            aRelire.push(paireId);
+          } else if (code === 'importation.brouillon_clos') {
+            issue = 'clos';
+            this.marquerClos();
+            break;
+          } else if (code === 'ressource.introuvable' && preparationId !== null) {
+            // La Préparation choisie a été supprimée : « Réessayer » repart sans elle.
+            issue = 'arret';
+            this.preparation.set(null);
+            this.erreurValidation.set({
+              message: Importation.PREPARATION_DISPARUE,
+              reessayable: true,
+            });
+            break;
+          } else {
+            issue = 'arret';
+            if (code === 'importation.paire_modifiee') {
+              await this.relirePaires(id, [paireId], generation);
+              if (generation !== this.generation) {
+                return;
+              }
+            }
+            this.erreurValidation.set({
+              message: messageErreur(erreur),
+              reessayable: erreurPassagere(erreur) || code === 'importation.paire_modifiee',
+            });
+            break;
+          }
+        }
+        const faites = index + 1;
+        this.progression.set({ faites, total });
+        // Au plus une annonce toutes les 10 paires, en plus du début et de la fin.
+        if (faites % 10 === 0 && faites < total) {
+          this.annoncer(`${compteurPaires(faites, total)}.`, generation);
+        }
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.validationEnCours.set(false);
+        this.selection.figer(false);
+        this.progression.set(null);
+        this.signalerFinValidation?.();
+        this.signalerFinValidation = null;
+      }
+    }
+    if (generation !== this.generation || issue === null || issue === 'clos') {
+      return;
+    }
+    if (aRelire.length > 0) {
+      // L'état du back explique le refus (Sens apparu, paire écartée ou validée ailleurs…) : la carte le reprend.
+      void this.relirePaires(id, aRelire, generation);
+    }
+    const recap = this.recapitulatifFin();
+    if (recap !== null) {
+      this.annoncer(
+        [recap.images, recap.motsExistants, recap.nonLiees]
+          .filter((ligne) => ligne !== null)
+          .join(', ') + '.',
+        generation,
+      );
+      this.focaliserDansZone('.validation__titre');
+    } else if (issue === 'fin') {
+      this.annoncer(
+        `${recapitulatif.images(validees)}. ${refusees.length > 0 ? annonceRefus(refusees.length) : ''}`.trim(),
+        generation,
+      );
+      this.focaliserDansZone('.validation__valider');
+    } else {
+      this.focaliserDansZone('.validation__valider');
+    }
+  }
+
+  /** Requête d'une carte commencée ou finie : la suite de validation attend qu'il n'y en ait plus. */
+  protected noterOccupation(paireId: string, occupee: boolean): void {
+    if (occupee) {
+      this.cartesOccupees.add(paireId);
+      return;
+    }
+    this.cartesOccupees.delete(paireId);
+    this.libererSiLibre();
+  }
+
+  /** Attend la fin des requêtes de carte et des écarts ou rétablissements unitaires en cours. */
+  private async attendreRequetesLibres(generation: number): Promise<void> {
+    while (
+      (this.cartesOccupees.size > 0 || this.gestesEnCours.size > 0) &&
+      generation === this.generation
+    ) {
+      await new Promise<void>((fin) => this.attentesCartes.push(fin));
+    }
+  }
+
+  private libererSiLibre(): void {
+    if (this.cartesOccupees.size === 0 && this.gestesEnCours.size === 0) {
+      this.libererAttentesCartes();
+    }
+  }
+
+  private libererAttentesCartes(): void {
+    const attentes = this.attentesCartes;
+    this.attentesCartes = [];
+    attentes.forEach((fin) => fin());
+  }
+
+  /** Refus d'une carte qui concerne la page : brouillon clos, ou paires validées ailleurs (relues). */
+  protected traiterConflit(code: ConflitCarte, paireIds: readonly string[]): void {
+    const id = this.brouillonId();
+    if (code === 'importation.brouillon_clos') {
+      this.marquerClos();
+    } else if (id !== null) {
+      void this.relirePaires(id, paireIds, this.generation);
+    }
+  }
+
+  /** Erreur d'une écriture de la page : traite un brouillon clos ou une paire validée ailleurs. */
+  private conflitDe(erreur: unknown, paireIds: readonly string[]): void {
+    const code = codeErreur(erreur);
+    if (code === 'importation.brouillon_clos' || code === 'importation.paire_validee') {
+      this.traiterConflit(code, paireIds);
+    }
+  }
+
+  /** Brouillon clos ailleurs : page en lecture seule, sélection et panneau vidés, « Nouvel import » proposé. */
+  private marquerClos(): void {
+    this.brouillonClos.set(true);
+    this.selection.reinitialiser();
+    this.panneau.set(null);
+  }
+
+  private retirerRefus(paireId: string): void {
+    if (this.refus().has(paireId)) {
+      this.refus.update((refus) => {
+        const suite = new Map(refus);
+        suite.delete(paireId);
+        return suite;
+      });
+    }
+  }
+
+  /**
+   * Après le rendu, focus sur l'élément `selecteur` de la zone de validation (titre, « Valider », « Retirer »…), si le
+   * focus est libre ou déjà dans la zone (le bouton qui l'avait a pu disparaître) : il ne quitte pas une carte.
+   */
+  private focaliserDansZone(selecteur: string): void {
+    afterNextRender(
+      () => {
+        const actif = document.activeElement;
+        const zone = this.titreVerification()
+          ?.nativeElement.closest('section')
+          ?.querySelector<HTMLElement>('.validation');
+        if (!this.focusLibre() && !(actif !== null && zone?.contains(actif))) {
+          return;
+        }
+        zone?.querySelector<HTMLElement>(selecteur)?.focus();
+      },
+      { injector: this.injecteur },
     );
   }
 

@@ -162,3 +162,84 @@
 .importation__nouvel {
   margin: 0;
 }
+
+// Brouillon clos ailleurs (story 5.4) : message, puis « Nouvel import ».
+.importation__clos {
+  margin: 0;
+  font: var(--cm-typo-body);
+}
+
+// Zone de validation (story 5.4), sous la grille : Préparation facultative, « Valider N paires » et son motif, ou la
+// progression ; puis le récapitulatif.
+.validation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-3);
+  padding: var(--cm-espace-4);
+  border-radius: var(--cm-arrondi-lg);
+  background: var(--mat-sys-surface-container-low);
+}
+
+.validation__titre {
+  margin: 0;
+  font: var(--cm-typo-title);
+}
+
+.validation__preparation,
+.validation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-2) var(--cm-espace-3);
+  margin: 0;
+}
+
+.validation__preparation-choisie,
+.validation__aide,
+.validation__compteur {
+  margin: 0;
+  font: var(--cm-typo-body);
+}
+
+.validation__aide {
+  flex: 1 0 100%;
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+// Motif d'indisponibilité de « Valider » : écrit en toutes lettres, avec une icône.
+.validation__motif {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  font: var(--cm-typo-body);
+}
+
+.validation__alerte {
+  flex: none;
+  color: var(--mat-sys-error);
+}
+
+.validation__progression {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+}
+
+.validation__recapitulatif {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: var(--cm-typo-body);
+}
+
+// Carte portée au focus par « Voir la première » (story 5.4) : repérée aussi à la souris, tant qu'elle bloque.
+.verification__grille > li.verification__carte--reperee {
+  border-radius: var(--cm-arrondi-lg);
+  outline: var(--cm-anneau-focus-epaisseur) solid var(--mat-sys-error);
+  outline-offset: var(--cm-anneau-focus-decalage);
+}

@@ -9,6 +9,9 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { ImportBrouillonDto } from '../api/models/import-brouillon-dto';
 import { ImportFichierDto } from '../api/models/import-fichier-dto';
 import { ImportPaireDto } from '../api/models/import-paire-dto';
+import { ImportResultatValidationDto } from '../api/models/import-resultat-validation-dto';
+import { CartePreparationDto } from '../api/models/carte-preparation-dto';
+import { DialogueChoixPreparation } from '../commun/carte-identite/dialogue-choix-preparation';
 import { AlbumDto } from '../api/models/album-dto';
 import { ThemeDto } from '../api/models/theme-dto';
 import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
@@ -101,6 +104,7 @@ describe('Page d’Import', () => {
           [
             { path: 'importation', component: Importation },
             { path: 'ailleurs', component: Ailleurs },
+            { path: 'banque', component: Ailleurs },
           ],
           withComponentInputBinding(),
         ),
@@ -803,6 +807,62 @@ describe('Page d’Import', () => {
       expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['importation.brouillon_clos']);
       expect(bouton('Réessayer')).toBeUndefined();
       expect(afficher).not.toHaveBeenCalled();
+      // Brouillon clos ailleurs (story 5.4) : page en lecture seule, « Nouvel import ».
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(
+        [...racine().querySelectorAll('a')].some((lien) => texte(lien) === 'Nouvel import'),
+      ).toBe(true);
+    });
+
+    it('Rétablissement refusé, brouillon clos : page en lecture seule, « Nouvel import »', async () => {
+      await ouvrirBrouillon();
+      await ecarter('loup');
+      serveur.expectOne({ method: 'PUT', url: urlEcart(paires[0]) }).flush(null);
+      await stabiliser();
+      await annuler();
+      serveur
+        .expectOne({ method: 'DELETE', url: urlEcart(paires[0]) })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(bouton('Réessayer')).toBeUndefined();
+    });
+
+    it('Écart refusé, paire déjà validée : la paire est relue et passe en lecture seule', async () => {
+      await ouvrirBrouillon();
+      await ecarter('loup');
+      serveur
+        .expectOne({ method: 'PUT', url: urlEcart(paires[0]) })
+        .flush({ code: 'importation.paire_validee' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['importation.paire_validee']);
+      const relu = extrait('Imagier.docx', []);
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [
+          {
+            ...relu,
+            paires: [
+              { ...paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0001' },
+              paires[1],
+              paires[2],
+            ],
+          },
+        ],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+      expect(
+        texte(
+          racine()
+            .querySelectorAll('app-carte-verification')[0]
+            .querySelector('.carte-verification__creee'),
+        ),
+      ).toBe('Image créée');
     });
 
     it('Carte changée pendant la requête : « Écarter » pendant une correction, la correction est appliquée, puis l’écart part', async () => {
@@ -1520,21 +1580,29 @@ describe('Page d’Import', () => {
     it('Refus (400 album_introuvable, 409 brouillon_clos) : message traduit dans le panneau, sans « Réessayer », aucune carte modifiée', async () => {
       await ouvrirBrouillon();
       await choisirAlbumEtModule();
-      for (const [statut, code] of [
-        [400, 'importation.album_introuvable'],
-        [409, 'importation.brouillon_clos'],
-      ] as const) {
-        await cliquer(boutonPanneau('Appliquer à 4 paires'));
-        serveur
-          .expectOne({ method: 'PATCH', url: URL_LOT })
-          .flush({ code }, { status: statut, statusText: 'Refus' });
-        await stabiliser();
+      await cliquer(boutonPanneau('Appliquer à 4 paires'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush({ code: 'importation.album_introuvable' }, { status: 400, statusText: 'Refus' });
+      await stabiliser();
 
-        expect(texte(erreurPanneau())).toBe(MESSAGES_PAR_CODE[code]);
-        expect(boutonPanneau('Réessayer')).toBeUndefined();
-        expect(classementDe('loup')).toBe('');
-        expect(selectionnees()).toEqual(['loup', 'lune', 'four', 'pomme']);
-      }
+      expect(texte(erreurPanneau())).toBe(MESSAGES_PAR_CODE['importation.album_introuvable']);
+      expect(boutonPanneau('Réessayer')).toBeUndefined();
+      expect(classementDe('loup')).toBe('');
+      expect(selectionnees()).toEqual(['loup', 'lune', 'four', 'pomme']);
+
+      // Brouillon clos ailleurs (story 5.4) : la page passe en lecture seule et propose « Nouvel import ».
+      await cliquer(boutonPanneau('Appliquer à 4 paires'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Refus' });
+      await stabiliser();
+      expect(classementDe('loup')).toBe('');
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(racine().querySelector('app-barre-actions-lot')).toBeNull();
+      expect(selectionnees()).toEqual([]);
       for (const code of [
         'importation.source_invalide',
         'importation.module_introuvable',
@@ -1685,13 +1753,25 @@ describe('Page d’Import', () => {
       await cliquer(boutonEcarterLot());
       serveur
         .expectOne({ method: 'PUT', url: URL_ECART_LOT })
-        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+        .flush({ code: 'ressource.introuvable' }, { status: 404, statusText: 'Not Found' });
       await stabiliser();
       expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
       expect(selectionnees()).toEqual(['loup']);
-      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['importation.brouillon_clos']);
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['ressource.introuvable']);
       expect(bouton('Réessayer')).toBeUndefined();
       expect(afficher).not.toHaveBeenCalled();
+
+      // Brouillon clos ailleurs (story 5.4) : page en lecture seule, « Nouvel import ».
+      await cliquer(boutonEcarterLot());
+      serveur
+        .expectOne({ method: 'PUT', url: URL_ECART_LOT })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(racine().querySelector('app-barre-actions-lot')).toBeNull();
     });
 
     it('Sélection et changement de paires : écartée seule, elle sort de la sélection ; corrigée, elle reste', async () => {
@@ -2042,5 +2122,769 @@ describe('Page d’Import', () => {
         );
       });
     }
+  });
+
+  describe('Valider l’Import (story 5.4)', () => {
+    let paires: ImportPaireDto[];
+    let choisir: ReturnType<typeof vi.fn<() => Promise<CartePreparationDto | undefined>>>;
+    let afficher: ReturnType<typeof vi.fn<(message: string, annuler: () => unknown) => void>>;
+
+    const LE_LOUP: CartePreparationDto = {
+      id: '0190f0a0-0000-7000-8000-0000000c0001',
+      albumId: '0190f0a0-0000-7000-8000-0000000c0002',
+      creeLe: '2026-12-01T10:00:00Z',
+      section: 'ms',
+      titreAlbum: 'Le loup',
+      nombreMots: 4,
+      nombreAIllustrer: 2,
+    };
+
+    beforeEach(() => {
+      choisir = vi.fn<() => Promise<CartePreparationDto | undefined>>(() =>
+        Promise.resolve(LE_LOUP),
+      );
+      vi.spyOn(TestBed.inject(DialogueChoixPreparation), 'choisir').mockImplementation(choisir);
+      afficher = vi.fn<(message: string, annuler: () => unknown) => void>();
+      vi.spyOn(TestBed.inject(BandeauAnnuler), 'afficher').mockImplementation(afficher);
+    });
+
+    const urlValidation = (paire: ImportPaireDto) =>
+      `/api/imports/${BROUILLON}/paires/${paire.id}/validation`;
+    const motDe = (carte: Element) =>
+      carte.querySelector<HTMLInputElement>('input.carte-verification__mot')?.value;
+    const carteDe = (mot: string) =>
+      [...racine().querySelectorAll<HTMLElement>('app-carte-verification')].find(
+        (carte) => motDe(carte) === mot,
+      )!;
+    const zoneValidation = () => racine().querySelector<HTMLElement>('.validation');
+    const valider = () => racine().querySelector<HTMLButtonElement>('.validation__valider');
+    const compteurValidation = () => texte(racine().querySelector('.validation__compteur'));
+    const recapitulatif = () =>
+      [...racine().querySelectorAll('.validation__recapitulatif li')].map((ligne) => texte(ligne));
+    const lienMesMots = () =>
+      [...racine().querySelectorAll<HTMLAnchorElement>('a')].find(
+        (element) => texte(element) === 'Ouvrir Mes mots',
+      );
+    const creee = (mot: string) => texte(carteDe(mot).querySelector('.carte-verification__creee'));
+    const resultat = (
+      numero: number,
+      modification: Partial<ImportResultatValidationDto> = {},
+    ): ImportResultatValidationDto => ({
+      imageId: `0190f0a0-0000-7000-8000-0000000d${String(numero).padStart(4, '0')}`,
+      motId: '0190f0a0-0000-7000-8000-0000000e0001',
+      sensId: '0190f0a0-0000-7000-8000-0000000e0002',
+      motExistant: false,
+      preparation: 'aucune',
+      brouillonValide: false,
+      ...modification,
+    });
+
+    /** Brouillon relu avec une paire par Mot ; `ajout` modifie le fichier lu (paires écartées, validées…). */
+    async function ouvrirBrouillon(
+      mots: string[],
+      ajout: (fichier: ImportFichierDto) => void = () => undefined,
+      etat: ImportBrouillonDto['etat'] = 'en_cours',
+    ) {
+      const lu = extrait('Imagier.docx', mots);
+      ajout(lu);
+      paires = lu.paires;
+      await ouvrir(`/importation?brouillon=${BROUILLON}`);
+      serveur
+        .expectOne({ method: 'GET', url: URL_LECTURE })
+        .flush({ id: BROUILLON, etat, fichiers: [lu] } satisfies ImportBrouillonDto);
+      await stabiliser();
+    }
+
+    async function cliquer(element: HTMLElement | null | undefined) {
+      element!.click();
+      await stabiliser();
+    }
+
+    /** Répond à la validation attendue (une seule en vol) de la paire `index`. */
+    async function validerPaire(index: number, reponse: ImportResultatValidationDto) {
+      serveur.expectOne({ method: 'POST', url: urlValidation(paires[index]) }).flush(reponse);
+      await stabiliser();
+    }
+
+    it('Cartes bloquantes : « Valider » indisponible, motif lié au bouton, « Voir la première » porte le focus sur la carte', async () => {
+      await ouvrirBrouillon(['', 'lune', 'four', 'x'.repeat(101)], (lu) => {
+        lu.paires[0] = { ...lu.paires[0], motManquant: true };
+        lu.paires[1] = { ...lu.paires[1], typeImage: 'image_album', albumRequis: true };
+      });
+
+      expect(texte(valider())).toBe('Valider 4 paires');
+      expect(valider()!.getAttribute('aria-disabled')).toBe('true');
+      const motif = racine().querySelector(`#${valider()!.getAttribute('aria-describedby')}`);
+      expect(texte(motif)).toBe('3 cartes à compléter avant de valider');
+      expect(
+        texte(
+          racine()
+            .querySelectorAll('app-carte-verification')[3]
+            .querySelector('.carte-verification__trop-long'),
+        ),
+      ).toBe('Mot de plus de 100 caractères');
+
+      await cliquer(valider());
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+
+      await cliquer(bouton('Voir la première'));
+      expect(document.activeElement).toBe(
+        racine().querySelector('app-carte-verification article.carte-verification'),
+      );
+    });
+
+    it('Clavier : « Lier à une préparation », « Valider » et son motif, « Voir la première », « Ouvrir Mes mots » atteignables et nommés', async () => {
+      await ouvrirBrouillon(['', 'lune'], (lu) => {
+        lu.paires[0] = { ...lu.paires[0], motManquant: true };
+      });
+      const lier = bouton('Lier à une préparation')!;
+      expect(lier.tabIndex).toBe(0);
+      expect(valider()!.tabIndex).toBe(0);
+      expect(texte(valider())).toBe('Valider 2 paires');
+      expect(bouton('Voir la première')!.tabIndex).toBe(0);
+      expect(texte(racine().querySelector('#importation-validation-titre'))).toBe('Validation');
+    });
+
+    it('Clavier : « Ouvrir Mes mots » atteignable et nommé', async () => {
+      await ouvrirBrouillon(
+        ['lune'],
+        (lu) => {
+          lu.paires[0] = { ...lu.paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0001' };
+        },
+        'valide',
+      );
+      expect(lienMesMots()!.getAttribute('href')).toBe('/banque');
+      expect(lienMesMots()!.tabIndex).toBe(0);
+    });
+
+    it('Validation complète : une requête après l’autre, progression par paire, cartes « Image créée », récapitulatif', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four'], (lu) => {
+        lu.paires[1] = { ...lu.paires[1], ecartee: true };
+      });
+      expect(texte(valider())).toBe('Valider 2 paires');
+
+      await cliquer(valider());
+      const premiere = serveur.expectOne({ method: 'POST', url: urlValidation(paires[0]) });
+      expect(premiere.request.body).toEqual({});
+      expect(compteurValidation()).toBe('0 paire sur 2');
+      expect(valider()).toBeNull();
+      expect(annonce()).toBe('Validation de 2 paires commencée.');
+      premiere.flush(resultat(1));
+      await stabiliser();
+
+      expect(creee('loup')).toBe('Image créée');
+      expect(carteDe('loup').querySelector('app-case-selection')).toBeNull();
+      expect(carteDe('loup').querySelector('.carte-verification__ecarter')).toBeNull();
+      expect(compteurValidation()).toBe('1 paire sur 2');
+      await validerPaire(2, resultat(2, { brouillonValide: true }));
+
+      expect(creee('four')).toBe('Image créée');
+      expect(recapitulatif()).toEqual(['2 images créées dans Mes mots']);
+      expect(lienMesMots()).toBeDefined();
+      expect(texte(racine().querySelector('.validation__titre'))).toBe('Import terminé');
+      expect(annonce()).toBe('2 images créées dans Mes mots.');
+      expect(racine().querySelector('app-barre-actions-lot')).toBeNull();
+      // Pas de redirection : les cartes restent.
+      expect(TestBed.inject(Router).url).toBe(`/importation?brouillon=${BROUILLON}`);
+    });
+
+    it('Préparation : choisie, envoyée avec chaque paire, « Retirer » indisponible pendant la suite ; signaux et récapitulatif', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      bouton('Lier à une préparation')!.focus();
+      await cliquer(bouton('Lier à une préparation'));
+      await stabiliser();
+      expect(choisir).toHaveBeenCalledTimes(1);
+      expect(texte(racine().querySelector('.validation__preparation-choisie'))).toBe(
+        'Préparation : Le loup',
+      );
+      const retirer = bouton('Retirer la préparation « Le loup »')!;
+      expect(document.activeElement).toBe(retirer);
+
+      await cliquer(valider());
+      const premiere = serveur.expectOne({ method: 'POST', url: urlValidation(paires[0]) });
+      expect(premiere.request.body).toEqual({ preparationId: LE_LOUP.id });
+      expect(bouton('Retirer la préparation « Le loup »')!.getAttribute('aria-disabled')).toBe(
+        'true',
+      );
+      await cliquer(bouton('Retirer la préparation « Le loup »'));
+      expect(bouton('Lier à une préparation')).toBeUndefined();
+      premiere.flush(resultat(1, { preparation: 'non_liee', motExistant: true }));
+      await stabiliser();
+
+      const seconde = serveur.expectOne({ method: 'POST', url: urlValidation(paires[1]) });
+      expect(seconde.request.body).toEqual({ preparationId: LE_LOUP.id });
+      seconde.flush(resultat(2, { preparation: 'liee', brouillonValide: true }));
+      await stabiliser();
+
+      expect(texte(carteDe('loup').querySelector('.carte-verification__deja-illustre'))).toBe(
+        'Déjà illustré dans la préparation',
+      );
+      expect(texte(carteDe('loup').querySelector('.carte-verification__mot-existant'))).toBe(
+        'Mot existant',
+      );
+      expect(carteDe('lune').querySelector('.carte-verification__signal')).toBeNull();
+      expect(recapitulatif()).toEqual([
+        '2 images créées dans Mes mots',
+        'dont 1 rattachée à un Mot existant',
+        '1 non liée à la préparation',
+      ]);
+    });
+
+    it('Retirer : la Préparation n’est plus envoyée, « Lier à une préparation » reprend le focus', async () => {
+      await ouvrirBrouillon(['loup']);
+      bouton('Lier à une préparation')!.focus();
+      await cliquer(bouton('Lier à une préparation'));
+      await stabiliser();
+      bouton('Retirer la préparation « Le loup »')!.focus();
+      await cliquer(bouton('Retirer la préparation « Le loup »'));
+      expect(document.activeElement).toBe(bouton('Lier à une préparation'));
+
+      await cliquer(valider());
+      const requete = serveur.expectOne({ method: 'POST', url: urlValidation(paires[0]) });
+      expect(requete.request.body).toEqual({});
+      requete.flush(resultat(1, { brouillonValide: true }));
+      await stabiliser();
+    });
+
+    it('Ouvrir Mes mots : navigation vers la Banque', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cliquer(valider());
+      await validerPaire(0, resultat(1, { brouillonValide: true }));
+
+      await cliquer(lienMesMots());
+      expect(TestBed.inject(Router).url).toBe('/banque');
+    });
+
+    it('Échec puis Réessayer : suite arrêtée, 1re carte validée, Bandeau ; « Réessayer » reprend à la 2e paire', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four']);
+      await cliquer(valider());
+      await validerPaire(0, resultat(1));
+      serveur
+        .expectOne({ method: 'POST', url: urlValidation(paires[1]) })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      expect(creee('loup')).toBe('Image créée');
+      expect(carteDe('lune').querySelector('.carte-verification__creee')).toBeNull();
+      expect(texte(zoneValidation()!.querySelector('app-bandeau-erreur [role="alert"]'))).toBe(
+        MESSAGES_PAR_CODE['erreur.interne'],
+      );
+      expect(texte(valider())).toBe('Valider 2 paires');
+
+      await cliquer(bouton('Réessayer'));
+      expect(zoneValidation()!.querySelector('app-bandeau-erreur')).toBeNull();
+      expect(compteurValidation()).toBe('0 paire sur 2');
+      await validerPaire(1, resultat(2));
+      await validerPaire(2, resultat(3, { brouillonValide: true }));
+      expect(recapitulatif()).toEqual(['3 images créées dans Mes mots']);
+    });
+
+    it('Paire devenue bloquante : raison sur la carte, la suite continue, la paire est relue, « Valider 1 paire » revient', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four']);
+      await cliquer(valider());
+      await validerPaire(0, resultat(1));
+      serveur
+        .expectOne({ method: 'POST', url: urlValidation(paires[1]) })
+        .flush(
+          { code: 'importation.paire_bloquante', raison: 'sens_a_choisir' },
+          { status: 409, statusText: 'Conflict' },
+        );
+      await stabiliser();
+      expect(texte(carteDe('lune').querySelector('.carte-verification__refus'))).toBe(
+        'Sens à choisir : ce mot a plusieurs sens.',
+      );
+      await validerPaire(2, resultat(3));
+
+      // L'état du back est relu : la paire « lune » a maintenant deux Sens.
+      const lune: ImportPaireDto = {
+        ...paires[1],
+        sensAChoisir: true,
+        detection: {
+          forme: 'lune',
+          motId: '0190f0a0-0000-7000-8000-0000000e0009',
+          sens: [
+            { id: '0190f0a0-0000-7000-8000-0000000e0010', libelle: 'astre', aCompleter: false },
+            { id: '0190f0a0-0000-7000-8000-0000000e0011', libelle: 'mois', aCompleter: false },
+          ],
+        },
+      };
+      const relu = extrait('Imagier.docx', []);
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [{ ...relu, paires: [paires[0], lune, paires[2]] }],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+
+      expect(creee('four')).toBe('Image créée');
+      expect(texte(valider())).toBe('Valider 1 paire');
+      expect(texte(carteDe('lune').querySelector('.carte-verification__a-choisir'))).toBe(
+        'Sens à choisir',
+      );
+      expect(texte(racine().querySelector('#importation-validation-motif'))).toBe(
+        '1 carte à compléter avant de valider',
+      );
+      expect(annonce()).toBe('2 images créées dans Mes mots. 1 paire refusée : à compléter.');
+    });
+
+    it('Rechargement en cours de validation : cartes validées en lecture seule, « Valider 3 paires »', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four', 'pomme', 'chat'], (lu) => {
+        lu.paires[0] = { ...lu.paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0001' };
+        lu.paires[2] = { ...lu.paires[2], imageId: '0190f0a0-0000-7000-8000-0000000d0002' };
+      });
+
+      expect(creee('loup')).toBe('Image créée');
+      expect(creee('four')).toBe('Image créée');
+      expect(carteDe('lune').querySelector('.carte-verification__creee')).toBeNull();
+      const champ = carteDe('loup').querySelector<HTMLInputElement>(
+        'input.carte-verification__mot',
+      )!;
+      expect(champ.readOnly).toBe(true);
+      expect(
+        carteDe('lune').querySelector<HTMLInputElement>('input.carte-verification__mot')!.readOnly,
+      ).toBe(false);
+      expect(texte(valider())).toBe('Valider 3 paires');
+      expect(zone()).toBeNull();
+    });
+
+    it('Brouillon validé relu : pas de Zone de dépôt, cartes en lecture seule, récapitulatif et « Ouvrir Mes mots »', async () => {
+      await ouvrirBrouillon(
+        ['loup', 'lune'],
+        (lu) => {
+          lu.paires[0] = { ...lu.paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0001' };
+          lu.paires[1] = { ...lu.paires[1], imageId: '0190f0a0-0000-7000-8000-0000000d0002' };
+        },
+        'valide',
+      );
+
+      expect(zone()).toBeNull();
+      expect(creee('loup')).toBe('Image créée');
+      expect(
+        carteDe('lune').querySelector<HTMLInputElement>('input.carte-verification__mot')!.readOnly,
+      ).toBe(true);
+      expect(racine().querySelector('app-barre-actions-lot')).toBeNull();
+      expect(recapitulatif()).toEqual(['2 images créées dans Mes mots']);
+      expect(lienMesMots()).toBeDefined();
+      expect(valider()).toBeNull();
+      expect(annonce()).toBe('Import terminé : 2 images créées dans Mes mots.');
+    });
+
+    it('Brouillon clos ailleurs sur une correction : message traduit, « Nouvel import », cartes en lecture seule', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      const champ = carteDe('lune').querySelector<HTMLInputElement>(
+        'input.carte-verification__mot',
+      )!;
+      champ.focus();
+      champ.value = 'lunes';
+      champ.dispatchEvent(new Event('input'));
+      champ.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      serveur
+        .expectOne({ method: 'PATCH', url: `/api/imports/${BROUILLON}/paires/${paires[1].id}` })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      const nouvel = [...racine().querySelectorAll<HTMLAnchorElement>('a')].find(
+        (element) => texte(element) === 'Nouvel import',
+      )!;
+      expect(nouvel.getAttribute('href')).toBe('/importation');
+      expect(
+        carteDe('loup').querySelector<HTMLInputElement>('input.carte-verification__mot')!.readOnly,
+      ).toBe(true);
+      expect(zoneValidation()).toBeNull();
+      expect(racine().querySelector('app-barre-actions-lot')).toBeNull();
+    });
+
+    it('Brouillon clos ailleurs pendant un dépôt : la file d’envoi s’arrête, « Nouvel import »', async () => {
+      await ouvrir();
+      await deposer(fichier('a.docx'), fichier('b.docx'));
+      await creer();
+      await echouer(409, 'importation.brouillon_clos');
+
+      serveur.expectNone({ method: 'POST', url: URL_DEPOT });
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(bouton("Réessayer l'envoi de « a.docx »")).toBeUndefined();
+      expect(
+        [...racine().querySelectorAll('a')].some((lien) => texte(lien) === 'Nouvel import'),
+      ).toBe(true);
+    });
+
+    it('Brouillon abandonné relu : « Nouvel import », pas de Zone de dépôt ni de validation', async () => {
+      await ouvrirBrouillon(['loup'], () => undefined, 'abandonne');
+      expect(zone()).toBeNull();
+      expect(zoneValidation()).toBeNull();
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+    });
+
+    it('Paire validée verrouillée : 409 paire_validee traduit, la carte est relue en lecture seule', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      const champ = carteDe('lune').querySelector<HTMLInputElement>(
+        'input.carte-verification__mot',
+      )!;
+      champ.focus();
+      champ.value = 'lunes';
+      champ.dispatchEvent(new Event('input'));
+      champ.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      serveur
+        .expectOne({ method: 'PATCH', url: `/api/imports/${BROUILLON}/paires/${paires[1].id}` })
+        .flush({ code: 'importation.paire_validee' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+      expect(texte(carteDe('lunes').querySelector('.carte-verification__erreur'))).toBe(
+        MESSAGES_PAR_CODE['importation.paire_validee'],
+      );
+
+      const relu = extrait('Imagier.docx', []);
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [
+          {
+            ...relu,
+            paires: [paires[0], { ...paires[1], imageId: '0190f0a0-0000-7000-8000-0000000d0001' }],
+          },
+        ],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+
+      const lune = racine().querySelectorAll('app-carte-verification')[1];
+      expect(texte(lune.querySelector('.carte-verification__creee'))).toBe('Image créée');
+      expect(lune.querySelector<HTMLInputElement>('input.carte-verification__mot')!.readOnly).toBe(
+        true,
+      );
+      expect(texte(valider())).toBe('Valider 1 paire');
+    });
+
+    it('Page quittée pendant la validation : aucune requête suivante, ni état ni message', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cliquer(valider());
+      const premiere = serveur.expectOne({ method: 'POST', url: urlValidation(paires[0]) });
+
+      await harnais.navigateByUrl('/ailleurs');
+      await stabiliser();
+      premiere.flush(resultat(1));
+      await stabiliser();
+
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      expect(texte(harnais.routeNativeElement)).toBe('Ailleurs');
+    });
+
+    it('Geste concurrent : double clic sur « Valider », une seule suite ; carte et Barre indisponibles pendant la suite', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      const case0 = carteDe('lune').querySelector<HTMLInputElement>(
+        'app-case-selection input[type="checkbox"]',
+      )!;
+      case0.click();
+      await stabiliser();
+      const bouton0 = valider()!;
+      bouton0.click();
+      bouton0.click();
+      await stabiliser();
+      const premiere = serveur.expectOne({ method: 'POST', url: urlValidation(paires[0]) });
+
+      // Pendant la suite : case figée, Barre indisponible, champ en lecture seule, « Écarter » indisponible.
+      carteDe('loup')
+        .querySelector<HTMLInputElement>('app-case-selection input[type="checkbox"]')!
+        .click();
+      await stabiliser();
+      expect(racine().querySelectorAll('.carte-verification--selectionnee').length).toBe(1);
+      expect(
+        racine()
+          .querySelector<HTMLButtonElement>('.verification__ecarter-lot')!
+          .getAttribute('aria-disabled'),
+      ).toBe('true');
+      await cliquer(racine().querySelector<HTMLButtonElement>('.verification__ecarter-lot'));
+      expect(
+        carteDe('lune').querySelector<HTMLInputElement>('input.carte-verification__mot')!.readOnly,
+      ).toBe(true);
+      const ecarter = bouton('Écarter la paire « lune »')!;
+      expect(ecarter.getAttribute('aria-disabled')).toBe('true');
+      await cliquer(ecarter);
+      serveur.expectNone((requete) => requete.method === 'PUT' || requete.method === 'PATCH');
+
+      premiere.flush(resultat(1));
+      await stabiliser();
+      await validerPaire(1, resultat(2, { brouillonValide: true }));
+      // Validée, la paire sort de la sélection.
+      expect(racine().querySelectorAll('.carte-verification--selectionnee').length).toBe(0);
+    });
+
+    it('Requête de carte en cours : la suite attend sa réponse avant la première validation', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      const champ = carteDe('loup').querySelector<HTMLInputElement>(
+        'input.carte-verification__mot',
+      )!;
+      champ.focus();
+      champ.value = 'loups';
+      champ.dispatchEvent(new Event('input'));
+      champ.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      const correction = serveur.expectOne({
+        method: 'PATCH',
+        url: `/api/imports/${BROUILLON}/paires/${paires[0].id}`,
+      });
+
+      await cliquer(valider());
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      correction.flush({ ...paires[0], motPropose: 'loups' } satisfies ImportPaireDto);
+      await stabiliser();
+
+      await validerPaire(0, resultat(1));
+      await validerPaire(1, resultat(2, { brouillonValide: true }));
+      expect(creee('loups')).toBe('Image créée');
+    });
+
+    it('Annonces : au plus une toutes les 10 paires, plus le début et la fin', async () => {
+      const mots = Array.from({ length: 11 }, (_, index) => `mot${index + 1}`);
+      await ouvrirBrouillon(mots);
+      await cliquer(valider());
+      expect(annonce()).toBe('Validation de 11 paires commencée.');
+      for (let index = 0; index < 9; index++) {
+        await validerPaire(index, resultat(index + 1));
+      }
+      expect(annonce()).toBe('Validation de 11 paires commencée.');
+      await validerPaire(9, resultat(10));
+      expect(annonce()).toBe('10 paires sur 11.');
+      await validerPaire(10, resultat(11, { brouillonValide: true }));
+      expect(annonce()).toBe('11 images créées dans Mes mots.');
+    });
+
+    const URL_ECART_LOT_54 = `/api/imports/${BROUILLON}/paires/ecart`;
+    const caseDe = (mot: string) =>
+      carteDe(mot).querySelector<HTMLInputElement>('app-case-selection input[type="checkbox"]')!;
+    const champDe = (mot: string) =>
+      carteDe(mot).querySelector<HTMLInputElement>('input.carte-verification__mot')!;
+    async function corriger(mot: string, valeur: string) {
+      const champ = champDe(mot);
+      champ.focus();
+      champ.value = valeur;
+      champ.dispatchEvent(new Event('input'));
+      champ.dispatchEvent(new Event('blur'));
+      await stabiliser();
+      return serveur.expectOne({
+        method: 'PATCH',
+        url: `/api/imports/${BROUILLON}/paires/${paires.find((p) => p.motPropose === mot)!.id}`,
+      });
+    }
+    async function relire(lues: ImportPaireDto[], etat: ImportBrouillonDto['etat'] = 'en_cours') {
+      const relu = extrait('Imagier.docx', []);
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat,
+        fichiers: [{ ...relu, paires: lues }],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+    }
+    const echec = (code: string, statut = 409, raison?: string) => ({
+      corps: raison === undefined ? { code } : { code, raison },
+      options: { status: statut, statusText: 'Refus' },
+    });
+    async function refuserPaire(index: number, code: string, statut = 409, raison?: string) {
+      const { corps, options } = echec(code, statut, raison);
+      serveur
+        .expectOne({ method: 'POST', url: urlValidation(paires[index]) })
+        .flush(corps, options);
+      await stabiliser();
+    }
+
+    it('Carte sortie de la grille pendant sa requête : « Valider » part quand même', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      const correction = await corriger('loup', 'loups');
+      caseDe('loups').click();
+      await stabiliser();
+      await cliquer(racine().querySelector<HTMLElement>('.verification__ecarter-lot'));
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT_54 }).flush(null);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune']);
+
+      await cliquer(valider());
+      await validerPaire(1, resultat(1, { brouillonValide: true }));
+      expect(recapitulatif()).toEqual(['1 image créée dans Mes mots']);
+      correction.flush({ ...paires[0], motPropose: 'loups' } satisfies ImportPaireDto);
+      await stabiliser();
+    });
+
+    it('Écart unitaire en vol : la suite attend sa réponse, puis valide les paires restantes', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cliquer(bouton('Écarter la paire « loup »'));
+      const ecart = serveur.expectOne({
+        method: 'PUT',
+        url: `/api/imports/${BROUILLON}/paires/${paires[0].id}/ecart`,
+      });
+      await cliquer(valider());
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      ecart.flush(null);
+      await stabiliser();
+      await validerPaire(1, resultat(1, { brouillonValide: true }));
+      expect(recapitulatif()).toEqual(['1 image créée dans Mes mots']);
+    });
+
+    for (const fin of ['en_cours', 'valide'] as const) {
+      it(`« Annuler » pendant la suite : attend sa fin, puis ${fin === 'en_cours' ? 'part' : 'ne part pas (brouillon validé)'}`, async () => {
+        await ouvrirBrouillon(['loup', 'lune']);
+        await cliquer(bouton('Écarter la paire « loup »'));
+        serveur
+          .expectOne({
+            method: 'PUT',
+            url: `/api/imports/${BROUILLON}/paires/${paires[0].id}/ecart`,
+          })
+          .flush(null);
+        await stabiliser();
+
+        await cliquer(valider());
+        const validation = serveur.expectOne({ method: 'POST', url: urlValidation(paires[1]) });
+        afficher.mock.lastCall![1]();
+        await stabiliser();
+        serveur.expectNone((requete) => requete.method === 'PUT' || requete.method === 'DELETE');
+
+        validation.flush(resultat(1, { brouillonValide: fin === 'valide' }));
+        await stabiliser();
+        if (fin === 'en_cours') {
+          serveur
+            .expectOne({
+              method: 'DELETE',
+              url: `/api/imports/${BROUILLON}/paires/${paires[0].id}/ecart`,
+            })
+            .flush(null);
+          await stabiliser();
+          expect(texte(valider())).toBe('Valider 1 paire');
+        } else {
+          serveur.expectNone((requete) => requete.method === 'DELETE');
+          expect(recapitulatif()).toEqual(['1 image créée dans Mes mots']);
+        }
+      });
+    }
+
+    it('Paire validée ailleurs pendant la suite : la suite continue, la paire est relue ; récapitulatif sans « dont »', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cliquer(valider());
+      await refuserPaire(0, 'importation.paire_validee');
+      await validerPaire(1, resultat(2, { motExistant: true, brouillonValide: true }));
+      await relire(
+        [{ ...paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0009' }, paires[1]],
+        'valide',
+      );
+      expect(creee('loup')).toBe('Image créée');
+      // « loup » a été validée ailleurs : son Mot n'est pas connu, les lignes « dont » sous-compteraient.
+      expect(recapitulatif()).toEqual(['2 images créées dans Mes mots']);
+    });
+
+    it('Brouillon validé avant la dernière paire : la suite s’arrête', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four']);
+      await cliquer(valider());
+      await validerPaire(0, resultat(1, { brouillonValide: true }));
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      expect(recapitulatif()).toEqual(['1 image créée dans Mes mots']);
+    });
+
+    it('Paire modifiée pendant sa validation : la paire est relue, puis Bandeau avec « Réessayer »', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cliquer(valider());
+      await refuserPaire(0, 'importation.paire_modifiee');
+      await relire(paires);
+      expect(texte(zoneValidation()!.querySelector('app-bandeau-erreur [role="alert"]'))).toBe(
+        MESSAGES_PAR_CODE['importation.paire_modifiee'],
+      );
+      expect(bouton('Réessayer')).toBeDefined();
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+    });
+
+    it('Préparation supprimée (404) : retirée, message, « Réessayer » repart sans elle', async () => {
+      await ouvrirBrouillon(['loup']);
+      bouton('Lier à une préparation')!.focus();
+      await cliquer(bouton('Lier à une préparation'));
+      await stabiliser();
+      await cliquer(valider());
+      await refuserPaire(0, 'ressource.introuvable', 404);
+      expect(texte(zoneValidation()!.querySelector('app-bandeau-erreur [role="alert"]'))).toBe(
+        "La préparation choisie n'existe plus.",
+      );
+      expect(bouton('Lier à une préparation')).toBeDefined();
+
+      await cliquer(bouton('Réessayer'));
+      const requete = serveur.expectOne({ method: 'POST', url: urlValidation(paires[0]) });
+      expect(requete.request.body).toEqual({});
+      requete.flush(resultat(1, { brouillonValide: true }));
+      await stabiliser();
+    });
+
+    it('Brouillon clos pendant la suite : arrêt, page en lecture seule, « Nouvel import »', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cliquer(valider());
+      await refuserPaire(0, 'importation.brouillon_clos');
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      expect(texte(racine().querySelector('.importation__clos'))).toBe(
+        MESSAGES_PAR_CODE['importation.brouillon_clos'],
+      );
+      expect(zoneValidation()).toBeNull();
+    });
+
+    it('Réponse de carte qui rend une paire bloquante pendant l’attente : « Valider » indisponible, motif annoncé, focus sur « Voir la première »', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      const correction = await corriger('loup', 'loups');
+      valider()!.focus();
+      await cliquer(valider());
+      expect(valider()!.getAttribute('aria-disabled')).toBe('true');
+      correction.flush({
+        ...paires[0],
+        motPropose: 'loups',
+        sensAChoisir: true,
+        detection: {
+          forme: 'loups',
+          motId: '0190f0a0-0000-7000-8000-0000000e0009',
+          sens: [
+            { id: '0190f0a0-0000-7000-8000-0000000e0010', libelle: 'animal', aCompleter: false },
+            { id: '0190f0a0-0000-7000-8000-0000000e0011', libelle: 'méchant', aCompleter: false },
+          ],
+        },
+      } satisfies ImportPaireDto);
+      await stabiliser();
+
+      serveur.expectNone((requete) => requete.url.endsWith('/validation'));
+      expect(annonce()).toBe('1 carte à compléter avant de valider.');
+      expect(document.activeElement).toBe(bouton('Voir la première'));
+
+      await cliquer(bouton('Voir la première'));
+      expect(racine().querySelector('li.verification__carte--reperee')).toBe(
+        racine().querySelector(`li[data-paire="${paires[0].id}"]`),
+      );
+    });
+
+    it('Relecture des refus : `mot_invalide` reste bloquant, un refus que le back ne justifie plus s’efface', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cliquer(valider());
+      await refuserPaire(0, 'importation.paire_bloquante', 409, 'mot_invalide');
+      await refuserPaire(1, 'importation.paire_bloquante', 409, 'sens_a_choisir');
+      await relire(paires);
+
+      expect(texte(carteDe('loup').querySelector('.carte-verification__refus'))).toBe(
+        'Mot trop long : 100 caractères au plus.',
+      );
+      expect(carteDe('lune').querySelector('.carte-verification__refus')).toBeNull();
+      expect(texte(racine().querySelector('#importation-validation-motif'))).toBe(
+        '1 carte à compléter avant de valider',
+      );
+    });
+
+    it('Rechargement sans paire à valider, avec des Images : récapitulatif et « Ouvrir Mes mots » ; signaux comptés seulement si connus', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four'], (lu) => {
+        lu.paires[0] = { ...lu.paires[0], imageId: '0190f0a0-0000-7000-8000-0000000d0001' };
+        lu.paires[1] = { ...lu.paires[1], ecartee: true };
+      });
+      expect(recapitulatif()).toEqual([]);
+      await cliquer(valider());
+      await validerPaire(2, resultat(2, { motExistant: true }));
+      // Brouillon resté en cours (paire écartée) : récapitulatif, sans « dont » (« loup » validée avant la visite).
+      expect(recapitulatif()).toEqual(['2 images créées dans Mes mots']);
+      expect(lienMesMots()).toBeDefined();
+    });
   });
 });

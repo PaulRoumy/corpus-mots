@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 10-30-2026 18:50
-last_updated: 12-08-2026 18:00
+last_updated: 12-09-2026 14:00
 project: corpus-mots
 project_key: NOKEY
 tracking_system: file-system
@@ -83,7 +83,7 @@ development_status:
   5-1-déposer-des-fichiers-et-extraire-les-paires-image-mot: done  # deux parties done : back (spec-5-1-1), front (spec-5-1-2)
   5-2-vérifier-et-corriger-les-paires: done  # deux parties done : back (spec-5-2-1), front (spec-5-2-2)
   5-3-compléter-les-paires-en-lot: done  # deux parties done : back (spec-5-3-1), front (spec-5-3-2)
-  5-4-valider-l-import: in-progress  # découpée : partie 1 back (spec-5-4-1), partie 2 front à venir
+  5-4-valider-l-import: done  # deux parties done : back (spec-5-4-1), front (spec-5-4-2)
   5-5-reprendre-un-import-interrompu: backlog
   5-6-ajouter-une-photo-depuis-le-téléphone-en-trois-gestes: backlog
   epic-5-retrospective: optional

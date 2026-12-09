@@ -15,16 +15,22 @@ export const MESSAGE_COMPTE_INACTIF =
 
 /** `code` du corps RFC 9457 d'une réponse HTTP en erreur, ou `null` s'il n'y en a pas. */
 export function codeErreur(erreur: unknown): string | null {
+  return membreProbleme(erreur, 'code');
+}
+
+/**
+ * Membre texte `nom` (`code`, `raison`…) du corps RFC 9457 d'une réponse HTTP en erreur, ou `null` s'il n'y en a pas.
+ */
+export function membreProbleme(erreur: unknown, nom: string): string | null {
   if (!(erreur instanceof HttpErrorResponse)) {
     return null;
   }
   const corps = corpsJson(erreur.error);
-  return typeof corps === 'object' &&
-    corps !== null &&
-    'code' in corps &&
-    typeof corps.code === 'string'
-    ? corps.code
-    : null;
+  if (typeof corps !== 'object' || corps === null || !(nom in corps)) {
+    return null;
+  }
+  const valeur = (corps as Record<string, unknown>)[nom];
+  return typeof valeur === 'string' ? valeur : null;
 }
 
 /**

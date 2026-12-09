@@ -4,12 +4,14 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   Injector,
   input,
   linkedSignal,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -25,12 +27,17 @@ import { ImportPaireDto } from '../api/models/import-paire-dto';
 import { ImportSensDetecteDto } from '../api/models/import-sens-detecte-dto';
 import { BadgeTypeImage } from '../commun/badge-type-image/badge-type-image';
 import { CreationSens, NouveauSens } from '../commun/creation-sens/creation-sens';
-import { erreurPassagere, messageErreur } from '../commun/erreurs/message-erreur';
+import {
+  codeErreur,
+  erreurPassagere,
+  messageErreur,
+  phraseRaisonPaireBloquante,
+} from '../commun/erreurs/message-erreur';
 import { ChargementImage, ImageSecurisee } from '../commun/image-securisee/image-securisee';
 import { LIBELLES_LICENCE } from '../commun/libelles-images';
 import { RepereSection } from '../commun/repere-section/repere-section';
 import { BasculeSelection, CaseSelection } from '../commun/selection/case-selection';
-import { LONGUEUR_MAX_SAISIE } from '../preparations/longueurs-mot';
+import { LONGUEUR_MAX_MOT, LONGUEUR_MAX_SAISIE } from '../preparations/longueurs-mot';
 
 let numeroCarte = 0;
 
@@ -42,6 +49,44 @@ export const MOT_MANQUANT = 'mot manquant';
 
 /** Libellé d'une image d'album sans Album (story 5.3) : la carte est à problème, comme « mot manquant ». */
 export const ALBUM_REQUIS = "Album d'origine requis";
+
+/** Libellé d'une paire dont le Mot normalisé dépasse 100 caractères (story 5.4) : carte à problème. */
+export const MOT_TROP_LONG = 'Mot de plus de 100 caractères';
+
+/** Repère d'une paire validée (story 5.4) : son Image est dans Mes mots, la carte est en lecture seule. */
+export const IMAGE_CREEE = 'Image créée';
+/** Signal d'une paire validée rattachée à un Mot qui existait déjà. */
+export const MOT_EXISTANT = 'Mot existant';
+/** Signal d'une paire validée dont l'Image n'a pas été liée à la Préparation choisie (`non_liee`). */
+export const DEJA_ILLUSTRE = 'Déjà illustré dans la préparation';
+
+/** Sort d'une paire validée pendant la visite : les signaux de sa carte. */
+export interface SignauxValidation {
+  readonly motExistant: boolean;
+  readonly preparation: 'liee' | 'non_liee' | 'aucune';
+}
+
+/** Codes d'un refus qui concerne la page : brouillon clos ailleurs, paire déjà validée ailleurs. */
+export type ConflitCarte = 'importation.brouillon_clos' | 'importation.paire_validee';
+
+/**
+ * Vrai si le Mot de la paire dépasse 100 caractères une fois normalisé : la forme de la détection (article retiré) si
+ * le back l'a rendue, sinon le Mot proposé rogné. Le back applique la règle exacte (`mot_invalide`).
+ */
+export function motTropLong(paire: ImportPaireDto): boolean {
+  return (
+    !paire.motManquant &&
+    (paire.detection?.forme ?? paire.motPropose.trim()).length > LONGUEUR_MAX_MOT
+  );
+}
+
+/** Vrai si la paire, non validée, bloque la validation : mot manquant ou trop long, Sens à choisir, Album requis. */
+export function paireBloquante(paire: ImportPaireDto): boolean {
+  return (
+    !paire.imageId &&
+    (paire.motManquant || motTropLong(paire) || paire.sensAChoisir || paire.albumRequis)
+  );
+}
 
 /**
  * Libellé d'un Sens : libellé, puis catégorie entre parenthèses si le Sens en a une (« chute (nom) », « méchant » ; le
@@ -93,6 +138,13 @@ interface ErreurCarte {
  * « loup » »), émet `basculer` (Maj+clic : plage) ; la page tient la sélection (`cochee`, `figee`, `selectionActive`).
  * Sous le Mot, la ligne de classement (Album · Module, Thèmes, Sections, source, licence) n'affiche que ce qui est
  * renseigné. Une image d'album sans Album (`albumRequis`) est une carte à problème « Album d'origine requis ».
+ *
+ * Validation (story 5.4) : un Mot de plus de 100 caractères est une carte à problème. Pendant la validation de la page
+ * (`lectureSeule`), le champ, les puces, la Création de Sens et « Écarter » sont indisponibles. Une paire validée
+ * (`imageId`) est en lecture seule, sans case ni « Écarter », avec le repère « Image créée » et, si la page les connaît
+ * (`signaux`), « Mot existant » et « Déjà illustré dans la préparation ». Un refus de la validation (`refus`, raison de
+ * `importation.paire_bloquante`) s'écrit sur la carte. `occupee` dit à la page quand une requête de la carte est en
+ * cours ; `conflit` lui signale un brouillon clos ou une paire déjà validée ailleurs.
  */
 @Component({
   selector: 'app-carte-verification',
@@ -115,18 +167,22 @@ interface ErreurCarte {
   template: `
     <article
       class="carte-verification"
-      [class.carte-verification--probleme]="paire().motManquant || paire().albumRequis"
+      [class.carte-verification--probleme]="probleme()"
       [class.carte-verification--selectionnee]="cochee()"
+      [class.carte-verification--validee]="validee()"
+      tabindex="-1"
       [attr.aria-labelledby]="idNom"
       [attr.aria-describedby]="idsProblemes()"
     >
-      <app-case-selection
-        class="carte-verification__case"
-        [nom]="'Sélectionner la paire ' + nomPaire()"
-        [cochee]="cochee()"
-        [figee]="figee()"
-        (basculer)="basculer.emit($event)"
-      />
+      @if (!validee()) {
+        <app-case-selection
+          class="carte-verification__case"
+          [nom]="'Sélectionner la paire ' + nomPaire()"
+          [cochee]="cochee()"
+          [figee]="figee()"
+          (basculer)="basculer.emit($event)"
+        />
+      }
       <span [id]="idNom" class="cm-visuellement-masque">{{ nomCarte() }}</span>
       <span class="carte-verification__photo">
         @if (echec()) {
@@ -141,6 +197,32 @@ interface ErreurCarte {
           />
         }
       </span>
+      @if (validee()) {
+        <ul class="carte-verification__signaux" [id]="idNom + '-validee'">
+          <li class="carte-verification__creee">
+            <mat-icon class="carte-verification__alerte" svgIcon="coche" aria-hidden="true" />
+            {{ imageCreee }}
+          </li>
+          @if (signaux()?.motExistant) {
+            <li class="carte-verification__signal carte-verification__mot-existant">
+              <mat-icon class="carte-verification__alerte" svgIcon="info" aria-hidden="true" />
+              {{ motExistant }}
+            </li>
+          }
+          @if (signaux()?.preparation === 'non_liee') {
+            <li class="carte-verification__signal carte-verification__deja-illustre">
+              <mat-icon class="carte-verification__alerte" svgIcon="info" aria-hidden="true" />
+              {{ dejaIllustre }}
+            </li>
+          }
+        </ul>
+      }
+      @if (phraseRefus(); as phrase) {
+        <p class="carte-verification__probleme carte-verification__refus" [id]="idNom + '-refus'">
+          <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
+          {{ phrase }}
+        </p>
+      }
       @if (paire().motManquant) {
         <p class="carte-verification__probleme" [id]="idNom + '-mot-manquant'">
           <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
@@ -156,6 +238,15 @@ interface ErreurCarte {
           {{ albumRequis }}
         </p>
       }
+      @if (tropLong()) {
+        <p
+          class="carte-verification__probleme carte-verification__trop-long"
+          [id]="idNom + '-trop-long'"
+        >
+          <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
+          {{ motTropLong }}
+        </p>
+      }
       <mat-form-field class="carte-verification__champ" subscriptSizing="dynamic">
         <mat-label>Mot</mat-label>
         <input
@@ -166,6 +257,7 @@ interface ErreurCarte {
           [attr.aria-label]="nomChamp()"
           [maxLength]="longueurMax"
           [placeholder]="aucunMot"
+          [readonly]="verrouillee()"
           [value]="saisie()"
           (input)="taper($event)"
           (blur)="enregistrer()"
@@ -218,7 +310,7 @@ interface ErreurCarte {
           }
         </ul>
       }
-      @if (erreur(); as affichee) {
+      @if (!verrouillee() && erreur(); as affichee) {
         <p class="carte-verification__erreur" role="alert">
           {{ affichee.message }}
           @if (affichee.reessayer) {
@@ -242,13 +334,13 @@ interface ErreurCarte {
           @if (libelleSensChoisi(); as libelle) {
             <p class="carte-verification__sens">{{ libelle }}</p>
           }
-          @if (paire().sensAChoisir) {
+          @if (paire().sensAChoisir && !validee()) {
             <p class="carte-verification__a-choisir">
               <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
               Sens à choisir
             </p>
           }
-          @if (detection.sens.length > 1) {
+          @if (detection.sens.length > 1 && !validee()) {
             <div class="carte-verification__puces">
               @for (sens of detection.sens; track sens.id) {
                 <button
@@ -256,7 +348,7 @@ interface ErreurCarte {
                   class="carte-verification__puce"
                   [class.carte-verification__puce--choisie]="estChoisi(sens)"
                   [attr.aria-pressed]="estChoisi(sens)"
-                  [attr.aria-disabled]="enCours()"
+                  [attr.aria-disabled]="enCours() || verrouillee()"
                   (click)="choisirSens(sens)"
                 >
                   @if (estChoisi(sens)) {
@@ -272,28 +364,32 @@ interface ErreurCarte {
               }
             </div>
           }
-          <app-creation-sens
-            class="carte-verification__creation-sens"
-            [categorieInitiale]="categorieInitiale()"
-            [desactive]="enCours()"
-            [envoyer]="envoyerNouveauSens"
-            (creee)="focaliserNouveauSens()"
-          />
+          @if (!validee()) {
+            <app-creation-sens
+              class="carte-verification__creation-sens"
+              [categorieInitiale]="categorieInitiale()"
+              [desactive]="enCours() || lectureSeule()"
+              [envoyer]="envoyerNouveauSens"
+              (creee)="focaliserNouveauSens()"
+            />
+          }
         </div>
       }
       <div class="carte-verification__pied">
         <app-badge-type-image [type]="typeImage()" />
-        <button
-          matButton
-          class="carte-verification__ecarter"
-          type="button"
-          [attr.aria-label]="'Écarter la paire ' + nomPaire()"
-          disabledInteractive
-          [disabled]="ecartIndisponible()"
-          (click)="demanderEcart()"
-        >
-          Écarter
-        </button>
+        @if (!validee()) {
+          <button
+            matButton
+            class="carte-verification__ecarter"
+            type="button"
+            [attr.aria-label]="'Écarter la paire ' + nomPaire()"
+            disabledInteractive
+            [disabled]="ecartIndisponible() || lectureSeule()"
+            (click)="demanderEcart()"
+          >
+            Écarter
+          </button>
+        }
       </div>
       <p class="carte-verification__fichier">
         <span class="cm-visuellement-masque">Fichier d'origine : </span>{{ nomFichier() }}
@@ -322,6 +418,16 @@ export class CarteVerification {
   readonly ecartIndisponible = input(false);
   /** Geste sur la Case de sélection (Maj+clic : plage). */
   readonly basculer = output<BasculeSelection>();
+  /** Vrai pendant la validation de la page (ou un brouillon clos) : aucune correction, aucun écart. */
+  readonly lectureSeule = input(false);
+  /** Sort de la validation de la paire, connu de la page pendant la visite ; `null` sinon. */
+  readonly signaux = input<SignauxValidation | null>(null);
+  /** Raison du dernier refus de la validation (`importation.paire_bloquante`), `null` sans refus. */
+  readonly refus = input<string | null>(null);
+  /** Vrai au début d'une requête de la carte, faux quand elle n'en a plus aucune (attente comprise). */
+  readonly occupee = output<boolean>();
+  /** Refus qui concerne la page : brouillon clos, ou paire déjà validée ailleurs. */
+  readonly conflit = output<ConflitCarte>();
 
   private readonly api = inject(Api);
   private readonly injecteur = inject(Injector);
@@ -331,6 +437,10 @@ export class CarteVerification {
   protected readonly aucunMot = AUCUN_MOT_PROPOSE;
   protected readonly motManquant = MOT_MANQUANT;
   protected readonly albumRequis = ALBUM_REQUIS;
+  protected readonly motTropLong = MOT_TROP_LONG;
+  protected readonly imageCreee = IMAGE_CREEE;
+  protected readonly motExistant = MOT_EXISTANT;
+  protected readonly dejaIllustre = DEJA_ILLUSTRE;
   protected readonly longueurMax = LONGUEUR_MAX_SAISIE;
   protected readonly libelleSens = libelleSensImport;
   /** Identifiant du nom accessible de la carte ; unique dans la page. */
@@ -366,9 +476,35 @@ export class CarteVerification {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.detruite = true));
+    // Validée ou en lecture seule, la carte n'a plus d'erreur : son « Réessayer » ne corrigerait plus rien.
+    effect(() => {
+      if (this.verrouillee()) {
+        untracked(() => {
+          this.erreur.set(null);
+          this.valeurEnEchec = null;
+        });
+      }
+    });
   }
 
   protected readonly nomPaire = computed(() => nomPaire(this.paire()));
+  /** Vrai pour une paire validée : son Image est créée, la carte est en lecture seule. */
+  protected readonly validee = computed(() => !!this.paire().imageId);
+  /** Vrai si le champ « Mot » ne s'enregistre pas : paire validée, ou validation de la page en cours. */
+  protected readonly verrouillee = computed(() => this.validee() || this.lectureSeule());
+  protected readonly tropLong = computed(() => !this.validee() && motTropLong(this.paire()));
+  protected readonly probleme = computed(
+    () =>
+      !this.validee() &&
+      (this.paire().motManquant ||
+        this.paire().albumRequis ||
+        this.tropLong() ||
+        this.refus() !== null),
+  );
+  protected readonly phraseRefus = computed(() => {
+    const raison = this.refus();
+    return raison === null || this.validee() ? null : phraseRaisonPaireBloquante(raison);
+  });
   /** Type de l'Image à créer, « inconnu » par défaut. */
   protected readonly typeImage = computed(() => this.paire().typeImage || 'inconnu');
   /** Nom de la carte : le Mot enregistré, ou « mot manquant ». */
@@ -380,8 +516,11 @@ export class CarteVerification {
   protected readonly idsProblemes = computed(
     () =>
       [
+        this.validee() ? `${this.idNom}-validee` : null,
+        this.phraseRefus() !== null ? `${this.idNom}-refus` : null,
         this.paire().motManquant ? `${this.idNom}-mot-manquant` : null,
         this.paire().albumRequis ? `${this.idNom}-album-requis` : null,
+        this.tropLong() ? `${this.idNom}-trop-long` : null,
       ]
         .filter((id) => id !== null)
         .join(' ') || null,
@@ -496,6 +635,9 @@ export class CarteVerification {
    * pendant une requête, la met en attente. La valeur en échec ne repart que par « Réessayer ».
    */
   protected enregistrer(): void {
+    if (this.verrouillee()) {
+      return;
+    }
     const valeur = this.saisie();
     if (valeur === this.valeurEnEchec) {
       return;
@@ -518,7 +660,7 @@ export class CarteVerification {
   }
 
   protected choisirSens(sens: ImportSensDetecteDto): void {
-    if (this.enCours() || this.estChoisi(sens)) {
+    if (this.enCours() || this.verrouillee() || this.estChoisi(sens)) {
       return;
     }
     void this.envoyerSens({ sensId: sens.id }, false).catch(() => undefined);
@@ -526,7 +668,7 @@ export class CarteVerification {
 
   /** « Écarter » : émis tout de suite, ou à la fin de la requête en cours (le clic n'est pas perdu). */
   protected demanderEcart(): void {
-    if (this.ecartIndisponible()) {
+    if (this.ecartIndisponible() || this.lectureSeule() || this.validee()) {
       return;
     }
     if (this.enCours()) {
@@ -543,6 +685,7 @@ export class CarteVerification {
     }
     this.correctionEnVol = valeur;
     this.enCours.set(true);
+    this.occupee.emit(true);
     this.erreur.set(null);
     this.valeurEnEchec = null;
     let motEnregistre = this.paire().motPropose;
@@ -569,6 +712,7 @@ export class CarteVerification {
       if (this.detruite) {
         return;
       }
+      this.signalerConflit(erreur);
       // Une correction plus récente attend : c'est elle qui compte.
       if (this.correctionEnAttente === null) {
         // La valeur saisie reste dans le champ.
@@ -598,6 +742,7 @@ export class CarteVerification {
       return;
     }
     this.enCours.set(true);
+    this.occupee.emit(true);
     this.erreur.set(null);
     let motEnregistre = this.paire().motPropose;
     try {
@@ -611,6 +756,9 @@ export class CarteVerification {
         this.modifiee.emit(paire);
       }
     } catch (erreur) {
+      if (!this.detruite) {
+        this.signalerConflit(erreur);
+      }
       if (rejeter) {
         throw erreur;
       }
@@ -627,6 +775,14 @@ export class CarteVerification {
     }
   }
 
+  /** Brouillon clos ou paire déjà validée ailleurs : la page est prévenue (le message reste sous la carte). */
+  private signalerConflit(erreur: unknown): void {
+    const code = codeErreur(erreur);
+    if (code === 'importation.brouillon_clos' || code === 'importation.paire_validee') {
+      this.conflit.emit(code);
+    }
+  }
+
   /** Fin d'une requête : la correction en attente part, sinon l'écart demandé est émis. */
   private terminer(motEnregistre: string): void {
     this.correctionEnVol = null;
@@ -637,6 +793,7 @@ export class CarteVerification {
       void this.corriger(attente);
       return;
     }
+    this.occupee.emit(false);
     if (this.ecartEnAttente) {
       this.ecartEnAttente = false;
       this.ecarter.emit();

@@ -1,5 +1,12 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { codeErreur, erreurPassagere, MESSAGE_RESEAU, messageErreur } from './message-erreur';
+import {
+  codeErreur,
+  erreurPassagere,
+  MESSAGE_RESEAU,
+  messageErreur,
+  phraseRaisonPaireBloquante,
+  raisonErreur,
+} from './message-erreur';
 
 const SERVICE_INDISPONIBLE = 'Le service ne répond pas comme prévu. Réessayez dans un instant.';
 
@@ -210,5 +217,49 @@ describe('erreurPassagere', () => {
     expect(erreurPassagere(reponse(404, 'ressource.introuvable'))).toBe(false);
     expect(erreurPassagere(reponse(400, 'preparation.sens_invalide'))).toBe(false);
     expect(erreurPassagere(new Error('x'))).toBe(false);
+  });
+});
+
+describe('Paire bloquante (story 5.4)', () => {
+  const bloquante = (raison: unknown, enTexte = false) => {
+    const corps = { code: 'importation.paire_bloquante', status: 409, raison };
+    return new HttpErrorResponse({ status: 409, error: enTexte ? JSON.stringify(corps) : corps });
+  };
+
+  it('codes de la validation traduits', () => {
+    expect(messageErreur(reponse(409, 'importation.paire_bloquante'))).toBe(
+      "Cette paire est à compléter avant d'être validée.",
+    );
+    expect(messageErreur(reponse(409, 'importation.paire_validee'))).toBe(
+      'Cette paire est déjà validée : elle ne se modifie plus.',
+    );
+    expect(messageErreur(reponse(409, 'importation.paire_modifiee'))).toBe(
+      'Cette paire a changé pendant sa validation. Réessayez.',
+    );
+  });
+
+  it('raison lue dans le corps, objet ou texte JSON ; une phrase par raison', () => {
+    expect(raisonErreur(bloquante('sens_a_choisir'))).toBe('sens_a_choisir');
+    expect(raisonErreur(bloquante('album_requis', true))).toBe('album_requis');
+    expect(raisonErreur(bloquante(3))).toBeNull();
+    expect(raisonErreur(new Error('x'))).toBeNull();
+    expect(phraseRaisonPaireBloquante('mot_manquant')).toBe(
+      'Mot manquant : saisissez le mot de la paire.',
+    );
+    expect(phraseRaisonPaireBloquante('mot_invalide')).toBe(
+      'Mot trop long : 100 caractères au plus.',
+    );
+    expect(phraseRaisonPaireBloquante('sens_a_choisir')).toBe(
+      'Sens à choisir : ce mot a plusieurs sens.',
+    );
+    expect(phraseRaisonPaireBloquante('album_requis')).toBe(
+      "Album d'origine requis : choisissez l'album de cette image.",
+    );
+    expect(phraseRaisonPaireBloquante('ecartee')).toBe(
+      'Cette paire est écartée : elle ne sera pas importée.',
+    );
+    expect(phraseRaisonPaireBloquante('inconnue')).toBe(
+      "Cette paire est à compléter avant d'être validée.",
+    );
   });
 });

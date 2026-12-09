@@ -222,3 +222,41 @@
   display: inline-flex;
   gap: var(--cm-espace-1);
 }
+
+// Carte portée au focus par « Voir la première » (story 5.4) : anneau de focus visible.
+.carte-verification:focus-visible {
+  outline: var(--cm-anneau-focus-epaisseur) solid var(--mat-sys-primary);
+  outline-offset: var(--cm-anneau-focus-decalage);
+}
+
+// Paire validée (story 5.4) : lecture seule, repère « Image créée » et signaux écrits en toutes lettres, avec une
+// icône ; la couleur ne fait que les souligner.
+.carte-verification--validee {
+  border-color: var(--mat-sys-outline);
+  background: var(--mat-sys-surface-container-low);
+}
+
+.carte-verification__signaux {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.carte-verification__creee,
+.carte-verification__signal {
+  display: flex;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  font: var(--cm-typo-label);
+}
+
+.carte-verification__creee {
+  color: var(--mat-sys-primary);
+}
+
+.carte-verification__signal {
+  color: var(--mat-sys-on-surface-variant);
+}
