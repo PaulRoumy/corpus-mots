@@ -1,5 +1,6 @@
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
@@ -8,9 +9,14 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { ImportBrouillonDto } from '../api/models/import-brouillon-dto';
 import { ImportFichierDto } from '../api/models/import-fichier-dto';
 import { ImportPaireDto } from '../api/models/import-paire-dto';
+import { AlbumDto } from '../api/models/album-dto';
+import { ThemeDto } from '../api/models/theme-dto';
 import { BandeauAnnuler } from '../commun/bandeau-annuler/bandeau-annuler';
+import { bandeauLotInterceptor } from '../commun/bandeau-annuler/bandeau-lot-interceptor';
 import { MESSAGES_PAR_CODE } from '../commun/erreurs/message-erreur';
 import { provideIcones } from '../commun/icones';
+import { DELAI_RECHERCHE_ALBUMS_MS } from '../preparations/recherche-albums';
+import { ALBUM_REQUIS } from './carte-verification';
 import { Importation, problemes } from './importation';
 
 const BROUILLON = '0190f0a0-0000-7000-8000-0000000b0001';
@@ -97,7 +103,7 @@ describe('Page d’Import', () => {
           ],
           withComponentInputBinding(),
         ),
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([bandeauLotInterceptor])),
         provideHttpClientTesting(),
         provideIcones(),
         { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
@@ -921,5 +927,1119 @@ describe('Page d’Import', () => {
       await stabiliser();
       expect(afficher).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe('Compléter en lot (story 5.3)', () => {
+    type Afficher = (
+      message: string,
+      annuler: () => unknown,
+      appelant?: unknown,
+      options?: { lot?: boolean },
+    ) => void;
+    let afficher: ReturnType<typeof vi.fn<Afficher>>;
+    let annonceur: ReturnType<typeof vi.fn<(message: string) => Promise<void>>>;
+    let paires: ImportPaireDto[];
+    let fichierLu: ImportFichierDto;
+
+    const URL_LOT = `/api/imports/${BROUILLON}/paires`;
+    const URL_ECART_LOT = `${URL_LOT}/ecart`;
+    const ALBUM: AlbumDto = {
+      id: '0190f0a0-0000-7000-8000-0000000a1b01',
+      titre: "C'est moi le plus fort",
+      auteur: 'Mario Ramos',
+      createurId: '0190f0a0-0000-7000-8000-0000000a1b99',
+      nombreModules: 1,
+    };
+    const MODULE = {
+      id: '0190f0a0-0000-7000-8000-0000000a1b02',
+      albumId: ALBUM.id,
+      nom: 'Partie 1',
+      ordre: 1,
+    };
+    const AUTOMNE: ThemeDto = { id: '0190f0a0-0000-7000-8000-0000000a1b03', nom: 'automne' };
+    const LOUP: ThemeDto = { id: '0190f0a0-0000-7000-8000-0000000a1b04', nom: 'loup' };
+    const MOTS = ['loup', 'lune', 'four', 'pomme', 'chat', 'lapin'];
+
+    beforeEach(() => {
+      afficher = vi.fn<Afficher>();
+      vi.spyOn(TestBed.inject(BandeauAnnuler), 'afficher').mockImplementation(afficher);
+      annonceur = vi.fn<(message: string) => Promise<void>>(() => Promise.resolve());
+      vi.spyOn(TestBed.inject(LiveAnnouncer), 'announce').mockImplementation(annonceur as never);
+    });
+
+    const attendreFrappe = () =>
+      new Promise((fin) => setTimeout(fin, DELAI_RECHERCHE_ALBUMS_MS + 50));
+    const motDe = (carte: Element) =>
+      carte.querySelector<HTMLInputElement>('input.carte-verification__mot')?.value;
+    const carteDe = (mot: string) =>
+      [...racine().querySelectorAll<HTMLElement>('app-carte-verification')].find(
+        (carte) => motDe(carte) === mot,
+      )!;
+    const caseDe = (mot: string) =>
+      carteDe(mot).querySelector<HTMLInputElement>('app-case-selection input[type="checkbox"]')!;
+    const selectionnees = () =>
+      [...racine().querySelectorAll('app-carte-verification')]
+        .filter((carte) => carte.querySelector('.carte-verification--selectionnee'))
+        .map((carte) => motDe(carte));
+    const nombreBarre = () => texte(racine().querySelector('.barre-actions-lot__nombre'));
+    const panneau = () => racine().querySelector<HTMLElement>('app-panneau-lot');
+    const boutonPanneau = (debut: string) =>
+      [...(panneau()?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((element) =>
+        texte(element)?.startsWith(debut),
+      );
+    const erreurPanneau = () => panneau()?.querySelector('.panneau-lot__erreur[role="alert"]');
+    const option = (debut: string) =>
+      [...document.querySelectorAll<HTMLElement>('.cdk-overlay-pane mat-option')].find((element) =>
+        texte(element)?.startsWith(debut),
+      )!;
+    const classementDe = (mot: string) =>
+      texte(carteDe(mot).querySelector('.carte-verification__classement')) ?? '';
+    const champMot = (mot: string) =>
+      carteDe(mot).querySelector<HTMLInputElement>('input.carte-verification__mot')!;
+    const boutonEcarterLot = () =>
+      racine().querySelector<HTMLButtonElement>('.verification__ecarter-lot');
+
+    async function ouvrirBrouillon(
+      mots = MOTS,
+      ajout: (fichier: ImportFichierDto) => void = () => undefined,
+    ) {
+      const lu = extrait('Imagier.docx', mots);
+      ajout(lu);
+      paires = lu.paires;
+      fichierLu = lu;
+      await ouvrir(`/importation?brouillon=${BROUILLON}`);
+      serveur
+        .expectOne({ method: 'GET', url: URL_LECTURE })
+        .flush({ id: BROUILLON, etat: 'en_cours', fichiers: [lu] } satisfies ImportBrouillonDto);
+      await stabiliser();
+    }
+
+    async function cocher(mot: string, plage = false) {
+      caseDe(mot).dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: plage }),
+      );
+      await stabiliser();
+    }
+
+    async function cliquer(element: HTMLElement | null | undefined) {
+      element!.click();
+      await stabiliser();
+    }
+
+    async function echap(cible: Element) {
+      cible.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+      await stabiliser();
+    }
+
+    async function corrigerMot(mot: string, valeur: string) {
+      const champ = champMot(mot);
+      champ.focus();
+      champ.value = valeur;
+      champ.dispatchEvent(new Event('input'));
+      champ.dispatchEvent(new Event('blur'));
+      await stabiliser();
+    }
+
+    /** Paire `index` renvoyée par le back avec `modification`. */
+    const renvoyee = (index: number, modification: Partial<ImportPaireDto>): ImportPaireDto => ({
+      ...paires[index],
+      ...modification,
+    });
+
+    async function choisirDansListe(selecteur: string, libelle: string) {
+      panneau()!.querySelector<HTMLElement>(`${selecteur} .mat-mdc-select-trigger`)!.click();
+      await stabiliser();
+      option(libelle).click();
+      await stabiliser();
+    }
+
+    async function chercherAlbum(saisie: string, albums: AlbumDto[]) {
+      const champ = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__album')!;
+      champ.focus();
+      champ.value = saisie;
+      champ.dispatchEvent(new Event('input'));
+      await attendreFrappe();
+      await stabiliser();
+      serveur
+        .expectOne((r) => r.url === '/api/albums' && r.params.get('recherche') === saisie)
+        .flush({ elements: albums, total: albums.length });
+      await stabiliser();
+    }
+
+    async function choisirAlbum(modules: (typeof MODULE)[]) {
+      await chercherAlbum('moi', [ALBUM]);
+      option("C'est moi le plus fort").click();
+      await stabiliser();
+      serveur.expectOne(`/api/albums/${ALBUM.id}/modules`).flush(modules);
+      await stabiliser();
+    }
+
+    /** Sélectionne les quatre premières paires, ouvre « Album et module », choisit l'Album et le Module. */
+    async function choisirAlbumEtModule() {
+      await cocher('loup');
+      await cocher('pomme', true);
+      await cliquer(bouton('Album et module'));
+      await choisirAlbum([MODULE]);
+      await choisirDansListe('.panneau-lot__module', 'Partie 1');
+    }
+
+    async function ouvrirThemes(themes: ThemeDto[] = [AUTOMNE, LOUP]) {
+      await cliquer(bouton('Thèmes'));
+      serveur.expectOne({ method: 'GET', url: '/api/themes' }).flush(themes);
+      await stabiliser();
+    }
+
+    async function taperTheme(saisie: string) {
+      const champ = panneau()!.querySelector<HTMLInputElement>('input.champ-themes__saisie')!;
+      champ.focus();
+      champ.value = saisie;
+      champ.dispatchEvent(new Event('input'));
+      await stabiliser();
+    }
+
+    /** Relecture du brouillon après un rétablissement en lot : les paires du fichier, `remplacees` comprises. */
+    async function relireApresRetablissement(...remplacees: ImportPaireDto[]) {
+      const parId = new Map(remplacees.map((paire) => [paire.id, paire]));
+      serveur.expectOne({ method: 'GET', url: URL_LECTURE }).flush({
+        id: BROUILLON,
+        etat: 'en_cours',
+        fichiers: [
+          { ...fichierLu, paires: fichierLu.paires.map((paire) => parId.get(paire.id) ?? paire) },
+        ],
+      } satisfies ImportBrouillonDto);
+      await stabiliser();
+    }
+
+    const titreVerification = () => racine().querySelector('h2.verification__titre');
+    const hotes = () => [...racine().querySelectorAll('app-carte-verification')];
+
+    async function saisirSource(valeur: string) {
+      const champ = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__source')!;
+      champ.value = valeur;
+      champ.dispatchEvent(new Event('input'));
+      await stabiliser();
+    }
+
+    async function cocherPuce(section: string) {
+      panneau()!
+        .querySelector<HTMLElement>(
+          `.panneau-lot__section--${section} .mdc-evolution-chip__action--primary`,
+        )!
+        .click();
+      await stabiliser();
+    }
+
+    it('Plage : case de la carte 2, Maj+clic sur la carte 5, « 4 paires sélectionnées »', async () => {
+      await ouvrirBrouillon();
+      expect(racine().querySelector('.barre-actions-lot')).toBeNull();
+      expect(caseDe('lune').getAttribute('aria-label')).toBe('Sélectionner la paire « lune »');
+
+      await cocher('lune');
+      await cocher('chat', true);
+
+      expect(selectionnees()).toEqual(['lune', 'four', 'pomme', 'chat']);
+      expect(nombreBarre()).toBe('4 paires sélectionnées');
+      expect(caseDe('four').checked).toBe(true);
+      expect(caseDe('loup').checked).toBe(false);
+      expect(
+        hotes().every((hote) => hote.classList.contains('carte-verification--selection-active')),
+      ).toBe(true);
+    });
+
+    it('Tout sélectionner, puis Échap : toutes les paires non écartées, puis aucune', async () => {
+      await ouvrirBrouillon(MOTS, (lu) => {
+        lu.paires[5] = { ...lu.paires[5], ecartee: true };
+      });
+      await cocher('loup');
+      await cliquer(bouton('Tout sélectionner'));
+      expect(selectionnees()).toEqual(MOTS.slice(0, 5));
+      expect(nombreBarre()).toBe('5 paires sélectionnées');
+
+      await echap(caseDe('loup'));
+      expect(selectionnees()).toEqual([]);
+      expect(racine().querySelector('.barre-actions-lot')).toBeNull();
+      expect(
+        hotes().some((hote) => hote.classList.contains('carte-verification--selection-active')),
+      ).toBe(false);
+    });
+
+    it('Clavier : actions nommées, le panneau reçoit le focus, Échap le replie (focus rendu), puis désélectionne', async () => {
+      await ouvrirBrouillon();
+      await cocher('loup');
+      const noms = [
+        ...racine().querySelectorAll<HTMLButtonElement>('.barre-actions-lot button'),
+      ].map((element) => texte(element));
+      expect(noms).toEqual([
+        'Tout sélectionner',
+        'Désélectionner',
+        'Album et module',
+        'Thèmes',
+        'Sections',
+        "Type d'image",
+        'Source',
+        'Licence',
+        'Écarter',
+      ]);
+
+      const source = bouton('Source')!;
+      await cliquer(source);
+      expect(source.getAttribute('aria-expanded')).toBe('true');
+      expect(source.getAttribute('aria-controls')).toBe(panneau()!.id);
+      const champ = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__source')!;
+      expect(document.activeElement).toBe(champ);
+      expect(texte(boutonPanneau('Retirer la source'))).toBe('Retirer la source de 1 paire');
+
+      // Un autre bouton remplace le panneau : un seul à la fois.
+      await cliquer(bouton('Licence'));
+      expect(racine().querySelectorAll('app-panneau-lot').length).toBe(1);
+      expect(texte(panneau()!.querySelector('h3'))).toBe('Licence');
+      await cliquer(bouton('Source'));
+
+      await echap(panneau()!.querySelector('input.panneau-lot__source')!);
+      expect(panneau()).toBeNull();
+      expect(document.activeElement).toBe(bouton('Source'));
+      expect(selectionnees()).toEqual(['loup']);
+
+      await echap(bouton('Source')!);
+      expect(selectionnees()).toEqual([]);
+      expect(document.activeElement).toBe(titreVerification());
+    });
+
+    it('Album et Module appliqués à 4 paires : un PATCH, cartes à jour, annonce, sélection gardée', async () => {
+      await ouvrirBrouillon();
+      await choisirAlbumEtModule();
+
+      await cliquer(boutonPanneau('Appliquer à 4 paires'));
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(lot.request.body).toEqual({
+        albumId: ALBUM.id,
+        moduleId: MODULE.id,
+        paireIds: paires.slice(0, 4).map((paire) => paire.id),
+      });
+      lot.flush(
+        [0, 1, 2, 3].map((index) =>
+          renvoyee(index, {
+            album: { id: ALBUM.id, titre: ALBUM.titre },
+            module: { id: MODULE.id, nom: MODULE.nom },
+          }),
+        ),
+      );
+      await stabiliser();
+
+      expect(classementDe('four')).toBe("Album : C'est moi le plus fort · , module : Partie 1");
+      expect(classementDe('chat')).toBe('');
+      expect(annonce()).toBe('Album et module appliqués à 4 paires.');
+      expect(panneau()).toBeNull();
+      expect(selectionnees()).toEqual(['loup', 'lune', 'four', 'pomme']);
+      expect(document.activeElement).toBe(bouton('Album et module'));
+    });
+
+    it('Album requis : type « image d’album » sans Album, cartes « Album d’origine requis » ; Album appliqué ensuite, cartes normales', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cocher('lune', true);
+      await cliquer(bouton("Type d'image"));
+      await choisirDansListe('.panneau-lot__type', "image d'album");
+      await cliquer(boutonPanneau('Appliquer'));
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(lot.request.body).toEqual({
+        typeImage: 'image_album',
+        paireIds: paires.map((paire) => paire.id),
+      });
+      lot.flush(
+        [0, 1].map((index) => renvoyee(index, { typeImage: 'image_album', albumRequis: true })),
+      );
+      await stabiliser();
+
+      expect(texte(carteDe('loup').querySelector('.carte-verification__album-requis'))).toBe(
+        ALBUM_REQUIS,
+      );
+      expect(carteDe('lune').querySelector('.carte-verification--probleme')).not.toBeNull();
+      expect(annonce()).toBe(
+        "Type d'image appliqué à 2 paires. 2 paires demandent leur album d'origine.",
+      );
+
+      await cliquer(bouton('Album et module'));
+      await choisirAlbum([]);
+      await cliquer(boutonPanneau('Appliquer'));
+      const album = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(album.request.body).toEqual({
+        albumId: ALBUM.id,
+        paireIds: paires.map((paire) => paire.id),
+      });
+      album.flush(
+        [0, 1].map((index) =>
+          renvoyee(index, {
+            typeImage: 'image_album',
+            albumRequis: false,
+            album: { id: ALBUM.id, titre: ALBUM.titre },
+          }),
+        ),
+      );
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification--probleme')).toBeNull();
+      expect(annonce()).toBe('Album appliqué à 2 paires.');
+    });
+
+    it('Thème ajouté puis retiré : themeIds, puis retirerThemeIds ; les autres Thèmes des cartes restent', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cocher('lune', true);
+      await ouvrirThemes();
+      expect(document.activeElement).toBe(panneau()!.querySelector('input.champ-themes__saisie'));
+      await taperTheme('aut');
+      option('automne').click();
+      await stabiliser();
+      await cliquer(boutonPanneau('Ajouter à 2 paires'));
+      const ajout = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(ajout.request.body).toEqual({
+        themeIds: [AUTOMNE.id],
+        paireIds: paires.map((paire) => paire.id),
+      });
+      ajout.flush([renvoyee(0, { themes: [AUTOMNE, LOUP] }), renvoyee(1, { themes: [AUTOMNE] })]);
+      await stabiliser();
+      expect(annonce()).toBe('Thème ajouté à 2 paires.');
+      expect(classementDe('loup')).toBe('Thèmes : automne, loup');
+
+      await ouvrirThemes();
+      await taperTheme('lo');
+      option('loup').click();
+      await stabiliser();
+      await cliquer(boutonPanneau('Retirer de 2 paires'));
+      const retrait = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(retrait.request.body).toEqual({
+        retirerThemeIds: [LOUP.id],
+        paireIds: paires.map((paire) => paire.id),
+      });
+      retrait.flush([renvoyee(0, { themes: [AUTOMNE] }), renvoyee(1, { themes: [AUTOMNE] })]);
+      await stabiliser();
+      expect(classementDe('loup')).toBe('Thèmes : automne');
+      expect(classementDe('lune')).toBe('Thèmes : automne');
+      expect(annonce()).toBe('Thème retiré de 2 paires.');
+    });
+
+    it('Thème créé dans le Champ à étiquettes : creerTheme, puis Thème proposé à « Ajouter »', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await ouvrirThemes();
+      await taperTheme('neige');
+      option('Créer le thème « neige »').click();
+      await stabiliser();
+      const NEIGE: ThemeDto = { id: '0190f0a0-0000-7000-8000-0000000a1b05', nom: 'neige' };
+      const creation = serveur.expectOne({ method: 'POST', url: '/api/themes' });
+      expect(creation.request.body).toEqual({ nom: 'neige' });
+      creation.flush(NEIGE);
+      await stabiliser();
+
+      await cliquer(boutonPanneau('Ajouter à 1 paire'));
+      const ajout = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(ajout.request.body).toEqual({ themeIds: [NEIGE.id], paireIds: [paires[0].id] });
+      ajout.flush([renvoyee(0, { themes: [NEIGE] })]);
+      await stabiliser();
+      expect(classementDe('loup')).toBe('Thèmes : neige');
+    });
+
+    it('Album créé dans le panneau : titre proche signalé, puis creerAlbum, Album choisi sans quitter l’Import', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Album et module'));
+      await chercherAlbum('Le petit loup', []);
+      expect(option('Aucun album trouvé')).toBeDefined();
+      option("Créer l'album « Le petit loup »").click();
+      await stabiliser();
+
+      const titre = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__titre-album')!;
+      expect(titre.value).toBe('Le petit loup');
+      expect(document.activeElement).toBe(titre);
+      const PROCHE: AlbumDto = {
+        ...ALBUM,
+        id: '0190f0a0-0000-7000-8000-0000000a1b06',
+        titre: 'Petit loup',
+      };
+      serveur
+        .expectOne(
+          (r) =>
+            r.url === '/api/albums/titres-proches' && r.params.get('titre') === 'Le petit loup',
+        )
+        .flush([PROCHE]);
+      await stabiliser();
+      expect(texte(panneau()!.querySelector('.panneau-lot__proches'))).toContain('Petit loup');
+      expect(boutonPanneau('Choisir cet album')).toBeDefined();
+
+      const auteur = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__auteur-album')!;
+      auteur.value = 'Mario Ramos';
+      auteur.dispatchEvent(new Event('input'));
+      await stabiliser();
+      await cliquer(panneau()!.querySelector<HTMLButtonElement>('.panneau-lot__creer-album'));
+      const creation = serveur.expectOne({ method: 'POST', url: '/api/albums' });
+      expect(creation.request.body).toEqual({ titre: 'Le petit loup', auteur: 'Mario Ramos' });
+      const CREE: AlbumDto = {
+        ...ALBUM,
+        id: '0190f0a0-0000-7000-8000-0000000a1b07',
+        titre: 'Le petit loup',
+        nombreModules: 0,
+      };
+      creation.flush(CREE, { status: 201, statusText: 'Created' });
+      await stabiliser();
+      serveur.expectOne(`/api/albums/${CREE.id}/modules`).flush([]);
+      await stabiliser();
+
+      expect(panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__album')!.value).toBe(
+        'Le petit loup',
+      );
+      await cliquer(boutonPanneau('Appliquer à 1 paire'));
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(lot.request.body).toEqual({ albumId: CREE.id, paireIds: [paires[0].id] });
+      lot.flush([renvoyee(0, { album: { id: CREE.id, titre: CREE.titre } })]);
+      await stabiliser();
+      expect(classementDe('loup')).toBe('Album : Le petit loup');
+    });
+
+    it('Album au titre proche : « Choisir cet album » le choisit à la place d’une création', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Album et module'));
+      await chercherAlbum('plus fort', []);
+      option("Créer l'album « plus fort »").click();
+      await stabiliser();
+      serveur.expectOne((r) => r.url === '/api/albums/titres-proches').flush([ALBUM]);
+      await stabiliser();
+      await cliquer(boutonPanneau('Choisir cet album'));
+      serveur.expectOne(`/api/albums/${ALBUM.id}/modules`).flush([MODULE]);
+      await stabiliser();
+      serveur.expectNone({ method: 'POST', url: '/api/albums' });
+      expect(panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__album')!.value).toBe(
+        ALBUM.titre,
+      );
+      expect(boutonPanneau('Appliquer')!.disabled).toBe(false);
+    });
+
+    it('Sections, type, source, licence : chacun un PATCH qui ne contient que ce champ', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      const attendus: [() => Promise<void>, string, object, string][] = [
+        [
+          async () => {
+            await cliquer(bouton('Sections'));
+            await cocherPuce('ms');
+          },
+          'Ajouter',
+          { sections: ['ms'] },
+          'Section ajoutée à 1 paire.',
+        ],
+        [
+          async () => {
+            await cliquer(bouton('Sections'));
+            await cocherPuce('gs');
+          },
+          'Retirer',
+          { retirerSections: ['gs'] },
+          'Section retirée de 1 paire.',
+        ],
+        [
+          async () => {
+            await cliquer(bouton("Type d'image"));
+            await choisirDansListe('.panneau-lot__type', 'image libre');
+          },
+          'Appliquer',
+          { typeImage: 'image_libre' },
+          "Type d'image appliqué à 1 paire.",
+        ],
+        [
+          async () => {
+            await cliquer(bouton('Source'));
+            await saisirSource('  Imagier de la classe ');
+          },
+          'Appliquer',
+          { source: 'Imagier de la classe' },
+          'Source appliquée à 1 paire.',
+        ],
+        [
+          async () => {
+            await cliquer(bouton('Source'));
+          },
+          'Retirer la source',
+          { source: '' },
+          'Source retirée de 1 paire.',
+        ],
+        [
+          async () => {
+            await cliquer(bouton('Licence'));
+            await choisirDansListe('.panneau-lot__licence', 'domaine public');
+          },
+          'Appliquer',
+          { licence: 'cc0_domaine_public' },
+          'Licence appliquée à 1 paire.',
+        ],
+      ];
+      for (const [preparer, envoi, corps, message] of attendus) {
+        await preparer();
+        await cliquer(boutonPanneau(envoi));
+        const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+        expect(lot.request.body).toEqual({ ...corps, paireIds: [paires[0].id] });
+        lot.flush([renvoyee(0, {})]);
+        await stabiliser();
+        expect(annonce()).toBe(message);
+        expect(panneau()).toBeNull();
+      }
+    });
+
+    it('Retirer l’album et le module : retirerAlbum, retirerModule ; lignes de classement sans Album', async () => {
+      await ouvrirBrouillon(['loup'], (lu) => {
+        lu.paires[0] = {
+          ...lu.paires[0],
+          album: { id: ALBUM.id, titre: ALBUM.titre },
+          module: { id: MODULE.id, nom: MODULE.nom },
+        };
+      });
+      expect(classementDe('loup')).toBe("Album : C'est moi le plus fort · , module : Partie 1");
+
+      await cocher('loup');
+      await cliquer(bouton('Album et module'));
+      await cliquer(boutonPanneau("Retirer l'album"));
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(lot.request.body).toEqual({ retirerAlbum: true, paireIds: [paires[0].id] });
+      lot.flush([renvoyee(0, { album: null })]);
+      await stabiliser();
+      expect(classementDe('loup')).toBe('Module : Partie 1');
+      expect(annonce()).toBe('Album retiré de 1 paire.');
+
+      await cliquer(bouton('Album et module'));
+      await cliquer(boutonPanneau('Retirer le module'));
+      const module = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(module.request.body).toEqual({ retirerModule: true, paireIds: [paires[0].id] });
+      module.flush([renvoyee(0, { album: null, module: null })]);
+      await stabiliser();
+      expect(carteDe('loup').querySelector('.carte-verification__classement')).toBeNull();
+      expect(annonce()).toBe('Module retiré de 1 paire.');
+    });
+
+    it('Refus (400 album_introuvable, 409 brouillon_clos) : message traduit dans le panneau, sans « Réessayer », aucune carte modifiée', async () => {
+      await ouvrirBrouillon();
+      await choisirAlbumEtModule();
+      for (const [statut, code] of [
+        [400, 'importation.album_introuvable'],
+        [409, 'importation.brouillon_clos'],
+      ] as const) {
+        await cliquer(boutonPanneau('Appliquer à 4 paires'));
+        serveur
+          .expectOne({ method: 'PATCH', url: URL_LOT })
+          .flush({ code }, { status: statut, statusText: 'Refus' });
+        await stabiliser();
+
+        expect(texte(erreurPanneau())).toBe(MESSAGES_PAR_CODE[code]);
+        expect(boutonPanneau('Réessayer')).toBeUndefined();
+        expect(classementDe('loup')).toBe('');
+        expect(selectionnees()).toEqual(['loup', 'lune', 'four', 'pomme']);
+      }
+      for (const code of [
+        'importation.source_invalide',
+        'importation.module_introuvable',
+        'importation.theme_introuvable',
+      ]) {
+        expect(MESSAGES_PAR_CODE[code]).toBeDefined();
+      }
+    });
+
+    it('Échec puis Réessayer : la même requête une fois ; une valeur ou une sélection changée remplace la tentative', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cliquer(bouton('Source'));
+      await saisirSource('Imagier');
+      await cliquer(boutonPanneau('Appliquer'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(texte(erreurPanneau())).toContain(MESSAGES_PAR_CODE['erreur.interne']);
+
+      await cliquer(boutonPanneau('Réessayer'));
+      const reessai = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(reessai.request.body).toEqual({ source: 'Imagier', paireIds: [paires[0].id] });
+      reessai.flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(boutonPanneau('Réessayer')).toBeDefined();
+
+      await saisirSource('Imagier 2');
+      expect(erreurPanneau()).toBeNull();
+      serveur.expectNone({ method: 'PATCH', url: URL_LOT });
+
+      // Nouvel échec, puis la sélection change : la tentative disparaît, le panneau suit la sélection courante.
+      await cliquer(boutonPanneau('Appliquer'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(boutonPanneau('Réessayer')).toBeDefined();
+      await cocher('lune');
+      expect(erreurPanneau()).toBeNull();
+      expect(boutonPanneau('Réessayer')).toBeUndefined();
+      expect(texte(boutonPanneau('Appliquer'))).toBe('Appliquer à 2 paires');
+      serveur.expectNone({ method: 'PATCH', url: URL_LOT });
+    });
+
+    it('Écarter en lot puis Annuler : un PUT, cartes retirées, Bandeau sans minuterie, puis cartes revenues à leur place', async () => {
+      await ouvrirBrouillon();
+      await cocher('lune');
+      await cocher('pomme', true);
+      boutonEcarterLot()!.focus();
+      await cliquer(boutonEcarterLot());
+      const ecart = serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT });
+      expect(document.querySelector('mat-dialog-container')).toBeNull();
+      expect(ecart.request.body).toEqual({
+        paireIds: [paires[1].id, paires[2].id, paires[3].id],
+        ecartee: true,
+      });
+      ecart.flush(null);
+      await stabiliser();
+
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'chat', 'lapin']);
+      expect(selectionnees()).toEqual([]);
+      expect(racine().querySelector('.barre-actions-lot')).toBeNull();
+      expect(afficher).toHaveBeenCalledTimes(1);
+      expect(afficher.mock.lastCall![0]).toBe('3 paires écartées.');
+      expect(afficher.mock.lastCall![3]).toEqual({ lot: true });
+      expect(annonceur).not.toHaveBeenCalledWith('Aucune paire sélectionnée.', 'polite');
+      expect(document.activeElement).toBe(
+        carteDe('chat').querySelector('.carte-verification__ecarter'),
+      );
+
+      (document.activeElement as HTMLElement).blur();
+      afficher.mock.lastCall![1]();
+      await stabiliser();
+      const retablissement = serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT });
+      expect(retablissement.request.body).toEqual({
+        paireIds: [paires[1].id, paires[2].id, paires[3].id],
+        ecartee: false,
+      });
+      retablissement.flush(null);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(MOTS);
+      expect(annonce()).toBe('3 paires rétablies.');
+      await relireApresRetablissement();
+      expect(cartes().map((carte) => carte.mot)).toEqual(MOTS);
+    });
+
+    it('Bandeau en lot fermé par un autre geste : une correction de Mot le ferme sans annuler', async () => {
+      const fermerLot = vi.spyOn(TestBed.inject(BandeauAnnuler), 'fermerLot');
+      await ouvrirBrouillon();
+      await cocher('loup');
+      await cliquer(boutonEcarterLot());
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      fermerLot.mockClear();
+
+      await corrigerMot('lune', 'lunes');
+      expect(fermerLot).toHaveBeenCalledTimes(1);
+      serveur
+        .expectOne({ method: 'PATCH', url: `${URL_LOT}/${paires[1].id}` })
+        .flush(renvoyee(1, { motPropose: 'lunes' }));
+      await stabiliser();
+      serveur.expectNone({ method: 'PUT', url: URL_ECART_LOT });
+      expect(cartes().map((carte) => carte.mot)).toEqual([
+        'lunes',
+        'four',
+        'pomme',
+        'chat',
+        'lapin',
+      ]);
+    });
+
+    it('Échec du rétablissement en lot : Bandeau d’erreur avec « Réessayer », cartes revenues seulement après succès', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cocher('lune', true);
+      await cliquer(boutonEcarterLot());
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      expect(cartes()).toEqual([]);
+
+      afficher.mock.lastCall![1]();
+      await stabiliser();
+      serveur
+        .expectOne({ method: 'PUT', url: URL_ECART_LOT })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['erreur.interne']);
+      expect(cartes()).toEqual([]);
+
+      await cliquer(bouton('Réessayer'));
+      const reessai = serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT });
+      expect(reessai.request.body).toEqual({
+        paireIds: [paires[0].id, paires[1].id],
+        ecartee: false,
+      });
+      reessai.flush(null);
+      await stabiliser();
+      expect(bandeau()).toBeNull();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+      await relireApresRetablissement();
+    });
+
+    it('Échec de l’écart en lot : cartes et sélection gardées, Bandeau d’erreur sans « Réessayer » pour un refus', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cliquer(boutonEcarterLot());
+      serveur
+        .expectOne({ method: 'PUT', url: URL_ECART_LOT })
+        .flush({ code: 'importation.brouillon_clos' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+      expect(selectionnees()).toEqual(['loup']);
+      expect(texte(bandeau())).toContain(MESSAGES_PAR_CODE['importation.brouillon_clos']);
+      expect(bouton('Réessayer')).toBeUndefined();
+      expect(afficher).not.toHaveBeenCalled();
+    });
+
+    it('Sélection et changement de paires : écartée seule, elle sort de la sélection ; corrigée, elle reste', async () => {
+      await ouvrirBrouillon(['loup', 'lune', 'four']);
+      await cocher('loup');
+      await cocher('lune');
+      await cliquer(bouton('Écarter la paire « loup »'));
+      serveur.expectOne({ method: 'PUT', url: `${URL_LOT}/${paires[0].id}/ecart` }).flush(null);
+      await stabiliser();
+      expect(selectionnees()).toEqual(['lune']);
+      expect(nombreBarre()).toBe('1 paire sélectionnée');
+
+      await corrigerMot('lune', 'lunes');
+      serveur
+        .expectOne({ method: 'PATCH', url: `${URL_LOT}/${paires[1].id}` })
+        .flush(renvoyee(1, { motPropose: 'lunes' }));
+      await stabiliser();
+      expect(selectionnees()).toEqual(['lunes']);
+    });
+
+    it('Page quittée pendant un PATCH de lot : ni carte ni annonce ne changent après la réponse', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Source'));
+      await saisirSource('Imagier');
+      await cliquer(boutonPanneau('Appliquer'));
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      const page = harnais.routeDebugElement!.componentInstance as unknown as {
+        annonce: () => string;
+        paires: () => readonly { paire: ImportPaireDto }[];
+      };
+      const annonceAvant = page.annonce();
+      const pairesAvant = page.paires();
+
+      await harnais.navigateByUrl('/ailleurs');
+      await stabiliser();
+      lot.flush([renvoyee(0, { source: 'Imagier' })]);
+      await stabiliser();
+      expect(texte(harnais.routeNativeElement)).toBe('Ailleurs');
+      expect(page.annonce()).toBe(annonceAvant);
+      expect(page.paires()).toBe(pairesAvant);
+      expect(afficher).not.toHaveBeenCalled();
+    });
+
+    it('Geste concurrent : double clic sur « Appliquer » ou « Écarter », une seule requête ; sélection figée pendant le lot', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cliquer(bouton('Source'));
+      boutonPanneau('Retirer la source')!.click();
+      boutonPanneau('Retirer la source')!.click();
+      await stabiliser();
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      await cocher('lune');
+      expect(selectionnees()).toEqual(['loup']);
+      expect(caseDe('lune').getAttribute('aria-disabled')).toBe('true');
+      // Pendant le lot, l'écart d'une carte ne part pas.
+      const ecarterLoup = bouton('Écarter la paire « loup »')!;
+      expect(ecarterLoup.getAttribute('aria-disabled')).toBe('true');
+      await cliquer(ecarterLoup);
+      serveur.expectNone({ method: 'PUT', url: `${URL_LOT}/${paires[0].id}/ecart` });
+      lot.flush([renvoyee(0, {})]);
+      await stabiliser();
+
+      boutonEcarterLot()!.click();
+      boutonEcarterLot()!.click();
+      await stabiliser();
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      expect(afficher).toHaveBeenCalledTimes(1);
+    });
+
+    it('D’une action à l’autre : panneau neuf, Thèmes chargés, focus dans le panneau, aucune erreur héritée', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Source'));
+      await saisirSource('Imagier');
+      await cliquer(boutonPanneau('Appliquer'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(erreurPanneau()).not.toBeNull();
+
+      await cliquer(bouton('Thèmes'));
+      serveur.expectOne({ method: 'GET', url: '/api/themes' }).flush([AUTOMNE, LOUP]);
+      await stabiliser();
+      expect(erreurPanneau()).toBeNull();
+      expect(boutonPanneau('Réessayer')).toBeUndefined();
+      expect(panneau()!.querySelector('app-champ-themes')).not.toBeNull();
+      expect(document.activeElement).toBe(panneau()!.querySelector('input.champ-themes__saisie'));
+    });
+
+    it('Panneau ouvert, « Désélectionner », nouvelle case cochée : aucun panneau, aria-expanded à faux partout', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cliquer(bouton('Licence'));
+      expect(panneau()).not.toBeNull();
+      await cliquer(bouton('Désélectionner'));
+      expect(document.activeElement).toBe(titreVerification());
+      await cocher('lune');
+      expect(panneau()).toBeNull();
+      const actions = [...racine().querySelectorAll<HTMLButtonElement>('.verification__action')];
+      expect(actions.length).toBe(6);
+      expect(actions.every((action) => action.getAttribute('aria-expanded') === 'false')).toBe(
+        true,
+      );
+    });
+
+    it('Annonce : compte les paires renvoyées par le back', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cocher('lune', true);
+      await cliquer(bouton('Licence'));
+      await choisirDansListe('.panneau-lot__licence', 'domaine public');
+      await cliquer(boutonPanneau('Appliquer à 2 paires'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush([renvoyee(0, { licence: 'cc0_domaine_public' })]);
+      await stabiliser();
+      expect(annonce()).toBe('Licence appliquée à 1 paire.');
+    });
+
+    it('Source vide : « Retirer la source de N paires », Entrée ne retire rien', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Source'));
+      const champ = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__source')!;
+      expect(champ.value).toBe('');
+      expect(boutonPanneau('Retirer la source de 1 paire')).toBeDefined();
+      champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await stabiliser();
+      serveur.expectNone({ method: 'PATCH', url: URL_LOT });
+
+      await saisirSource('  ');
+      champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await stabiliser();
+      serveur.expectNone({ method: 'PATCH', url: URL_LOT });
+
+      await saisirSource('Imagier');
+      expect(boutonPanneau('Appliquer à 1 paire')).toBeDefined();
+      champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await stabiliser();
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      expect(lot.request.body).toEqual({ source: 'Imagier', paireIds: [paires[0].id] });
+      lot.flush([renvoyee(0, { source: 'Imagier' })]);
+      await stabiliser();
+    });
+
+    it('Album : « Appliquer » attend les Modules ; en échec (500) il redevient actif, Bandeau et « Réessayer » relit', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Album et module'));
+      await chercherAlbum('moi', [ALBUM]);
+      option("C'est moi le plus fort").click();
+      await stabiliser();
+      const lecture = serveur.expectOne(`/api/albums/${ALBUM.id}/modules`);
+      const appliquer = boutonPanneau('Appliquer')!;
+      expect(appliquer.getAttribute('aria-disabled')).toBe('true');
+      await cliquer(appliquer);
+      serveur.expectNone({ method: 'PATCH', url: URL_LOT });
+
+      lecture.flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      const bandeauModules = panneau()!.querySelector('.panneau-lot__erreur-modules');
+      expect(texte(bandeauModules)).toContain(MESSAGES_PAR_CODE['erreur.interne']);
+      expect(boutonPanneau('Appliquer')!.getAttribute('aria-disabled')).not.toBe('true');
+
+      await cliquer(
+        [...bandeauModules!.querySelectorAll<HTMLButtonElement>('button')].find(
+          (element) => texte(element) === 'Réessayer',
+        ),
+      );
+      serveur.expectOne(`/api/albums/${ALBUM.id}/modules`).flush([MODULE]);
+      await stabiliser();
+      expect(panneau()!.querySelector('.panneau-lot__erreur-modules')).toBeNull();
+      expect(panneau()!.querySelector('.panneau-lot__module')).not.toBeNull();
+    });
+
+    it('Création d’Album en doublon (409 album.deja_existant) : message, titres proches relus, « Réessayer » sans nouveau POST', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(bouton('Album et module'));
+      await chercherAlbum('plus fort', []);
+      option("Créer l'album « plus fort »").click();
+      await stabiliser();
+      serveur.expectOne((r) => r.url === '/api/albums/titres-proches').flush([]);
+      await stabiliser();
+      const auteur = panneau()!.querySelector<HTMLInputElement>('input.panneau-lot__auteur-album')!;
+      auteur.value = 'Mario Ramos';
+      auteur.dispatchEvent(new Event('input'));
+      await stabiliser();
+
+      await cliquer(panneau()!.querySelector<HTMLButtonElement>('.panneau-lot__creer-album'));
+      serveur
+        .expectOne({ method: 'POST', url: '/api/albums' })
+        .flush({ code: 'album.deja_existant' }, { status: 409, statusText: 'Conflict' });
+      await stabiliser();
+      const bandeauAlbum = panneau()!.querySelector('.panneau-lot__erreur-album');
+      expect(texte(bandeauAlbum)).toContain(MESSAGES_PAR_CODE['album.deja_existant']);
+      serveur
+        .expectOne(
+          (r) => r.url === '/api/albums/titres-proches' && r.params.get('titre') === 'plus fort',
+        )
+        .flush([ALBUM]);
+      await stabiliser();
+      expect(boutonPanneau('Choisir cet album')).toBeDefined();
+
+      await cliquer(
+        [...bandeauAlbum!.querySelectorAll<HTMLButtonElement>('button')].find(
+          (element) => texte(element) === 'Réessayer',
+        ),
+      );
+      serveur.expectNone({ method: 'POST', url: '/api/albums' });
+      expect(panneau()!.querySelector('.panneau-lot__erreur-album')).toBeNull();
+    });
+
+    it('Échec de l’écart en lot puis sélection changée : « Réessayer » renvoie les mêmes paires ; un lot réussi efface le Bandeau', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cliquer(boutonEcarterLot());
+      serveur
+        .expectOne({ method: 'PUT', url: URL_ECART_LOT })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      await cocher('lune');
+      expect(selectionnees()).toEqual(['loup', 'lune']);
+
+      await cliquer(bouton('Réessayer'));
+      const reessai = serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT });
+      expect(reessai.request.body).toEqual({ paireIds: [paires[0].id], ecartee: true });
+      reessai.flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(bandeau()).not.toBeNull();
+
+      await cliquer(bouton('Licence'));
+      await choisirDansListe('.panneau-lot__licence', 'domaine public');
+      await cliquer(boutonPanneau('Appliquer'));
+      serveur
+        .expectOne({ method: 'PATCH', url: URL_LOT })
+        .flush([renvoyee(0, {}), renvoyee(1, {})]);
+      await stabiliser();
+      expect(bandeau()).toBeNull();
+    });
+
+    it('Correction en cours puis écart en lot et Annuler : la relecture reprend le Mot corrigé', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await corrigerMot('loup', 'loups');
+      const correction = serveur.expectOne({
+        method: 'PATCH',
+        url: `${URL_LOT}/${paires[0].id}`,
+      });
+      await cocher('loups');
+      await cliquer(boutonEcarterLot());
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['lune']);
+      // La carte est détruite : sa réponse est perdue pour la page.
+      correction.flush(renvoyee(0, { motPropose: 'loups' }));
+      await stabiliser();
+
+      afficher.mock.lastCall![1]();
+      await stabiliser();
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+      await relireApresRetablissement(renvoyee(0, { motPropose: 'loups' }));
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loups', 'lune']);
+    });
+
+    it('Relecture en échec après un rétablissement en lot : silencieuse, les cartes restent', async () => {
+      await ouvrirBrouillon(['loup']);
+      await cocher('loup');
+      await cliquer(boutonEcarterLot());
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      afficher.mock.lastCall![1]();
+      await stabiliser();
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      serveur
+        .expectOne({ method: 'GET', url: URL_LECTURE })
+        .flush(null, { status: 500, statusText: 'Erreur' });
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup']);
+      expect(bandeau()).toBeNull();
+    });
+
+    it('« Annuler » pendant un autre lot : le rétablissement attend la fin de ce lot, puis part', async () => {
+      await ouvrirBrouillon(['loup', 'lune']);
+      await cocher('loup');
+      await cliquer(boutonEcarterLot());
+      serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT }).flush(null);
+      await stabiliser();
+      const annuler = afficher.mock.lastCall![1];
+
+      await cocher('lune');
+      await cliquer(bouton('Licence'));
+      await choisirDansListe('.panneau-lot__licence', 'domaine public');
+      await cliquer(boutonPanneau('Appliquer'));
+      const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+      annuler();
+      await stabiliser();
+      serveur.expectNone({ method: 'PUT', url: URL_ECART_LOT });
+
+      lot.flush([renvoyee(1, { licence: 'cc0_domaine_public' })]);
+      await stabiliser();
+      const retablissement = serveur.expectOne({ method: 'PUT', url: URL_ECART_LOT });
+      expect(retablissement.request.body).toEqual({ paireIds: [paires[0].id], ecartee: false });
+      retablissement.flush(null);
+      await stabiliser();
+      expect(cartes().map((carte) => carte.mot)).toEqual(['loup', 'lune']);
+      await relireApresRetablissement();
+    });
+
+    for (const ordre of ['carte puis lot', 'lot puis carte'] as const) {
+      it(`Requête de carte en cours : le lot part, réponses appliquées dans l’ordre d’arrivée (${ordre}), chacune sur ses champs`, async () => {
+        await ouvrirBrouillon(['loup']);
+        await corrigerMot('loup', 'loups');
+        const correction = serveur.expectOne({
+          method: 'PATCH',
+          url: `${URL_LOT}/${paires[0].id}`,
+        });
+
+        await cocher('loups');
+        await cliquer(bouton("Type d'image"));
+        await choisirDansListe('.panneau-lot__type', 'image libre');
+        await cliquer(boutonPanneau('Appliquer'));
+        const lot = serveur.expectOne({ method: 'PATCH', url: URL_LOT });
+
+        const reponseCarte = () =>
+          correction.flush(renvoyee(0, { motPropose: 'loups', typeImage: 'inconnu' }));
+        const reponseLot = () =>
+          lot.flush([renvoyee(0, { motPropose: 'loup', typeImage: 'image_libre' })]);
+        if (ordre === 'carte puis lot') {
+          reponseCarte();
+          await stabiliser();
+          reponseLot();
+        } else {
+          reponseLot();
+          await stabiliser();
+          reponseCarte();
+        }
+        await stabiliser();
+
+        expect(cartes().map((carte) => carte.mot)).toEqual(['loups']);
+        expect(texte(carteDe('loups').querySelector('app-badge-type-image'))).toContain(
+          'image libre',
+        );
+      });
+    }
   });
 });

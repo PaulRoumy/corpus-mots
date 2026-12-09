@@ -1,9 +1,16 @@
+@use '../commun/selection/case-selection-hote' as case-selection;
+
 // Carte de vérification d'Import (DESIGN.md › carte-verification-import) : fond `surface`, arrondi `lg`.
+
+// Case de sélection (story 5.3) : visibilité partagée avec la Carte de Mot et la vignette de la Banque.
+@include case-selection.visibilite('carte-verification--selection-active');
+
 :host {
   display: block;
 }
 
 .carte-verification {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--cm-espace-2);
@@ -166,4 +173,52 @@
   overflow-wrap: anywhere;
   font: var(--cm-typo-body-sm);
   color: var(--mat-sys-on-surface-variant);
+}
+
+// Dans le coin haut gauche, sur la photo, avec un fond qui la détache de l'image.
+.carte-verification__case {
+  position: absolute;
+  inset-block-start: var(--cm-espace-1);
+  inset-inline-start: var(--cm-espace-1);
+  border-radius: var(--cm-arrondi-plein);
+  background: var(--mat-sys-surface);
+}
+
+// Carte sélectionnée (DESIGN.md › case-selection : selected-card-background, selected-card-ring) : fond
+// `primary-container` et anneau `primary` de 2 px, avec la case cochée. Une carte à problème garde son fond
+// `error-container` : seul l'anneau dit la sélection.
+.carte-verification--selectionnee {
+  outline: var(--case-selection-anneau-carte) solid var(--mat-sys-primary);
+
+  &:not(.carte-verification--probleme) {
+    background: var(--mat-sys-primary-container);
+    color: var(--mat-sys-on-primary-container);
+  }
+}
+
+// Ligne de classement (story 5.3) : Album · Module, Thèmes, Sections, source, licence ; rien quand c'est vide.
+.carte-verification__classement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-1) var(--cm-espace-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-on-surface-variant);
+
+  cite {
+    font-style: italic;
+  }
+}
+
+.carte-verification--probleme .carte-verification__classement {
+  color: var(--mat-sys-on-error-container);
+}
+
+.carte-verification__sections {
+  display: inline-flex;
+  gap: var(--cm-espace-1);
 }

@@ -80,6 +80,10 @@ export const MESSAGES_PAR_CODE: Readonly<Record<string, string>> = {
   'importation.mot_invalide': 'Le mot ne doit pas dépasser 100 caractères.',
   'importation.mot_manquant': "Saisissez d'abord le mot de la paire, puis choisissez son sens.",
   'importation.sens_invalide': SENS_NON_PROPOSE,
+  'importation.source_invalide': 'La source ne doit pas dépasser 500 caractères.',
+  'importation.album_introuvable': ALBUM_DISPARU,
+  'importation.module_introuvable': "Ce module n'existe plus. Choisissez-en un autre.",
+  'importation.theme_introuvable': "Un de ces thèmes n'existe plus. Retirez-le, puis réessayez.",
   'ressource.introuvable': "Cet élément n'existe plus. Rechargez la page.",
   'ressource.modifiee_entre_temps':
     "Cet élément vient d'être modifié par ailleurs. Rechargez la page, puis réessayez.",

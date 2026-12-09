@@ -1,0 +1,103 @@
+@use '@angular/material' as mat;
+@use '../commun/repere-section/formes-section';
+
+// Panneau d'une action en lot de l'Import (story 5.3), déplié sous la ligne de la Barre d'actions en lot, sur son fond
+// `surface-container-high` : un champ, puis ses boutons.
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+  padding-block: var(--cm-espace-2);
+  border-block-start: var(--cm-epaisseur-separateur) solid var(--mat-sys-outline-variant);
+}
+
+.panneau-lot__titre,
+.panneau-lot__sous-titre {
+  margin: 0;
+  font: var(--cm-typo-label);
+}
+
+.panneau-lot__titre:focus-visible {
+  outline: var(--cm-anneau-focus-epaisseur) solid var(--mat-sys-primary);
+  outline-offset: var(--cm-anneau-focus-decalage);
+}
+
+.panneau-lot__volet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-2);
+}
+
+.panneau-lot__champ {
+  width: 100%;
+  max-width: var(--cm-largeur-carte-verification-min);
+}
+
+.panneau-lot__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cm-espace-2);
+}
+
+.panneau-lot__proches ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panneau-lot__proche {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-2);
+}
+
+.panneau-lot__auteur,
+.panneau-lot__non-partageable {
+  margin-inline-start: var(--cm-espace-1);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.panneau-lot__erreur {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cm-espace-1);
+  margin: 0;
+  font: var(--cm-typo-body-sm);
+  color: var(--mat-sys-error);
+}
+
+// Puces de Section : forme et libellé, bordure dans la couleur de la Section (comme la Carte d'identité).
+.panneau-lot__section .forme-section {
+  margin-inline-end: var(--cm-espace-1);
+}
+
+.panneau-lot__section--ps {
+  @include mat.chips-overrides(
+    (
+      outline-color: var(--cm-section-ps),
+    )
+  );
+}
+
+.panneau-lot__section--ms {
+  @include mat.chips-overrides(
+    (
+      outline-color: var(--cm-section-ms),
+    )
+  );
+}
+
+.panneau-lot__section--gs {
+  @include mat.chips-overrides(
+    (
+      outline-color: var(--cm-section-gs),
+    )
+  );
+}
+
+@include formes-section.formes;

@@ -10,7 +10,6 @@ import {
   linkedSignal,
   output,
   signal,
-  untracked,
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -28,6 +27,9 @@ import { BadgeTypeImage } from '../commun/badge-type-image/badge-type-image';
 import { CreationSens, NouveauSens } from '../commun/creation-sens/creation-sens';
 import { erreurPassagere, messageErreur } from '../commun/erreurs/message-erreur';
 import { ChargementImage, ImageSecurisee } from '../commun/image-securisee/image-securisee';
+import { LIBELLES_LICENCE } from '../commun/libelles-images';
+import { RepereSection } from '../commun/repere-section/repere-section';
+import { BasculeSelection, CaseSelection } from '../commun/selection/case-selection';
 import { LONGUEUR_MAX_SAISIE } from '../preparations/longueurs-mot';
 
 let numeroCarte = 0;
@@ -37,6 +39,9 @@ export const AUCUN_MOT_PROPOSE = 'Aucun mot proposé';
 
 /** Libellé d'une carte dont le Mot manque (DESIGN.md › carte-verification-import). */
 export const MOT_MANQUANT = 'mot manquant';
+
+/** Libellé d'une image d'album sans Album (story 5.3) : la carte est à problème, comme « mot manquant ». */
+export const ALBUM_REQUIS = "Album d'origine requis";
 
 /**
  * Libellé d'un Sens : libellé, puis catégorie entre parenthèses si le Sens en a une (« chute (nom) », « méchant » ; le
@@ -83,26 +88,45 @@ interface ErreurCarte {
  *
  * « Écarter » émet `ecarter` une fois la requête en cours (et la correction en attente) terminée : la page écarte la
  * paire, sans confirmation, avec un Bandeau « Annuler ».
+ *
+ * Lot (story 5.3) : la Case de sélection, première de la carte dans l'ordre de tabulation (« Sélectionner la paire
+ * « loup » »), émet `basculer` (Maj+clic : plage) ; la page tient la sélection (`cochee`, `figee`, `selectionActive`).
+ * Sous le Mot, la ligne de classement (Album · Module, Thèmes, Sections, source, licence) n'affiche que ce qui est
+ * renseigné. Une image d'album sans Album (`albumRequis`) est une carte à problème « Album d'origine requis ».
  */
 @Component({
   selector: 'app-carte-verification',
   imports: [
     BadgeTypeImage,
+    CaseSelection,
     CreationSens,
     ImageSecurisee,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    RepereSection,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './carte-verification.scss',
+  host: {
+    '[class.carte-verification--selection-active]': 'selectionActive()',
+  },
   template: `
     <article
       class="carte-verification"
-      [class.carte-verification--probleme]="paire().motManquant"
+      [class.carte-verification--probleme]="paire().motManquant || paire().albumRequis"
+      [class.carte-verification--selectionnee]="cochee()"
       [attr.aria-labelledby]="idNom"
+      [attr.aria-describedby]="idsProblemes()"
     >
+      <app-case-selection
+        class="carte-verification__case"
+        [nom]="'Sélectionner la paire ' + nomPaire()"
+        [cochee]="cochee()"
+        [figee]="figee()"
+        (basculer)="basculer.emit($event)"
+      />
       <span [id]="idNom" class="cm-visuellement-masque">{{ nomCarte() }}</span>
       <span class="carte-verification__photo">
         @if (echec()) {
@@ -118,9 +142,18 @@ interface ErreurCarte {
         }
       </span>
       @if (paire().motManquant) {
-        <p class="carte-verification__probleme">
+        <p class="carte-verification__probleme" [id]="idNom + '-mot-manquant'">
           <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
           {{ motManquant }}
+        </p>
+      }
+      @if (paire().albumRequis) {
+        <p
+          class="carte-verification__probleme carte-verification__album-requis"
+          [id]="idNom + '-album-requis'"
+        >
+          <mat-icon class="carte-verification__alerte" svgIcon="alerte" aria-hidden="true" />
+          {{ albumRequis }}
         </p>
       }
       <mat-form-field class="carte-verification__champ" subscriptSizing="dynamic">
@@ -140,6 +173,51 @@ interface ErreurCarte {
           (keydown.escape)="echap($event)"
         />
       </mat-form-field>
+      @if (classementRenseigne()) {
+        <ul
+          class="carte-verification__classement"
+          [attr.aria-label]="'Classement de ' + nomPaire()"
+        >
+          @if (ligneAlbum(); as album) {
+            <li class="carte-verification__album">
+              @if (album.titre; as titre) {
+                <span class="cm-visuellement-masque">Album : </span><cite>{{ titre }}</cite>
+              }
+              @if (album.titre && album.module) {
+                <span aria-hidden="true"> · </span>
+              }
+              @if (album.module; as module) {
+                <span class="cm-visuellement-masque">{{
+                  album.titre ? ', module : ' : 'Module : '
+                }}</span
+                >{{ module }}
+              }
+            </li>
+          }
+          @if (ligneThemes(); as themes) {
+            <li class="carte-verification__themes">
+              <span class="cm-visuellement-masque">Thèmes : </span>{{ themes }}
+            </li>
+          }
+          @if (paire().sections.length > 0) {
+            <li class="carte-verification__sections">
+              @for (section of paire().sections; track section) {
+                <app-repere-section [section]="section" />
+              }
+            </li>
+          }
+          @if (paire().source; as source) {
+            <li class="carte-verification__source">
+              <span class="cm-visuellement-masque">Source : </span>{{ source }}
+            </li>
+          }
+          @if (libelleLicence(); as licence) {
+            <li class="carte-verification__licence">
+              <span class="cm-visuellement-masque">Licence : </span>{{ licence }}
+            </li>
+          }
+        </ul>
+      }
       @if (erreur(); as affichee) {
         <p class="carte-verification__erreur" role="alert">
           {{ affichee.message }}
@@ -210,6 +288,8 @@ interface ErreurCarte {
           class="carte-verification__ecarter"
           type="button"
           [attr.aria-label]="'Écarter la paire ' + nomPaire()"
+          disabledInteractive
+          [disabled]="ecartIndisponible()"
           (click)="demanderEcart()"
         >
           Écarter
@@ -232,6 +312,16 @@ export class CarteVerification {
   readonly modifiee = output<ImportPaireDto>();
   /** « Écarter » : la page écarte la paire. */
   readonly ecarter = output<void>();
+  /** Vrai si la paire est sélectionnée : la case est cochée et la carte entourée. */
+  readonly cochee = input(false);
+  /** Vrai pendant une action en lot : la case ne bascule plus. */
+  readonly figee = input(false);
+  /** Vrai dès qu'une paire de la page est sélectionnée : les cases restent visibles. */
+  readonly selectionActive = input(false);
+  /** Vrai pendant un lot de la page : « Écarter » attend sa fin. */
+  readonly ecartIndisponible = input(false);
+  /** Geste sur la Case de sélection (Maj+clic : plage). */
+  readonly basculer = output<BasculeSelection>();
 
   private readonly api = inject(Api);
   private readonly injecteur = inject(Injector);
@@ -240,16 +330,25 @@ export class CarteVerification {
 
   protected readonly aucunMot = AUCUN_MOT_PROPOSE;
   protected readonly motManquant = MOT_MANQUANT;
+  protected readonly albumRequis = ALBUM_REQUIS;
   protected readonly longueurMax = LONGUEUR_MAX_SAISIE;
   protected readonly libelleSens = libelleSensImport;
   /** Identifiant du nom accessible de la carte ; unique dans la page. */
   protected readonly idNom = `carte-verification-nom-${++numeroCarte}`;
 
-  /** Valeur du champ « Mot » ; revient au Mot enregistré quand la carte change de paire. */
-  protected readonly saisie = linkedSignal({
-    source: this.paireId,
-    // Hors suivi : une réponse du back ne remplace pas la saisie (voir `corriger`), seul un changement de paire le fait.
-    computation: () => untracked(() => this.paire().motPropose),
+  /**
+   * Valeur du champ « Mot » ; revient au Mot enregistré quand la carte change de paire. Une saisie en cours (différente
+   * du Mot enregistré) n'est jamais remplacée par une réponse (voir `corriger`) ; un champ resté au Mot enregistré
+   * suit le Mot venu d'ailleurs (relecture du brouillon après un rétablissement en lot).
+   */
+  protected readonly saisie = linkedSignal<{ id: string; mot: string }, string>({
+    source: () => ({ id: this.paireId(), mot: this.paire().motPropose }),
+    computation: (source, precedent) =>
+      precedent !== undefined &&
+      precedent.source.id === source.id &&
+      precedent.value !== precedent.source.mot
+        ? precedent.value
+        : source.mot,
   });
   protected readonly erreur = signal<ErreurCarte | null>(null);
   /** Vrai pendant une requête : puces et Création de Sens attendent la réponse. */
@@ -277,7 +376,43 @@ export class CarteVerification {
   protected readonly nomChamp = computed(() =>
     this.paire().motPropose ? `Mot « ${this.paire().motPropose} »` : 'Mot, aucun mot proposé',
   );
+  /** Libellés de problème de la carte (« mot manquant », « Album d'origine requis »), qui la décrivent. */
+  protected readonly idsProblemes = computed(
+    () =>
+      [
+        this.paire().motManquant ? `${this.idNom}-mot-manquant` : null,
+        this.paire().albumRequis ? `${this.idNom}-album-requis` : null,
+      ]
+        .filter((id) => id !== null)
+        .join(' ') || null,
+  );
   protected readonly nomSens = computed(() => `Sens de ${this.nomPaire()}`);
+
+  /** Album et Module de la paire (« C'est moi le plus fort · Partie 1 »), ou `null` sans l'un ni l'autre. */
+  protected readonly ligneAlbum = computed(() => {
+    const { album, module } = this.paire();
+    return album || module ? { titre: album?.titre ?? null, module: module?.nom ?? null } : null;
+  });
+  /** « automne, loup », ou `null` sans Thème. */
+  protected readonly ligneThemes = computed(
+    () =>
+      this.paire()
+        .themes.map((theme) => theme.nom)
+        .join(', ') || null,
+  );
+  protected readonly libelleLicence = computed(() => {
+    const licence = this.paire().licence;
+    return licence ? LIBELLES_LICENCE[licence] : null;
+  });
+  /** Vrai si au moins un champ de classement est renseigné : sinon, aucune ligne. */
+  protected readonly classementRenseigne = computed(
+    () =>
+      this.ligneAlbum() !== null ||
+      this.ligneThemes() !== null ||
+      this.paire().sections.length > 0 ||
+      !!this.paire().source ||
+      this.libelleLicence() !== null,
+  );
 
   /** « Sens : animal (nom) », « Nouveau sens : animal (nom) », ou `null` sans Sens choisi. */
   protected readonly libelleSensChoisi = computed(() => {
@@ -391,6 +526,9 @@ export class CarteVerification {
 
   /** « Écarter » : émis tout de suite, ou à la fin de la requête en cours (le clic n'est pas perdu). */
   protected demanderEcart(): void {
+    if (this.ecartIndisponible()) {
+      return;
+    }
     if (this.enCours()) {
       this.ecartEnAttente = true;
     } else {

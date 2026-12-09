@@ -11,7 +11,13 @@ import { ImportPaireDto } from '../api/models/import-paire-dto';
 import { MESSAGES_PAR_CODE } from '../commun/erreurs/message-erreur';
 import { provideIcones } from '../commun/icones';
 import { libellePuceSens } from '../preparations/panneau-detection';
-import { AUCUN_MOT_PROPOSE, CarteVerification, libelleSensImport } from './carte-verification';
+import { BasculeSelection } from '../commun/selection/case-selection';
+import {
+  ALBUM_REQUIS,
+  AUCUN_MOT_PROPOSE,
+  CarteVerification,
+  libelleSensImport,
+} from './carte-verification';
 
 const BROUILLON = '0190f0a0-0000-7000-8000-0000000b0001';
 const MOT_LOUP = '0190f0a0-0000-7000-8000-00000000c001';
@@ -63,6 +69,9 @@ const LOUP: ImportPaireDto = {
         nomFichier="Imagier automne.docx"
         (modifiee)="modifiees.push($event); paire.set($event)"
         (ecarter)="ecarts = ecarts + 1"
+        [cochee]="cochee()"
+        [figee]="figee()"
+        (basculer)="bascules.push($event)"
       />
     }
   `,
@@ -72,6 +81,9 @@ class Hote {
   readonly paire = signal(PAIRE);
   readonly affichee = signal(true);
   readonly modifiees: ImportPaireDto[] = [];
+  readonly cochee = signal(false);
+  readonly figee = signal(false);
+  readonly bascules: BasculeSelection[] = [];
   ecarts = 0;
 }
 
@@ -635,5 +647,106 @@ describe('Carte de vérification d’Import', () => {
     expect(texte('.carte-verification__photo .cm-visuellement-masque')).toBe(
       'Image de « citrouille »',
     );
+  });
+
+  describe('Lot (story 5.3)', () => {
+    const caseSelection = () =>
+      racine().querySelector<HTMLInputElement>('app-case-selection input[type="checkbox"]')!;
+    const classementTexte = () => texte('.carte-verification__classement');
+
+    it('Case de sélection : nommée d’après la paire, première de la carte, émet la bascule et la plage', async () => {
+      await monter(LOUP);
+      expect(caseSelection().getAttribute('aria-label')).toBe('Sélectionner la paire « loup »');
+      const focusables = racine().querySelectorAll('input, button');
+      expect(focusables[0]).toBe(caseSelection());
+
+      caseSelection().click();
+      caseSelection().dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }),
+      );
+      await stabiliser();
+      expect(hote().bascules).toEqual([{ plage: false }, { plage: true }]);
+
+      hote().cochee.set(true);
+      await stabiliser();
+      expect(caseSelection().checked).toBe(true);
+      expect(racine().querySelector('.carte-verification--selectionnee')).not.toBeNull();
+
+      hote().figee.set(true);
+      await stabiliser();
+      caseSelection().click();
+      await stabiliser();
+      expect(hote().bascules.length).toBe(2);
+      expect(caseSelection().getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('Sans mot : « Sélectionner la paire sans mot »', async () => {
+      await monter({ ...PAIRE, motPropose: '', motManquant: true, detection: undefined });
+      expect(caseSelection().getAttribute('aria-label')).toBe('Sélectionner la paire sans mot');
+    });
+
+    it('Ligne de classement : rien quand tout est vide', async () => {
+      await monter();
+      expect(racine().querySelector('.carte-verification__classement')).toBeNull();
+    });
+
+    it('Ligne de classement : Album · Module, Thèmes, Sections, source, licence, préfixes lus', async () => {
+      await monter({
+        ...PAIRE,
+        album: { id: '0190f0a0-0000-7000-8000-0000000a1b01', titre: "C'est moi le plus fort" },
+        module: { id: '0190f0a0-0000-7000-8000-0000000a1b02', nom: 'Partie 1' },
+        themes: [
+          { id: '0190f0a0-0000-7000-8000-0000000a1b03', nom: 'automne' },
+          { id: '0190f0a0-0000-7000-8000-0000000a1b04', nom: 'loup' },
+        ],
+        sections: ['ps', 'gs'],
+        source: 'Imagier de la classe',
+        licence: 'cc0_domaine_public',
+      });
+      const liste = racine().querySelector('.carte-verification__classement')!;
+      expect(liste.getAttribute('aria-label')).toBe('Classement de « citrouille »');
+      expect(texte('.carte-verification__album')).toBe(
+        "Album : C'est moi le plus fort · , module : Partie 1",
+      );
+      expect(texte('.carte-verification__themes')).toBe('Thèmes : automne, loup');
+      expect(texte('.carte-verification__sections')).toBe('Section PS Section GS');
+      expect(
+        racine().querySelectorAll('.carte-verification__sections app-repere-section').length,
+      ).toBe(2);
+      expect(texte('.carte-verification__source')).toBe('Source : Imagier de la classe');
+      expect(texte('.carte-verification__licence')).toBe('Licence : domaine public / CC0');
+      expect(classementTexte()).toContain('Partie 1');
+    });
+
+    it('Module seul : « Module : … », sans séparateur', async () => {
+      await monter({
+        ...PAIRE,
+        module: { id: '0190f0a0-0000-7000-8000-0000000a1b02', nom: 'Partie 1' },
+      });
+      expect(texte('.carte-verification__album')).toBe('Module : Partie 1');
+    });
+
+    it('Album d’origine requis : carte à problème, libellé et icône ; Album donné ensuite : carte normale', async () => {
+      await monter({ ...PAIRE, typeImage: 'image_album', albumRequis: true });
+      expect(racine().querySelector('.carte-verification--probleme')).not.toBeNull();
+      expect(texte('.carte-verification__album-requis')).toBe(ALBUM_REQUIS);
+      const article = racine().querySelector('article')!;
+      const decrite = article.getAttribute('aria-describedby')!;
+      expect(texte('#' + decrite)).toBe(ALBUM_REQUIS);
+      expect(
+        racine().querySelector('.carte-verification__album-requis mat-icon[svgIcon="alerte"]'),
+      ).not.toBeNull();
+
+      hote().paire.set({
+        ...PAIRE,
+        typeImage: 'image_album',
+        albumRequis: false,
+        album: { id: '0190f0a0-0000-7000-8000-0000000a1b01', titre: 'Le loup' },
+      });
+      await stabiliser();
+      expect(racine().querySelector('.carte-verification--probleme')).toBeNull();
+      expect(racine().querySelector('.carte-verification__album-requis')).toBeNull();
+      expect(racine().querySelector('article')!.hasAttribute('aria-describedby')).toBe(false);
+    });
   });
 });
